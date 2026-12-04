@@ -63,7 +63,7 @@ const uint8_t *gfx_item_sprite(ItemId item);
 
 /* Rotated sprites (art faces up): SPR_UNIT_PX square for units and turret
  * heads, SPR_BULLET_PX square for bullets. */
-const uint8_t *gfx_dagger_sprite(void);
+const uint8_t *gfx_unit_sprite(int unit_type);
 const uint8_t *gfx_duo_head_sprite(void);
 const uint8_t *gfx_bullet_sprite(int bullet_type);
 

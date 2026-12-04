@@ -33,7 +33,7 @@ static u16 *map_floor, *map_block;
 /* Sprite graphics in VRAM. */
 static u16 *spr_item[ITEM_COUNT];
 static u16 *spr_cursor[2][2];     /* [size 1 or 2 tiles][valid] */
-static u16 *vram_dagger, *vram_duo_head, *vram_bullet[BULLET_TYPE_COUNT];
+static u16 *vram_unit[UNIT_TYPE_COUNT], *vram_duo_head, *vram_bullet[BULLET_TYPE_COUNT];
 static uint32_t seed = 0x4d494e44u;  /* "MIND" */
 static uint32_t frame;
 
@@ -124,8 +124,10 @@ static void video_init(void) {
         gfx_build_cursor(buf, 32, valid);
         vram_copy(spr_cursor[1][valid], buf, 32 * 32);
     }
-    vram_dagger = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
-    vram_copy(vram_dagger, gfx_dagger_sprite(), SPR_UNIT_PX * SPR_UNIT_PX);
+    for (int i = 0; i < UNIT_TYPE_COUNT; i++) {
+        vram_unit[i] = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
+        vram_copy(vram_unit[i], gfx_unit_sprite(i), SPR_UNIT_PX * SPR_UNIT_PX);
+    }
     vram_duo_head = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
     vram_copy(vram_duo_head, gfx_duo_head_sprite(), SPR_UNIT_PX * SPR_UNIT_PX);
     for (int i = 0; i < BULLET_TYPE_COUNT; i++) {
@@ -228,10 +230,13 @@ static void draw_sprites(void) {
             put_rotated(vram_bullet[b->type], SPR_BULLET_PX, b->x / 16, b->y / 16,
                         trig_atan2(-b->vy, b->vx), 0);
     }
-    for (int i = 0; i < MAX_UNITS; i++) {
-        Unit *u = &world.units[i];
-        if (u->alive) put_rotated(vram_dagger, SPR_UNIT_PX, u->x / 16, u->y / 16, u->angle, 0);
-    }
+    /* flying units over ground units; the player's ship (units[0]) on top */
+    for (int air = 1; air >= 0; air--)
+        for (int i = 0; i < MAX_UNITS; i++) {
+            Unit *u = &world.units[i];
+            if (u->alive && unit_defs[u->type].flying == air)
+                put_rotated(vram_unit[u->type], SPR_UNIT_PX, u->x / 16, u->y / 16, u->angle, 0);
+        }
     int tx0 = cam_x / TILE_PX, ty0 = cam_y / TILE_PX;
     for (int ty = ty0; ty < ty0 + VIEW_TH; ty++)
         for (int tx = tx0; tx < tx0 + VIEW_TW; tx++) {
@@ -239,6 +244,22 @@ static void draw_sprites(void) {
             if (t && t->block == BLOCK_DUO)
                 put_rotated(vram_duo_head, SPR_UNIT_PX, tx * TILE_PX + 8, ty * TILE_PX + 8, t->rot, 1);
         }
+
+    /* mining beam: the ore's icon in dots from the ship to the tile */
+    const Unit *p = world_player(&world);
+    if (p && world.mine_x >= 0 && world.mine_timer > 0) {
+        Tile *ore = world_tile(&world, world.mine_x, world.mine_y);
+        ItemId item = content_drop((FloorId)ore->floor, (OreId)ore->ore);
+        int px = p->x / 16, py = p->y / 16;
+        int ex = world.mine_x * TILE_PX + 8, ey = world.mine_y * TILE_PX + 8;
+        int phase = (int)(world.tick / 4) % 4;
+        for (int k = 1; k <= 4 && sprite_id < MAX_SPRITES; k++) {
+            int f = k * 4 - phase;   /* moves towards the ship, like the items mined */
+            int bx = ex + (px - ex) * f / 17, by = ey + (py - ey) * f / 17;
+            oamSet(&oamMain, sprite_id++, bx - 4 - cam_x, by - 4 - cam_y, 0, 0, SpriteSize_8x8,
+                   SpriteColorFormat_256Color, spr_item[item], -1, false, false, false, false, false);
+        }
+    }
 
     int id = sprite_id;
     for (int ty = ty0; ty < ty0 + VIEW_TH && id < MAX_SPRITES; ty++)
@@ -316,7 +337,18 @@ static void draw_ui(void) {
     snprintf(buf, sizeof(buf), " Oleada %d  sig. %d:%02d  enem. %d", world.wave + 1, secs / 60,
              secs % 60, world_unit_count(&world, TEAM_CRUX));
     line(1, buf);
-    line(4, " -----------------------------");
+    const Unit *p = world_player(&world);
+    if (!p) {
+        snprintf(buf, sizeof(buf), " Nave: reconstruyendo... %d s", world.respawn_timer / 60 + 1);
+    } else {
+        int n = snprintf(buf, sizeof(buf), " Nave %3d/%d", p->health, unit_defs[UNIT_ALPHA].health);
+        if (world.stack_amount)
+            snprintf(buf + n, sizeof(buf) - (size_t)n, "  lleva %d %s", world.stack_amount,
+                     item_short[world.stack_item]);
+        else if (world.mine_x >= 0)
+            snprintf(buf + n, sizeof(buf) - (size_t)n, "  minando");
+    }
+    line(4, buf);
     line(5, " Construir (toca para elegir):");
     for (int i = 0; i < MENU_COUNT; i++) {
         cost_text(cost, sizeof(cost), build_menu[i]);
@@ -562,7 +594,11 @@ int main(int argc, char *argv[]) {
         oamUpdate(&oamMain);
 
         if (!handle_input()) break;
-        if (!paused) world_update(&world);
+        if (!paused) {
+            /* the ship follows the cursor and mines the ore under it */
+            world_player_goal(&world, cur_x, cur_y);
+            world_update(&world);
+        }
 
         /* autosave when each wave arrives, like the original's autosave */
         if (storage_ok && world.wave != saved_wave && !world.game_over) {

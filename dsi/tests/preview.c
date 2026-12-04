@@ -101,15 +101,24 @@ int main(void) {
     world_place(&w, BLOCK_DUO, cx - 5, cy - 2, 0);
     world_tile(&w, cx + 3, cy - 5)->slot_item[1] = 20;
     world_tile(&w, cx - 5, cy - 2)->slot_item[0] = 20;
-    static const int8_t pos[][2] = { {9, -7}, {11, -5}, {-6, -8}, {2, -9} };
-    for (int i = 0; i < 4; i++) {
-        Unit *u = &w.units[i];
+    static const int8_t pos[][3] = {
+        {9, -7, UNIT_DAGGER}, {11, -5, UNIT_DAGGER}, {-6, -8, UNIT_CRAWLER},
+        {2, -10, UNIT_DAGGER}, {-9, -4, UNIT_FLARE}, {6, -10, UNIT_FLARE},
+    };
+    for (int i = 0; i < 6; i++) {
+        Unit *u = &w.units[PLAYER_UNIT + 1 + i];
         memset(u, 0, sizeof(*u));
         u->alive = 1; u->team = TEAM_CRUX; u->health = 3000;
+        u->type = (uint8_t)pos[i][2];
         u->x = (cx + pos[i][0]) * SUB_PER_TILE + 128;
         u->y = (cy + pos[i][1]) * SUB_PER_TILE + 128;
-        u->target_x = u->target_y = -1;
+        u->angle = 200;
+        u->target_x = u->target_y = u->target_unit = -1;
     }
+    /* the player's ship, mining copper ore next to the core */
+    for (int y = cy - 6; y <= cy - 5; y++)
+        for (int x = cx - 2; x <= cx; x++) world_tile(&w, x, y)->ore = ORE_COPPER;
+    world_player_goal(&w, cx - 1, cy - 5);
     w.flow_dirty = 1;
     for (int i = 0; i < 40; i++) world_update(&w);
 
@@ -141,10 +150,19 @@ int main(void) {
             if (t && t->block == BLOCK_DUO)
                 blit_affine(gfx_duo_head_sprite(), SPR_UNIT_PX, t->rot, tx * 16 + 8, ty * 16 + 8);
         }
-    for (int i = 0; i < MAX_UNITS; i++) {
-        Unit *u = &w.units[i];
-        if (u->alive) blit_affine(gfx_dagger_sprite(), SPR_UNIT_PX, u->angle, u->x / 16 - ox, u->y / 16 - oy);
-    }
+    for (int air = 0; air <= 1; air++)
+        for (int i = MAX_UNITS - 1; i >= 0; i--) {
+            Unit *u = &w.units[i];
+            if (u->alive && unit_defs[u->type].flying == air)
+                blit_affine(gfx_unit_sprite(u->type), SPR_UNIT_PX, u->angle, u->x / 16 - ox, u->y / 16 - oy);
+        }
+    /* mining beam (dots of the ore's icon), as main.c draws it */
+    const Unit *p = world_player(&w);
+    if (p && w.mine_x >= 0 && w.mine_timer > 0)
+        for (int k = 1; k <= 4; k++) {
+            int ex = w.mine_x * 16 + 8, ey = w.mine_y * 16 + 8, f = k * 4;
+            blit_item(ITEM_COPPER, ex + (p->x / 16 - ex) * f / 17 - 4 - ox, ey + (p->y / 16 - ey) * f / 17 - 4 - oy);
+        }
     for (int i = 0; i < MAX_BULLETS; i++) {
         Bullet *b = &w.bullets[i];
         if (!b->alive) continue;

@@ -11,6 +11,8 @@
 
 _Static_assert(SPR_ITEMS == ITEM_COUNT - 1, "sprites.c is out of date: run convert_sprites.py");
 _Static_assert(SPR_MINABLE == ITEM_MINABLE_COUNT, "sprites.c is out of date: run convert_sprites.py");
+_Static_assert(BULLET_TYPE_COUNT == sizeof(spr_bullets) / sizeof(spr_bullets[0]),
+               "sprites.c is out of date: run convert_sprites.py");
 _Static_assert(GFX_COUNT * 4 <= 1024, "too many background tiles for one tile set");
 
 void gfx_palette(uint16_t *pal) {
@@ -128,7 +130,14 @@ int gfx_block_at(World *w, int x, int y) {
 
 const uint8_t *gfx_item_sprite(ItemId item) { return spr_items[item - 1]; }
 
-const uint8_t *gfx_dagger_sprite(void) { return spr_dagger; }
+const uint8_t *gfx_unit_sprite(int unit_type) {
+    switch (unit_type) {
+        case UNIT_CRAWLER: return spr_crawler;
+        case UNIT_FLARE:   return spr_flare;
+        case UNIT_ALPHA:   return spr_alpha;
+        default:           return spr_dagger;
+    }
+}
 const uint8_t *gfx_duo_head_sprite(void) { return spr_duo_head; }
 const uint8_t *gfx_bullet_sprite(int bullet_type) { return spr_bullets[bullet_type]; }
 

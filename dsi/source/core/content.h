@@ -112,6 +112,8 @@ typedef enum {
     BULLET_COPPER = 0,    /* duo + copper */
     BULLET_GRAPHITE,      /* duo + graphite */
     BULLET_STANDARD,      /* dagger */
+    BULLET_FLARE,         /* flare: same bullet, shorter lifetime */
+    BULLET_BOLT,          /* alpha: LaserBoltBulletType, no building damage */
     BULLET_TYPE_COUNT
 } BulletTypeId;
 
@@ -135,18 +137,72 @@ extern const BulletType bullet_types[BULLET_TYPE_COUNT];
 #define DUO_SHOOT_Y     WU(3)
 #define DUO_ALTERNATE   WU(3.5f / 2)
 
-/* Dagger (UnitTypes.dagger) */
-#define DAGGER_HEALTH   150
-#define DAGGER_SPEED    WU(0.5f)
-#define DAGGER_HIT_SIZE WU(8)
-#define DAGGER_RELOAD   13      /* per gun; two guns, alternating */
-#define DAGGER_GUN_X    WU(4)
+/* Units (UnitTypes.java). Speeds are per tick, sizes and ranges in sub. */
+typedef enum {
+    UNIT_DAGGER = 0,
+    UNIT_CRAWLER,
+    UNIT_FLARE,
+    UNIT_ALPHA,           /* the player's ship */
+    UNIT_TYPE_COUNT
+} UnitTypeId;
+
+typedef struct {
+    const char *name;
+    int health;
+    int speed;            /* sub per tick */
+    int hit_size;         /* sub */
+    int flying;
+    int range;            /* targeting range, sub */
+    int reload;           /* ticks per gun */
+    int gun_x;            /* weapons mirrored at +-gun_x (0: single weapon) */
+    BulletTypeId bullet;
+} UnitDef;
+
+extern const UnitDef unit_defs[UNIT_TYPE_COUNT];
+
+/* flying movement (UnitType.accel / drag): velocity moves towards the
+ * wanted one by accel * speed per tick, then loses `drag` of itself */
+#define FLARE_ACCEL_X100   8
+#define FLARE_DRAG_X100    4
+#define FLARE_TURN         4    /* rotateSpeed 5 deg/tick, binary degrees */
+#define FLARE_CIRCLE       WU(60)  /* circleTargetRadius */
+#define FLARE_SHOTS        3    /* shoot.shots, shotDelay 3 */
+#define FLARE_SHOT_DELAY   3
+#define FLARE_MIN_SHOOT_SPEED WU(2)
+#define FLARE_SHOOT_CONE   7    /* 10 degrees */
+#define ALPHA_ACCEL_X100   10
+#define ALPHA_DRAG_X100    5
+
+/* Crawler (SuicideAI + a BulletType with splash damage, killShooter) */
+#define CRAWLER_TRIGGER    WU(25)   /* rangeOverride */
+#define CRAWLER_SPLASH_RADIUS WU(44)
+#define CRAWLER_SPLASH_DAMAGE 80
+#define CRAWLER_BUILDING_DAMAGE_X100 68  /* buildingDamageMultiplier */
+
+/* Alpha mining (MinerComp): mineTier 1, mineSpeed 6.5, itemCapacity 30 */
+#define ALPHA_MINE_TIER    1
+#define ALPHA_MINE_SPEED_X10 65
+#define ALPHA_MINE_RANGE   WU(70)    /* UnitType.mineRange */
+#define ALPHA_ITEM_CAPACITY 30
+#define MINE_TRANSFER_RANGE WU(220)  /* Vars.mineTransferRange */
+#define ALPHA_RESPAWN_TIME 120       /* ticks before a new alpha leaves the core */
 
 #define RETARGET_TIME   20      /* ticks between target searches */
 #define WAVE_SPACING    (2 * 60 * 60)   /* Rules.waveSpacing: 2 minutes */
 #define FIRST_WAVE_TIME (2 * WAVE_SPACING)
 
-/* Units of each wave, from the dagger spawn groups of Waves.java.
- * `wave` counts from 0. Returns the number of daggers and their shield. */
-int wave_daggers(int wave, int *shield);
+/* SpawnGroup (Waves.java defaults, only the unit types of this port).
+ * `wave` counts from 0, like state.wave - 1 in Logic.runWave(). */
+typedef struct {
+    UnitTypeId type;
+    int begin, end, amount, spacing, max, scaling_x10, shield_scaling, shields;
+} SpawnGroup;
+
+extern const SpawnGroup spawn_groups[];
+extern const int spawn_group_count;
+int spawn_group_units(const SpawnGroup *g, int wave);   /* getSpawned() */
+int spawn_group_shield(const SpawnGroup *g, int wave);  /* getShield() */
+
+/* Total units of a type in a wave (all groups). */
+int wave_units(int wave, UnitTypeId type);
 #endif

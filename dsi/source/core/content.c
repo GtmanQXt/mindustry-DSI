@@ -37,30 +37,53 @@ const BulletType bullet_types[BULLET_TYPE_COUNT] = {
     [BULLET_COPPER]   = { WU(2.5f), 9,  60, 2, 100, 0 },
     [BULLET_GRAPHITE] = { WU(3.5f), 18, 60, 4,  80, WU(16) },
     [BULLET_STANDARD] = { WU(2.5f), 9,  60, 1, 100, 0 },
+    [BULLET_FLARE]    = { WU(2.5f), 9,  32, 2, 100, 0 },
+    /* buildingDamageMultiplier = 0: player bullets never hit buildings here */
+    [BULLET_BOLT]     = { WU(2.5f), 11, 60, 1, 100, 0 },
 };
 
-/* SpawnGroup.getSpawned(): min(unitAmount + (wave - begin) / spacing / unitScaling, max),
- * only for begin <= wave <= end and (wave - begin) % spacing == 0. */
-typedef struct { int begin, end, amount, spacing, max, scaling_x10, shield_scaling; } SpawnGroup;
-
-static const SpawnGroup dagger_groups[] = {
-    { 0,  10,   1, 1, 30, 20,  0 },
-    { 11, 9999, 1, 2, 4,  17, 25 },
-    { 12, 9999, 4, 2, 14, 10, 20 },
+/* UnitTypes.java: dagger, crawler, flare, alpha. range = bullet speed *
+ * lifetime, or the unit's own `range` (crawler). */
+const UnitDef unit_defs[UNIT_TYPE_COUNT] = {
+    [UNIT_DAGGER]  = { "dagger",  150, WU(0.5f), WU(8), 0, WU(2.5f * 60), 13, WU(4),     BULLET_STANDARD },
+    [UNIT_CRAWLER] = { "crawler", 150, WU(1),    WU(8), 0, WU(40),        24, 0,         BULLET_STANDARD },
+    [UNIT_FLARE]   = { "flare",    70, WU(2.7f), WU(9), 1, WU(2.5f * 32), 80, 0,         BULLET_FLARE },
+    [UNIT_ALPHA]   = { "alpha",   150, WU(3),    WU(8), 1, WU(2.5f * 60), 17, WU(2.75f), BULLET_BOLT },
 };
 
-int wave_daggers(int wave, int *shield) {
-    int total = 0, sh = 0;
-    for (unsigned i = 0; i < sizeof(dagger_groups) / sizeof(dagger_groups[0]); i++) {
-        const SpawnGroup *g = &dagger_groups[i];
-        if (wave < g->begin || wave > g->end || (wave - g->begin) % g->spacing) continue;
-        int n = g->amount + ((wave - g->begin) / g->spacing) * 10 / g->scaling_x10;
-        total += n < g->max ? n : g->max;
-        int s = g->shield_scaling * (wave - g->begin);
-        if (s > sh) sh = s;
-    }
-    if (shield) *shield = sh;
-    return total;
+#define NEVER 1000000
+/* Waves.java default groups for dagger, crawler and flare. The "effect"
+ * (overdrive) and "items" of some groups are not ported. */
+const SpawnGroup spawn_groups[] = {
+    { UNIT_DAGGER,  0,  10,    1, 1, 30, 20,  0,   0 },
+    { UNIT_CRAWLER, 4,  13,    2, 1, 40, 15,  0,   0 },
+    { UNIT_FLARE,   12, 16,    1, 1, 40, 10,  0,   0 },
+    { UNIT_DAGGER,  11, NEVER, 1, 2, 4,  17, 25,   0 },
+    { UNIT_DAGGER,  12, NEVER, 4, 2, 14, 10, 20,   0 },
+    { UNIT_FLARE,   16, NEVER, 1, 2, 20, 10, 20,   0 },
+    { UNIT_DAGGER,  42, 130,   4, 3, 30, 10,  0,   0 },
+    { UNIT_FLARE,   50, NEVER, 4, 5, 20, 30, 10, 100 },
+};
+const int spawn_group_count = (int)(sizeof(spawn_groups) / sizeof(spawn_groups[0]));
+
+/* min(unitAmount + (wave - begin) / spacing / unitScaling, max), only for
+ * begin <= wave <= end and (wave - begin) % spacing == 0 */
+int spawn_group_units(const SpawnGroup *g, int wave) {
+    if (wave < g->begin || wave > g->end || (wave - g->begin) % g->spacing) return 0;
+    int n = g->amount + ((wave - g->begin) / g->spacing) * 10 / g->scaling_x10;
+    return n < g->max ? n : g->max;
+}
+
+int spawn_group_shield(const SpawnGroup *g, int wave) {
+    int s = g->shields + g->shield_scaling * (wave - g->begin);
+    return s > 0 ? s : 0;
+}
+
+int wave_units(int wave, UnitTypeId type) {
+    int n = 0;
+    for (int i = 0; i < spawn_group_count; i++)
+        if (spawn_groups[i].type == type) n += spawn_group_units(&spawn_groups[i], wave);
+    return n;
 }
 
 ItemId content_drop(FloorId floor, OreId ore) {

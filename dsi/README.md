@@ -26,8 +26,21 @@ Lo que ya funciona:
   - **Torreta Duo**: se carga con cobre o grafito por cinta y dispara a los enemigos.
 - Items: cobre, plomo, arena, carbón y grafito. Ya hay una cadena de producción: carbón → prensa → grafito.
 - **Combate**:
-  - Oleadas de **daggers** que salen del punto de aparición cada 2 minutos (la primera a los 4).
-    El número y los escudos crecen como en los grupos de `Waves.java`.
+  - Oleadas cada 2 minutos (la primera a los 4). Qué sale, cuántos y con cuánto escudo sigue los grupos
+    de `Waves.java` del original para estas tres unidades:
+    - **Dagger** (desde la oleada 1): camina y dispara con dos cañones.
+    - **Crawler** (oleadas 5 a 14): corre hacia lo más cercano y explota (80 de daño en 5,5 casillas,
+      ×0,68 contra edificios). Explota también si lo matas. La explosión se calcula con los rayos de
+      `Damage.tileDamage`: cada edificio absorbe daño según su vida, así que un muro protege lo que hay detrás.
+    - **Flare** (desde la oleada 13): avión rápido que llega desde el borde del mapa, sobrevuela las rocas y
+      ataca dando pasadas en círculo (`circleAttack`), con ráfagas de 3 disparos.
+  - **Tu nave alpha** (`UnitTypes.alpha`, 150 de vida): sale del núcleo y vuela hacia el cursor.
+    - Dispara sola al enemigo más cercano, como con los controles de móvil del original.
+    - Si dejas el cursor sobre cobre o plomo sin construir encima, lo **mina** (la nave es de nivel 1, así
+      que no puede con el carbón). Cerca del núcleo el mineral va directo a él; lejos, la nave carga hasta 30.
+    - Si la destruyen, el núcleo construye otra en 2 segundos.
+  - Torretas, daggers y la alpha **apuntan por delante** del objetivo (`Predict.intercept`), así que la Duo
+    acierta a los flares aunque sean más rápidos que sus balas.
   - Los enemigos caminan hacia el núcleo con un campo de rutas (`Pathfinder`): rodean las rocas, prefieren
     no atravesar edificios, y si uno les cierra el paso lo destruyen. Disparan al edificio más cercano a su
     alcance (también a las cintas, como en el original).
@@ -55,7 +68,7 @@ Lo que ya funciona:
 
 | Botón | Acción |
 |---|---|
-| Cruceta | Mover el cursor |
+| Cruceta | Mover el cursor (tu nave lo sigue y mina el mineral que haya debajo) |
 | A | Construir el bloque elegido (el taladro 2x2 se coloca desde la esquina superior izquierda) |
 | Mantener A + cruceta | Tender cintas siguiendo el cursor |
 | B (o mantener B + cruceta) | Quitar bloques (devuelve el 50 %) |
@@ -95,7 +108,8 @@ dsi/
   source/core/          lógica del juego en C puro, sin dependencias de la DS
     content.[ch]        items, bloques, balas, oleadas   <- content/Items.java, Blocks.java, Waves.java
     world.[ch]          mapa, construcción y simulación  <- core/World.java, Conveyor, Router, Drill, CoreBlock
-    combat.[ch]         oleadas, unidades, balas, Duo    <- Pathfinder, GroundAI, BasicBulletType, ItemTurret
+    combat.[ch]         oleadas, unidades, balas, Duo    <- Pathfinder, GroundAI, SuicideAI, FlyingAI,
+                                                            MinerComp, Damage, Predict, ItemTurret
     save.[ch]           guardar y cargar la partida      <- io/SaveIO.java
     trig.[ch]           seno/coseno/atan2 con enteros (la DSi no tiene FPU)
   source/nds/           capa específica de la DS
@@ -139,18 +153,19 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 - El guardado copia esa estructura tal cual (con cabecera y suma de comprobación), en vez del formato
   por bloques de `SaveIO`; sirve solo para la misma versión del juego, no para mapas del original.
 - Cada casilla de cinta lleva un solo item, no una cola de hasta 4.
-- No hay unidad del jugador (en el original el núcleo tiene una nave «alpha» que también dispara).
-- Las torretas no anticipan el movimiento del objetivo y las unidades no tienen animación de piernas.
-- Solo hay daggers; los otros grupos de `Waves.java` (crawler, flare, mace...) todavía no.
+- La nave alpha no construye: los bloques aparecen al instante, como hasta ahora. Tampoco tiene el
+  autoguiado (`homingPower`) de sus balas.
+- Las unidades no tienen animación de piernas.
+- Hay dagger, crawler y flare; los otros grupos de `Waves.java` (mace, pulsar, horizon...) todavía no.
+  Los efectos de estado (`overdrive`) de algunos grupos tampoco.
 - El cruce guarda un item por dirección (el original, hasta 6) y tarda lo mismo que una casilla de cinta.
 - El taladro no tiene calentamiento (`warmup`): trabaja a velocidad completa desde el principio.
 - Los sprites se ven a la mitad de resolución (16 px por casilla) y con una paleta de 256 colores.
 
 ## Próximos pasos
 
-1. Más enemigos (flare aéreo, crawler) y la unidad del jugador (alpha), que ayuda a defender.
-2. Más bloques: puente de cintas, compuerta de desborde, horno de silicio, muros grandes.
-3. Efectos (explosiones, destellos al recibir daño) y sonido con maxmod.
+1. Más bloques: puente de cintas, compuerta de desborde, horno de silicio, muros grandes.
+2. Efectos (explosiones, destellos al recibir daño) y sonido con maxmod.
 
 ## Licencia y créditos
 

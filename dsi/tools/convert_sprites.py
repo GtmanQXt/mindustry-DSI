@@ -44,8 +44,12 @@ CRUX_SWAP = {(0xff, 0xa6, 0x65): (0xf2, 0x55, 0x55), (0xd0, 0x6b, 0x53): (0xa0, 
 # Bullet colours (Pal.java): (front, back)
 BULLETS = [("eac1a8", "d39169"),   # copperAmmoFront / Back
            ("dae1ee", "7d89d8"),   # graphiteAmmoFront / Back
-           ("fff8e8", "f9c27a")]   # bulletYellow / bulletYellowBack (default)
-BULLET_SIZES = [(7, 9), (9, 12), (7, 9)]   # width, height in world units (Blocks.duo, UnitTypes.dagger)
+           ("fff8e8", "f9c27a"),   # bulletYellow / bulletYellowBack (default): dagger
+           ("fff8e8", "f9c27a")]   # flare (same look)
+BULLET_SIZES = [(7, 9), (9, 12), (7, 9), (7, 9)]   # width, height in world units (Blocks.duo, UnitTypes)
+# the alpha's LaserBoltBulletType is drawn separately (see build_combat)
+BOLT_COLOR = "ffd27e"   # Pal.yellowBoltFront
+TEAM_CRUX = "f25555"
 UNIT_PX = 32       # sprite canvas for units / turret heads (rotated by the DS hardware)
 BULLET_PX = 16
 
@@ -225,6 +229,30 @@ def build_combat(imgs):
     img = over(img, load(find("dagger")))
     imgs["dagger"] = centered(half(recolor(img, CRUX_SWAP)), UNIT_PX)
 
+    # Crawler (MechUnit, SuicideAI): legs, base, body, then the team-coloured
+    # cell (UnitType.drawCell, full health = team colour).
+    leg = load(find("crawler-leg"))
+    img = over(leg, leg.transpose(Image.FLIP_LEFT_RIGHT))
+    img = over(img, load(find("crawler-base")))
+    img = over(img, load(find("crawler")))
+    img = over(img, tint(load(find("crawler-cell")), TEAM_CRUX))
+    imgs["crawler"] = centered(half(recolor(img, CRUX_SWAP)), UNIT_PX)
+
+    # Flare: a single sprite (its weapon has no region).
+    imgs["flare"] = centered(half(recolor(load(find("flare")), CRUX_SWAP)), UNIT_PX)
+
+    # Alpha (the player's ship): small-basic-weapon mirrored at x = +-2.75,
+    # y = 1 (top = false: under the body), body, then the cell in the
+    # sharded team colour.
+    size = 48
+    weapon = load(find("small-basic-weapon"))
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    img = over(img, offset(weapon, 11, -4, size))
+    img = over(img, offset(weapon.transpose(Image.FLIP_LEFT_RIGHT), -11, -4, size))
+    img = over(img, centered(load(find("alpha")), size))
+    img = over(img, centered(tint(load(find("alpha-cell")), TEAM_SHARDED), size))
+    imgs["alpha"] = centered(half(img), UNIT_PX)
+
     # BasicBulletType.draw(): back region tinted backColor, then front tinted
     # frontColor, both stretched to width x height (here 1.3 px per unit).
     back, front = load(find("bullet-back")), load(find("bullet"))
@@ -233,6 +261,16 @@ def build_combat(imgs):
         w, h = round(wu * 1.3), round(hu * 1.3)
         b = over(tint(back, bc), tint(front, fc)).resize((w, h), Image.BOX)
         bullets.append(centered(b, BULLET_PX))
+    # LaserBoltBulletType.draw(): a yellow line (width 1.5, length 4.5) with
+    # a white core half as long; drawn a bit larger so it reads on the DS.
+    bolt = Image.new("RGBA", (BULLET_PX, BULLET_PX), (0, 0, 0, 0))
+    bp = bolt.load()
+    c = BULLET_PX // 2
+    for y in range(c - 5, c + 5):
+        for x in range(c - 1, c + 2):
+            core = abs(x - c + 0.5) < 1 and c - 3 <= y < c + 3
+            bp[x, y] = (255, 255, 255, 255) if core else hex_rgb(BOLT_COLOR) + (255,)
+    bullets.append(bolt)
     imgs["bullets"] = bullets
 
 
@@ -357,7 +395,10 @@ def main():
         ("spr_spawn", [256], conv(imgs["spawn"])),
         ("spr_duo_head", [UNIT_PX * UNIT_PX], conv(imgs["duo_head"])),
         ("spr_dagger", [UNIT_PX * UNIT_PX], conv(imgs["dagger"])),
-        ("spr_bullets", [len(BULLETS), BULLET_PX * BULLET_PX], conv(imgs["bullets"])),
+        ("spr_crawler", [UNIT_PX * UNIT_PX], conv(imgs["crawler"])),
+        ("spr_flare", [UNIT_PX * UNIT_PX], conv(imgs["flare"])),
+        ("spr_alpha", [UNIT_PX * UNIT_PX], conv(imgs["alpha"])),
+        ("spr_bullets", [len(imgs["bullets"]), BULLET_PX * BULLET_PX], conv(imgs["bullets"])),
     ]
 
     h = [HEADER, "#ifndef MDSI_SPRITES_H\n#define MDSI_SPRITES_H\n\n#include <stdint.h>\n\n"]

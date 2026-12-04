@@ -85,11 +85,17 @@ int save_validate(const World *w) {
     if (!in_map(w->core_x, w->core_y) || !in_map(w->spawn_x, w->spawn_y)) return 0;
     for (int i = 0; i < MAX_UNITS; i++) {
         const Unit *u = &w->units[i];
-        if (u->alive && (!in_map(u->x / SUB_PER_TILE, u->y / SUB_PER_TILE) || u->x < 0 || u->y < 0))
+        if (u->alive && (!in_map(u->x / SUB_PER_TILE, u->y / SUB_PER_TILE) || u->x < 0 || u->y < 0 ||
+                         u->type >= UNIT_TYPE_COUNT))
+            return 0;
+        if (u->target_unit >= MAX_UNITS || !in_map(u->target_x < 0 ? 0 : u->target_x, u->target_y < 0 ? 0 : u->target_y))
             return 0;
     }
     for (int i = 0; i < MAX_BULLETS; i++)
         if (w->bullets[i].alive && w->bullets[i].type >= BULLET_TYPE_COUNT) return 0;
+    if (w->mine_x >= WORLD_W || w->mine_y >= WORLD_H || w->stack_item >= ITEM_COUNT ||
+        w->stack_amount > ALPHA_ITEM_CAPACITY)
+        return 0;
     for (int i = 0; i < ITEM_COUNT; i++)
         if (w->core_items[i] > CORE_CAPACITY) return 0;
     return w->wave >= 0;

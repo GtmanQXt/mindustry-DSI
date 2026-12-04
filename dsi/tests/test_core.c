@@ -32,6 +32,8 @@ static void flat_world(void) {
     world_tile(&w, 9, 9)->health = block_defs[BLOCK_CORE].health;
     w.wave_timer = 1 << 30;     /* no waves unless a test asks for one */
     w.flow_dirty = 1;
+    w.mine_x = w.mine_y = -1;
+    w.respawn_timer = 0xffff;   /* no player ship unless a test asks for one */
 }
 
 static void run(int ticks) { while (ticks--) world_update(&w); }
@@ -251,30 +253,45 @@ static void test_conveyor_blend(void) {
     CHECK(world_conveyor_blend(&w, 5, 5, &flip) == 0); /* back only -> straight */
 }
 
-static Unit *add_dagger(int tx, int ty) {
-    for (int i = 0; i < MAX_UNITS; i++) {
+static Unit *add_unit(UnitTypeId type, int tx, int ty) {
+    for (int i = PLAYER_UNIT + 1; i < MAX_UNITS; i++) {
         Unit *u = &w.units[i];
         if (u->alive) continue;
         memset(u, 0, sizeof(*u));
         u->alive = 1;
         u->team = TEAM_CRUX;
-        u->health = DAGGER_HEALTH;
+        u->type = (uint8_t)type;
+        u->health = (int16_t)unit_defs[type].health;
         u->x = tx * SUB_PER_TILE + 128;
         u->y = ty * SUB_PER_TILE + 128;
-        u->target_x = u->target_y = -1;
+        u->target_x = u->target_y = u->target_unit = -1;
         return u;
     }
     return NULL;
 }
 
+static Unit *add_dagger(int tx, int ty) { return add_unit(UNIT_DAGGER, tx, ty); }
+
+/* the player's ship, alive at a tile */
+static Unit *add_player(int tx, int ty) {
+    w.respawn_timer = 0;
+    run(1);
+    Unit *p = &w.units[PLAYER_UNIT];
+    p->x = tx * SUB_PER_TILE + 128;
+    p->y = ty * SUB_PER_TILE + 128;
+    world_player_goal(&w, tx, ty);
+    return p;
+}
+
 static void test_waves(void) {
     printf("oleadas (Waves.java)\n");
-    int shield;
-    CHECK(wave_daggers(0, &shield) == 1 && shield == 0);
-    CHECK(wave_daggers(4, &shield) == 3);
-    CHECK(wave_daggers(10, &shield) == 6);
-    CHECK(wave_daggers(12, &shield) == 4);
-    CHECK(wave_daggers(13, &shield) == 1 && shield == 50);
+    CHECK(wave_units(0, UNIT_DAGGER) == 1 && wave_units(0, UNIT_CRAWLER) == 0);
+    CHECK(wave_units(4, UNIT_DAGGER) == 3 && wave_units(4, UNIT_CRAWLER) == 2);
+    CHECK(wave_units(10, UNIT_DAGGER) == 6);
+    CHECK(wave_units(12, UNIT_DAGGER) == 4 && wave_units(12, UNIT_FLARE) == 1);
+    CHECK(wave_units(13, UNIT_DAGGER) == 1 && wave_units(13, UNIT_CRAWLER) == 8);
+    CHECK(wave_units(14, UNIT_CRAWLER) == 0 && wave_units(17, UNIT_FLARE) == 0);
+    CHECK(spawn_group_shield(&spawn_groups[3], 13) == 50);   /* dagger, begin 11, 25/wave */
 
     world_generate(&w, 1234);
     CHECK(world_tile(&w, w.spawn_x, w.spawn_y)->block == BLOCK_SPAWN);
@@ -284,12 +301,30 @@ static void test_waves(void) {
     CHECK(w.wave_timer == FIRST_WAVE_TIME);
     world_next_wave(&w);
     CHECK(w.wave == 1 && world_unit_count(&w, TEAM_CRUX) == 1);
+    CHECK(w.units[PLAYER_UNIT].alive && w.units[PLAYER_UNIT].type == UNIT_ALPHA);
+    while (w.wave < 13) {
+        for (int i = PLAYER_UNIT + 1; i < MAX_UNITS; i++) w.units[i].alive = 0;
+        world_next_wave(&w);
+    }
+    int flares = 0;
+    for (int i = 0; i < MAX_UNITS; i++)
+        if (w.units[i].alive && w.units[i].type == UNIT_FLARE) {
+            flares++;
+            /* flyers come from the map edge */
+            int ux = w.units[i].x / SUB_PER_TILE, uy = w.units[i].y / SUB_PER_TILE;
+            CHECK(ux <= 3 || uy <= 3 || ux >= WORLD_W - 4 || uy >= WORLD_H - 4);
+        }
+    CHECK(flares == 1);
 }
 
 static void test_daggers_attack_core(void) {
     printf("sin defensas, los daggers llegan al nucleo y lo destruyen\n");
     world_generate(&w, 777);
+    w.units[PLAYER_UNIT].alive = 0;      /* and without the player's ship */
+    w.respawn_timer = 0xffff;
     for (int i = 0; i < 4; i++) world_next_wave(&w);
+    for (int i = 0; i < MAX_UNITS; i++)  /* daggers only */
+        if (w.units[i].type == UNIT_CRAWLER) w.units[i].alive = 0;
     int units = world_unit_count(&w, TEAM_CRUX);
     int t;
     for (t = 0; t < 60 * 240 && !w.game_over; t++) world_update(&w);
@@ -420,6 +455,139 @@ static void test_save_load(void) {
     CHECK(!save_validate(&loaded));
 }
 
+static void test_crawler(void) {
+    printf("el crawler explota contra los edificios (SuicideAI)\n");
+    flat_world();
+    w.core_items[ITEM_COPPER] = 1000;
+    /* a wall line across its way to the core, a conveyor behind it */
+    for (int y = 0; y < WORLD_H; y++) world_place(&w, BLOCK_WALL_COPPER, 20, y, 0);
+    world_place(&w, BLOCK_CONVEYOR, 18, 10, 2);
+    run(10);
+    Unit *u = add_unit(UNIT_CRAWLER, 30, 10);
+    int t;
+    for (t = 0; t < 60 * 30 && u->alive; t++) world_update(&w);
+    printf("  explota tras %d.%d s\n", t / 60, t % 60 * 10 / 60);
+    CHECK(!u->alive);
+    int damaged = 0, destroyed = 0;
+    for (int y = 0; y < WORLD_H; y++) {
+        Tile *t2 = world_tile(&w, 20, y);
+        if (t2->block != BLOCK_WALL_COPPER) destroyed++;
+        else if (t2->health < 320) damaged++;
+    }
+    printf("  muros danados %d, destruidos %d; cinta detras: %d de vida\n", damaged, destroyed,
+           world_tile(&w, 18, 10)->health);
+    CHECK(damaged >= 3 && destroyed == 0);       /* 80 * 0.68 = 54 at most per wall */
+    /* it blows up CRAWLER_TRIGGER (25) from its target, so the wall gets
+     * the damage of 3-4 tiles away: about 40 */
+    CHECK(world_tile(&w, 20, 10)->health <= 320 - 30);
+    /* the walls absorbed the explosion: the conveyor behind is untouched */
+    CHECK(world_tile(&w, 18, 10)->health == 45);
+
+    /* without walls, it reaches the conveyors and blows them up */
+    flat_world();
+    w.core_items[ITEM_COPPER] = 1000;
+    for (int x = 12; x < 24; x++) world_place(&w, BLOCK_CONVEYOR, x, 10, 2);
+    run(10);
+    u = add_unit(UNIT_CRAWLER, 30, 10);
+    for (t = 0; t < 60 * 30 && u->alive; t++) world_update(&w);
+    int hit = 0;
+    for (int x = 12; x < 24; x++)
+        hit += world_tile(&w, x, 10)->block != BLOCK_CONVEYOR || world_tile(&w, x, 10)->health < 45;
+    printf("  cintas danadas: %d de 12\n", hit);
+    /* the first conveyor absorbs the ray (tileDamage), the ones behind it
+     * are spared, as in the original */
+    CHECK(!u->alive && hit >= 1);
+
+    /* killed by a turret, it still explodes (shootOnDeath) */
+    flat_world();
+    w.core_items[ITEM_COPPER] = 1000;
+    world_place(&w, BLOCK_DUO, 30, 30, 0);
+    world_tile(&w, 30, 30)->slot_item[1] = DUO_MAX_AMMO;
+    world_place(&w, BLOCK_WALL_COPPER, 34, 30, 0);
+    u = add_unit(UNIT_CRAWLER, 36, 31);
+    u->health = 1;
+    run(30);
+    CHECK(!u->alive);
+    CHECK(world_tile(&w, 34, 30)->health < 320);
+}
+
+static void test_flare(void) {
+    printf("el flare vuela hasta el nucleo y lo ataca (FlyingAI)\n");
+    flat_world();
+    /* rocks do not stop it */
+    for (int y = 0; y < WORLD_H; y++) world_tile(&w, 25, y)->block = BLOCK_ROCK;
+    Unit *u = add_unit(UNIT_FLARE, 50, 10);
+    int start = world_core_health(&w), t, min_d = 1 << 30;
+    for (t = 0; t < 60 * 30; t++) {
+        world_update(&w);
+        int dx = u->x / SUB_PER_TILE - 10, dy = u->y / SUB_PER_TILE - 10;
+        if (dx * dx + dy * dy < min_d) min_d = dx * dx + dy * dy;
+    }
+    printf("  nucleo: %d -> %d en 30 s\n", start, world_core_health(&w));
+    CHECK(u->alive && min_d < 25);
+    CHECK(world_core_health(&w) < start);
+    /* a Duo shoots it down (turrets target air) */
+    w.core_items[ITEM_COPPER] = 1000;
+    world_place(&w, BLOCK_DUO, 14, 10, 0);
+    world_tile(&w, 14, 10)->slot_item[0] = DUO_MAX_AMMO;
+    for (t = 0; t < 60 * 30 && u->alive; t++) world_update(&w);
+    printf("  derribado por una Duo en %d.%d s\n", t / 60, t % 60 * 10 / 60);
+    CHECK(!u->alive);
+}
+
+static void test_player(void) {
+    printf("la nave alpha del jugador: vuela, dispara y mina\n");
+    flat_world();
+    Unit *p = add_player(10, 14);
+    CHECK(p->alive && p->type == UNIT_ALPHA && p->health == 150);
+
+    /* flies to the goal, over rocks */
+    world_tile(&w, 20, 14)->block = BLOCK_ROCK;
+    world_player_goal(&w, 30, 14);
+    run(120);
+    CHECK(p->x / SUB_PER_TILE == 30 && p->y / SUB_PER_TILE == 14);
+
+    /* shoots the closest enemy by itself */
+    Unit *d = add_dagger(40, 14);
+    int t;
+    for (t = 0; t < 60 * 20 && d->alive; t++) world_update(&w);
+    printf("  dagger destruido por la alpha en %d.%d s (alpha: %d de vida)\n", t / 60,
+           t % 60 * 10 / 60, p->health);
+    CHECK(!d->alive);
+
+    /* mines copper ore into the core (offloadImmediately near the core) */
+    world_tile(&w, 14, 10)->ore = ORE_COPPER;
+    world_tile(&w, 15, 10)->ore = ORE_COAL;
+    CHECK(world_player_can_mine(&w, 14, 10));
+    CHECK(!world_player_can_mine(&w, 15, 10));     /* coal: hardness 2 > mineTier 1 */
+    CHECK(!world_player_can_mine(&w, 16, 10));     /* bare stone */
+    world_player_goal(&w, 14, 10);
+    uint32_t before = w.core_items[ITEM_COPPER];
+    run(600);
+    printf("  cobre minado en 10 s: %u\n", (unsigned)(w.core_items[ITEM_COPPER] - before));
+    CHECK(w.core_items[ITEM_COPPER] - before >= 55 && w.core_items[ITEM_COPPER] - before <= 61);
+    world_place(&w, BLOCK_WALL_COPPER, 14, 10, 0);
+    CHECK(!world_player_can_mine(&w, 14, 10));     /* something built on it */
+
+    /* far from the core, ore goes into the ship (30 at most) */
+    world_tile(&w, 60, 60)->ore = ORE_LEAD;
+    world_player_goal(&w, 60, 60);
+    run(60 * 30);
+    CHECK(w.stack_item == ITEM_LEAD && w.stack_amount == ALPHA_ITEM_CAPACITY);
+    before = w.core_items[ITEM_LEAD];
+    world_player_goal(&w, 12, 12);
+    run(240);
+    CHECK(w.stack_amount == 0 && w.core_items[ITEM_LEAD] == before + ALPHA_ITEM_CAPACITY);
+
+    /* destroyed: the core builds a new one */
+    d = add_dagger(13, 12);
+    p->health = 1;
+    for (t = 0; t < 600 && p->alive; t++) world_update(&w);
+    CHECK(!p->alive && world_player(&w) == NULL);
+    run(ALPHA_RESPAWN_TIME + 2);
+    CHECK(p->alive && p->health == 150);
+}
+
 int main(void) {
     printf("sizeof(World) = %u bytes\n", (unsigned)sizeof(World));
     test_generate();
@@ -438,6 +606,9 @@ int main(void) {
     test_duo_defends();
     test_duo_ammo_from_belt();
     test_destroy_and_path();
+    test_crawler();
+    test_flare();
+    test_player();
     test_save_load();
     if (failures) { printf("%d comprobaciones fallidas\n", failures); return 1; }
     printf("todas las pruebas pasaron\n");

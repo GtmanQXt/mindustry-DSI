@@ -54,15 +54,23 @@ typedef struct {
 
 typedef struct {
     int32_t x, y;         /* position in sub units (256 per tile) */
+    int16_t vx, vy;       /* flying units: velocity, sub per tick */
     int16_t health, shield;
     uint8_t alive;
     uint8_t team;         /* TeamId */
+    uint8_t type;         /* UnitTypeId */
     uint8_t angle;        /* facing, binary degrees (64 = up) */
     uint8_t reload;       /* ticks until the next shot */
     uint8_t gun;          /* which gun fires next */
     uint8_t retarget;     /* ticks until the next target search */
+    uint8_t burst;        /* flare: shots left in the current salvo */
     int8_t target_x, target_y; /* targeted building tile, -1 = none */
+    int8_t target_unit;   /* targeted unit index, -1 = none */
+    uint8_t burst_timer;
 } Unit;
+
+/* units[PLAYER_UNIT] is always the player's alpha; enemies use the rest. */
+#define PLAYER_UNIT 0
 
 typedef struct {
     int32_t x, y, vx, vy; /* sub, sub per tick */
@@ -97,6 +105,15 @@ typedef struct {
     int spawn_x, spawn_y;
     int wave;             /* waves spawned so far */
     int32_t wave_timer;   /* ticks until the next wave */
+    uint32_t rng;         /* random numbers of the combat code */
+
+    /* the player's ship (units[PLAYER_UNIT]) */
+    int32_t goal_x, goal_y;   /* where it flies, sub */
+    int8_t mine_x, mine_y;    /* ore tile being mined, -1 = none */
+    uint8_t stack_item;       /* items carried (ItemId) and how many */
+    uint8_t stack_amount;
+    uint16_t mine_timer;      /* x10 */
+    uint16_t respawn_timer;   /* ticks until a new ship leaves the core */
 } World;
 
 void world_generate(World *w, uint32_t seed);
@@ -145,6 +162,14 @@ void world_damage_building(World *w, int x, int y, int damage);
 /* Spawn the next wave now (the "skip wave" button of the original). */
 void world_next_wave(World *w);
 int world_unit_count(const World *w, TeamId team);
+
+/* Player: fly the ship towards a tile; it mines that tile when it is copper
+ * or lead ore with nothing built on it (like tapping ore on mobile). It
+ * shoots the closest enemy by itself. NULL while it is being rebuilt. */
+void world_player_goal(World *w, int tile_x, int tile_y);
+const Unit *world_player(const World *w);
+/* Can the ship mine this tile at all (ore and tier, nothing built)? */
+int world_player_can_mine(const World *w, int x, int y);
 /* Health of the core, 0 once destroyed. */
 int world_core_health(World *w);
 

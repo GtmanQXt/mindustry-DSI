@@ -11,7 +11,7 @@
 /* Choose the enemy spawn, carve a path to the core, reset waves/entities. */
 void combat_init(World *w, uint32_t seed);
 
-/* Units, bullets, waves and the path field: once per tick. */
+/* Units (enemies and the player's ship), bullets, waves and the path field: once per tick. */
 void combat_update(World *w);
 
 /* Duo turret (ItemTurret) */

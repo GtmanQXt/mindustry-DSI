@@ -38,6 +38,9 @@ extern const uint8_t spr_duo_base[256];
 extern const uint8_t spr_spawn[256];
 extern const uint8_t spr_duo_head[1024];
 extern const uint8_t spr_dagger[1024];
-extern const uint8_t spr_bullets[3][256];
+extern const uint8_t spr_crawler[1024];
+extern const uint8_t spr_flare[1024];
+extern const uint8_t spr_alpha[1024];
+extern const uint8_t spr_bullets[5][256];
 
 #endif
