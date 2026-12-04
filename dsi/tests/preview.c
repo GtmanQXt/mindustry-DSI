@@ -14,6 +14,7 @@
 #include "trig.h"
 #include "techview.h"
 #include "combat.h"
+#include "hud.h"
 
 #define VIEW_W (24 * 16)
 #define VIEW_H (18 * 16)
@@ -286,24 +287,32 @@ static void top_screen(int x0, int y0, const char *path) {
     fclose(f);
 }
 
-/* The bottom screen's graphics layer (like draw_sub_layer + the minimap +
- * draw_sub_sprites in main.c); the text goes to a side file, one
- * "row col text" per line, that tools put on top. */
+/* The bottom screen during a game (like draw_sub_layer, draw_sub_sprites and
+ * draw_game_text in main.c, layout in hud.h); the text goes to a side file,
+ * one "row col {colour}text" per line, that tools put on top. */
 static void bottom_screen(int cam_x, int cam_y, BlockId sel, int rotation, const char *path, const char *text_path) {
-    static uint8_t px[192][256];
-    int cells[24][32];
+    static uint8_t px[192][256], frames[FRAME_KINDS][9 * 64], item_tile[64];
+    for (int k = 0; k < FRAME_KINDS; k++) gfx_build_frame(frames[k], k);
+    int cells[24][32], over[24][32];   /* over: -1 none, frame part, 1000 + item */
     for (int r = 0; r < 24; r++)
-        for (int c = 0; c < 32; c++) cells[r][c] = GFX_BAR * 4;
-    for (int r = 22; r < 24; r++)
-        for (int c = 0; c < 12; c++) cells[r][c] = STRIP_FIRST_TILE + STRIP_BUTTON;
-    for (int k = 0; k < 4; k++) cells[22 + k / 2][k % 2] = GFX_TREE * 4 + k;
-    for (int r = 0; r < 24; r++) cells[r][17] = STRIP_FIRST_TILE + STRIP_VLINE;
-    for (int c = 18; c < 32; c++) cells[16][c] = STRIP_FIRST_TILE + STRIP_HLINE;
+        for (int c = 0; c < 32; c++) { cells[r][c] = -1; over[r][c] = -1; }
+    #define ICON(col, row, g) \
+        for (int k = 0; k < 4; k++) cells[(row) + k / 2][(col) + k % 2] = (GFX_ID(g) * 4 + k) | (GFX_PAL_OF(g) << 16)
+    #define BORDER(col, row, wd, ht) \
+        for (int r = 0; r < (ht); r++) for (int c = 0; c < (wd); c++) \
+            if (r == 0 || c == 0 || r == (ht) - 1 || c == (wd) - 1) \
+                over[(row) + r][(col) + c] = (r == 0 ? 0 : r == (ht) - 1 ? 2 : 1) * 3 + (c == 0 ? 0 : c == (wd) - 1 ? 2 : 1)
+    ICON(HUD_MENU_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_MENU);
+    ICON(HUD_PAUSE_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_PAUSE);
+    ICON(HUD_TREE_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_TREE);
+    BORDER(0, HUD_WAVE_ROW, HUD_WAVE_W, HUD_WAVE_H);
+    ICON(HUD_SKIP_COL, HUD_SKIP_ROW, GFX_HUD + HUD_ICON_PLAY);
+    BORDER(HUD_PANEL_COL, HUD_INFO_ROW, HUD_PANEL_W, HUD_INFO_H);
+    ICON(HUD_TEXT_COL, HUD_INFO_ROW + 1, gfx_icon(sel, w.unlocked[sel] ? ICON_NORMAL : ICON_LOCKED));
+    BORDER(HUD_PANEL_COL, HUD_GRID_ROW, HUD_PANEL_W, HUD_GRID_H);
     int cat = block_category[sel];
-    for (int t = 0; t < CAT_COUNT + 1; t++) {
-        int g = t < CAT_COUNT ? GFX_TAB + t * 2 + (t == cat) : GFX_ROTATE;
-        for (int k = 0; k < 4; k++) cells[k / 2][18 + t * 2 + k % 2] = g * 4 + k;
-    }
+    for (int c = 0; c < CAT_COUNT; c++) ICON(HUD_CAT_COL + (c % 2) * 2, HUD_CAT_ROW + (c / 2) * 2, GFX_TAB + c * 2 + (c == cat));
+    ICON(HUD_ROTATE_COL, HUD_ROTATE_ROW, GFX_ROTATE);
     /* the panel's blocks: same order as build_menu in main.c */
     static const BlockId menu[] = {
         BLOCK_DUO, BLOCK_SCATTER, BLOCK_SCORCH, BLOCK_HAIL, BLOCK_LANCER, BLOCK_ARC, BLOCK_PARALLAX,
@@ -315,63 +324,87 @@ static void bottom_screen(int cam_x, int cam_y, BlockId sel, int rotation, const
         BLOCK_SILICON_SMELTER, BLOCK_PLASTANIUM_COMPRESSOR, BLOCK_PHASE_WEAVER, BLOCK_PYRATITE_MIXER,
     };
     int sl = 0, sel_col = -1, sel_row = 0;
-    for (int i = 0; i < (int)(sizeof(menu) / sizeof(menu[0])); i++) {
+    for (int i = 0; i < (int)(sizeof(menu) / sizeof(menu[0])) && sl < ICON_SLOTS; i++) {
         BlockId b = menu[i];
         if (block_category[b] != cat) continue;
-        int col = 18 + (sl % 7) * 2, row = 3 + (sl / 7) * 3;
-        int g = gfx_icon(b, b == sel ? ICON_SELECTED : w.unlocked[b] ? ICON_NORMAL : ICON_LOCKED);
-        for (int k = 0; k < 4; k++) cells[row + k / 2][col + k % 2] = (GFX_ID(g) * 4 + k) | (GFX_PAL_OF(g) << 16);
+        int col = ICON_COL + (sl % ICON_COLS) * ICON_PITCH, row = ICON_ROW + (sl / ICON_COLS) * ICON_PITCH;
+        ICON(col, row, gfx_icon(b, b == sel ? ICON_SELECTED : w.unlocked[b] ? ICON_NORMAL : ICON_LOCKED));
         if (b == sel) { sel_col = col; sel_row = row; }
         sl++;
     }
+    FILE *f = fopen(text_path, "w");
+    if (!f) return;
+    int k = 0;
+    for (int i = ITEM_COPPER; i < ITEM_COUNT && k < 4; i++)
+        if (block_defs[sel].cost[i]) {
+            int row = HUD_INFO_ROW + 3 + k / 2, col = HUD_TEXT_COL + (k % 2) * 7;
+            over[row][col] = 1000 + i;
+            fprintf(f, "%d %d {%d}%d\n", row, col + 1, w.core_items[i] >= block_defs[sel].cost[i] ? TEXT_LIGHT : TEXT_RED,
+                    block_defs[sel].cost[i]);
+            k++;
+        }
+    #undef ICON
+    #undef BORDER
     for (int r = 0; r < 24; r++)
         for (int c = 0; c < 32; c++)
             for (int y = 0; y < 8; y++)
-                for (int x = 0; x < 8; x++) px[r * 8 + y][c * 8 + x] = tile_px(cells[r][c], x, y);
+                for (int x = 0; x < 8; x++) {
+                    int o = over[r][c];
+                    uint8_t v = 0;
+                    if (o >= 1000) {
+                        gfx_build_item_on_black(item_tile, (ItemId)(o - 1000));
+                        v = item_tile[y * 8 + x];
+                    } else if (o >= 0) {
+                        v = frames[FRAME_GRAY][o * 64 + y * 8 + x];
+                    }
+                    if (!v) v = cells[r][c] >= 0 ? tile_px(cells[r][c], x, y) : frames[FRAME_GRAY][4 * 64 + y * 8 + x];
+                    px[r * 8 + y][c * 8 + x] = v;
+                }
     if (sel_col >= 0)   /* the selection frame (a sprite on the DS) */
         for (int y = 0; y < 16; y++)
             for (int x = 0; x < 16; x++)
-                if (x == 0 || y == 0 || x == 15 || y == 15) px[sel_row * 8 + y][sel_col * 8 + x] = SPR_PAL_CURSOR_OK;
-    for (int y = 0; y < 128; y++)
-        for (int x = 0; x < 128; x++) px[8 + y][8 + x] = gfx_minimap_color(&w, x / 2, y / 2);
+                if (x == 0 || y == 0 || x == 15 || y == 15) px[sel_row * 8 + y][sel_col * 8 + x] = SPR_PAL_WHITE;
+    int mx = MINI_COL * 8, my = MINI_ROW * 8;
+    for (int y = 0; y < WORLD_H * MINI_PX; y++)
+        for (int x = 0; x < WORLD_W * MINI_PX; x++) px[my + y][mx + x] = gfx_minimap_color(&w, x / MINI_PX, y / MINI_PX);
     for (int i = 0; i < MAX_UNITS; i++) {
         Unit *u = &w.units[i];
         if (!u->alive) continue;
         int n = i == PLAYER_UNIT ? 3 : 2;
         uint8_t c = i == PLAYER_UNIT ? SPR_PAL_WHITE : gfx_team_color(u->team);
         for (int y = 0; y < n; y++)
-            for (int x = 0; x < n; x++) px[8 + u->y / 128 - 1 + y][8 + u->x / 128 - 1 + x] = c;
+            for (int x = 0; x < n; x++) px[my + u->y / 128 - 1 + y][mx + u->x / 128 - 1 + x] = c;
     }
-    int fx = 8 + cam_x / 8, fy = 8 + cam_y / 8;
+    int fx = mx + cam_x / 8, fy = my + cam_y / 8;
     for (int y = 0; y < 23; y++)
         for (int x = 0; x < 32; x++)
             if (x == 0 || y == 0 || x == 31 || y == 22) px[fy + y][fx + x] = SPR_PAL_WHITE;
-    FILE *f = fopen(path, "wb");
-    if (!f) return;
-    fprintf(f, "P6\n256 192\n255\n");
-    for (int y = 0; y < 192; y++)
-        for (int x = 0; x < 256; x++) put_rgb(f, pal[px[y][x]]);
-    fclose(f);
+    FILE *img = fopen(path, "wb");
+    if (img) {
+        fprintf(img, "P6\n256 192\n255\n");
+        for (int y = 0; y < 192; y++)
+            for (int x = 0; x < 256; x++) put_rgb(img, pal[px[y][x]]);
+        fclose(img);
+    }
 
-    f = fopen(text_path, "w");
-    if (!f) return;
-    fprintf(f, "11 18 %s\n", category_labels[cat]);
-    fprintf(f, "12 18 %s\n", block_defs[sel].label);
-    char cost[32] = "";
-    for (int i = ITEM_COPPER; i < ITEM_COUNT; i++)
-        if (block_defs[sel].cost[i]) {
-            static const char *sh[ITEM_COUNT] = { "", "Cu", "Pb", "Ar", "Ca", "Gr", "Si", "Ti", "To", "Pl", "Fa", "Pi" };
-            int len = (int)strlen(cost);
-            snprintf(cost + len, sizeof(cost) - (size_t)len, "%s%d %s", len ? " " : "", block_defs[sel].cost[i], sh[i]);
-        }
-    fprintf(f, "13 18 %s\n", cost);
-    fprintf(f, "15 18 %s\n", w.unlocked[sel] ? (rotation == 0 ? "Rotar ->" : "Rotar") : "Bloqueado");
-    fprintf(f, "17 18 Taladro\n18 18 Vida 160\n23 18 START: pausa\n");
-    int secs = w.wave_timer / 60;
-    fprintf(f, "17 0 Oleada %d  %d:%02d\n", w.wave + 1, secs / 60, secs % 60);
-    fprintf(f, "18 0 Nucleo %d  En %d\n", world_core_health(&w), world_unit_count(&w, TEAM_CRUX));
-    fprintf(f, "19 0 Nave %d minando\n", w.units[PLAYER_UNIT].health);
-    fprintf(f, "20 0 Construido\n22 2 Rama de\n23 2 tecnologia\n");
+    /* the text, as draw_game_text */
+    int secs = w.wave_timer / 60, n = world_unit_count(&w, TEAM_CRUX);
+    fprintf(f, "%d 1 {%d}Oleada %d\n", HUD_WAVE_ROW + 1, TEXT_ACCENT, w.wave + 1);
+    fprintf(f, "%d 1 {%d}Proxima %d:%02d\n", HUD_WAVE_ROW + 2, TEXT_LIGHT, secs / 60, secs % 60);
+    fprintf(f, "%d 1 {%d}%d enemigo%s\n", HUD_WAVE_ROW + 3, n ? TEXT_WHITE : TEXT_GRAY, n, n == 1 ? "" : "s");
+    fprintf(f, "%d 1 {%d}Nucleo %d\n", HUD_WAVE_ROW + 4, TEXT_LIGHT, world_core_health(&w));
+    /* the name over two lines of 10 columns, cut at a space */
+    const char *name = block_defs[sel].label;
+    int width = HUD_TEXT_W - 3, len = (int)strlen(name), cut = len;
+    if (len > width) { cut = width; while (cut > 0 && name[cut] != ' ') cut--; if (!cut) cut = width; }
+    fprintf(f, "%d %d %.*s\n", HUD_INFO_ROW + 1, HUD_TEXT_COL + 3, cut, name);
+    if (cut < len) fprintf(f, "%d %d %.*s\n", HUD_INFO_ROW + 2, HUD_TEXT_COL + 3, width, name + cut + (name[cut] == ' '));
+    if (w.unlocked[sel]) fprintf(f, "%d %d {%d}Rotar %s\n", HUD_INFO_ROW + 5, HUD_TEXT_COL, TEXT_GRAY, rotation == 0 ? "->" : "");
+    else fprintf(f, "%d %d {%d}Bloqueado\n", HUD_INFO_ROW + 5, HUD_TEXT_COL, TEXT_RED);
+    fprintf(f, "%d %d {%d}Taladro mecanico\n%d %d {%d}Vida 160\n", HUD_CURSOR_ROW, HUD_PANEL_COL, TEXT_ACCENT,
+            HUD_CURSOR_ROW + 1, HUD_PANEL_COL, TEXT_LIGHT);
+    fprintf(f, "%d %d Construido\n%d %d {%d}Nave %d\n", HUD_MSG_ROW, HUD_PANEL_COL, HUD_HELP_ROW, HUD_PANEL_COL, TEXT_GRAY,
+            w.units[PLAYER_UNIT].health);
     fclose(f);
 }
 

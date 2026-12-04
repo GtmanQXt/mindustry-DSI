@@ -68,8 +68,8 @@ enum {
     GFX_ICON,                          /* gfx_icon(): buildable block icons */
     GFX_TAB = GFX_ICON + BUILDABLE_COUNT,   /* + category * 2 + selected: category button */
     GFX_ROTATE = GFX_TAB + CAT_COUNT * 2,   /* rotate button */
-    GFX_TREE,                          /* tech tree icon, on the button colour */
-    GFX_MENU_ICON,                     /* + MENU_ICON_* * 2 + selected: title menu buttons */
+    GFX_HUD,                           /* + HUD_ICON_*: the HUD's buttons, white on black */
+    GFX_MENU_ICON = GFX_HUD + 4,       /* + MENU_ICON_* * 2 + selected: title menu buttons */
     GFX_COUNT = GFX_MENU_ICON + 6 * 2
 };
 
@@ -92,6 +92,7 @@ static inline uint16_t gfx_sub_entry(int g, int k) {
 enum { ICON_NORMAL = 0, ICON_LOCKED, ICON_SELECTED, ICON_STATES };
 /* gfx of a buildable block's toolbar icon in a state (ICON_*) */
 int gfx_icon(BlockId b, int state);
+enum { HUD_ICON_MENU = 0, HUD_ICON_PAUSE, HUD_ICON_PLAY, HUD_ICON_TREE };
 enum { MENU_ICON_PLAY = 0, MENU_ICON_NEW, MENU_ICON_LOAD, MENU_ICON_SETTINGS, MENU_ICON_ABOUT, MENU_ICON_EXIT };
 
 /* 8x8 tiles inside GFX_STRIP: the resource strip of the top screen (item
@@ -188,6 +189,8 @@ enum {
 void gfx_build_line(uint8_t out[GFX_TILE_BYTES], int gray, int lit);
 /* An item icon on black, for the tech tree's info box. */
 void gfx_build_item_on_black(uint8_t out[GFX_TILE_BYTES], ItemId item);
+/* the panel frame's inner black; the lit background of selected buttons */
+uint8_t gfx_lit_color(void);
 /* palette entries: panels, and the black of the frames */
 uint8_t gfx_panel_color(void);
 uint8_t gfx_black(void);

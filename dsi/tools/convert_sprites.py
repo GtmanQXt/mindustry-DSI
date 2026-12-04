@@ -614,7 +614,9 @@ UI_ICONS = ["turret", "production", "distribution", "power", "defense", "craftin
             # title menu buttons (MenuFragment): continue, new game, load, settings, about, quit
             "play", "terrain", "download", "settings", "info", "exit",
             # Icon.lock: tech tree nodes whose objectives are not complete
-            "lock"]
+            "lock",
+            # the HUD's top-left buttons (HudFragment): menu, pause
+            "menu", "pause"]
 
 LOGO_W, LOGO_H = 232, 32   # sprites/ui/logo.png (768x107) scaled down
 

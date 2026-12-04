@@ -133,8 +133,10 @@ void gfx_ext_palette_sub(uint16_t *pal, int state) {
             uint16_t v = pal[i];
             pal[i] = (uint16_t)(((v & 31) / 2) | ((((v >> 5) & 31) / 2) << 5) | ((((v >> 10) & 31) / 2) << 10));
         }
-    pal[SPR_PAL_ICON_BG] = state == ICON_SELECTED ? lit_bgr : bar_bgr;
-    pal[SPR_PAL_ICON_EDGE] = state == ICON_SELECTED ? spr_palette[SPR_PAL_CURSOR_OK] : bar_bgr;
+    /* the HUD's panels are black (Styles.black6); a chosen block is lit */
+    uint16_t black = spr_palette[gfx_black()];
+    pal[SPR_PAL_ICON_BG] = state == ICON_SELECTED ? lit_bgr : black;
+    pal[SPR_PAL_ICON_EDGE] = state == ICON_SELECTED ? spr_palette[SPR_PAL_WHITE] : black;
 }
 
 uint8_t gfx_ext_index(int sub, int pal, uint8_t idx) {
@@ -173,9 +175,10 @@ static void build_toolbar(uint8_t *out) {
                 *gfx_px(out, g, x, y) = c;
             }
     }
-    /* the original's UI icons: category buttons (the chosen one lit, with
-     * the icon in the accent colour), rotate and tech tree */
-    uint8_t gray = nearest(22, 22, 23), accent = nearest(31, 26, 15);
+    /* the original's UI icons, on the black of the HUD: category buttons
+     * (the chosen one lit, with the icon in the accent colour), rotate,
+     * and the top-left buttons */
+    uint8_t gray = nearest(22, 22, 23), accent = nearest(31, 26, 15), black = gfx_black();
     static const uint8_t cat_icon[CAT_COUNT] = {
         SPR_UI_TURRET, SPR_UI_PRODUCTION, SPR_UI_DISTRIBUTION, SPR_UI_POWER, SPR_UI_DEFENSE, SPR_UI_CRAFTING
     };
@@ -185,13 +188,18 @@ static void build_toolbar(uint8_t *out) {
                 for (int x = 0; x < 16; x++) {
                     int on = spr_ui_icons[cat_icon[cat]][y * 16 + x];
                     *gfx_px(out, GFX_TAB + cat * 2 + sel, x, y) =
-                        on ? (sel ? accent : gray) : sel ? lit : bar;
+                        on ? (sel ? accent : SPR_PAL_WHITE) : sel ? lit : black;
                 }
     for (int y = 0; y < 16; y++)
         for (int x = 0; x < 16; x++) {
-            *gfx_px(out, GFX_ROTATE, x, y) = spr_ui_icons[SPR_UI_ROTATE][y * 16 + x] ? SPR_PAL_WHITE : bar;
-            *gfx_px(out, GFX_TREE, x, y) = spr_ui_icons[SPR_UI_TREE][y * 16 + x] ? SPR_PAL_WHITE : lit;
+            *gfx_px(out, GFX_ROTATE, x, y) = spr_ui_icons[SPR_UI_ROTATE][y * 16 + x] ? SPR_PAL_WHITE : black;
         }
+    static const uint8_t hud_icon[4] = { SPR_UI_MENU, SPR_UI_PAUSE, SPR_UI_PLAY, SPR_UI_TREE };
+    for (int i = 0; i < 4; i++)
+        for (int y = 0; y < 16; y++)
+            for (int x = 0; x < 16; x++)
+                *gfx_px(out, GFX_HUD + i, x, y) = spr_ui_icons[hud_icon[i]][y * 16 + x] ? SPR_PAL_WHITE : black;
+    (void)gray;
     static const uint8_t menu_icon[6] = {
         SPR_UI_PLAY, SPR_UI_TERRAIN, SPR_UI_DOWNLOAD, SPR_UI_SETTINGS, SPR_UI_INFO, SPR_UI_EXIT
     };
@@ -523,6 +531,7 @@ void gfx_build_cursor(uint8_t *out, int size_px, int valid) {
 /* ------------------------------------------------------------------ */
 
 uint8_t gfx_panel_color(void) { return nearest(5, 5, 6); }
+uint8_t gfx_lit_color(void) { return nearest(10, 10, 11); }
 uint8_t gfx_black(void) { return spr_frames[FRAME_GRAY][4 * GFX_TILE_BYTES]; }   /* inside of a button */
 
 void gfx_build_frame(uint8_t out[9 * GFX_TILE_BYTES], int kind) {

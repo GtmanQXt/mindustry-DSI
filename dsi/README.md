@@ -4,7 +4,7 @@ Port de [Mindustry](https://github.com/Anuken/Mindustry) para **Nintendo DSi / D
 con devkitARM + libnds. Este directorio contiene el port; el resto del repositorio es el código Java
 original, que usamos como base y referencia.
 
-![Las dos pantallas: el juego arriba y, abajo, minimapa, panel de bloques y rama de tecnología](docs/preview_screens.png)
+![Las dos pantallas: el juego arriba y, abajo, el HUD: botones, oleada, minimapa y panel de bloques](docs/preview_screens.png)
 
 ![Vista previa más amplia del mapa](docs/preview.png)
 
@@ -129,15 +129,20 @@ Lo que ya funciona:
   panel pasa arriba), mostrar los FPS y la velocidad del cursor. Se abren desde el inicio o la pausa.
 - **Pantalla superior**: el juego, con scroll suave, y abajo una franja con los materiales que tiene el
   núcleo (los que caben).
-- **Pantalla inferior (táctil)**:
-  - **Minimapa** (izquierda) de todo el mapa, con las unidades y el recuadro de lo que se ve arriba, como
-    el minimapa del original. Tocarlo o arrastrar sobre él lleva el cursor y la cámara ahí.
-  - **Panel de objetos** (derecha), como el menú de construcción del original: arriba los botones de
-    categoría con los iconos del juego (torretas, producción, distribución, energía, defensa,
-    fabricación) y el de rotar; debajo, los bloques de la categoría elegida (los bloqueados, oscuros), y
-    luego el bloque elegido con su costo y lo que hay bajo el cursor (contenido, vida, energía).
-  - Oleada, núcleo, nave y mensajes bajo el minimapa, y el botón de la **rama de tecnología** en la
-    esquina inferior izquierda.
+- **Pantalla inferior (táctil)**, ordenada como el HUD del original en el móvil (`HudFragment` y
+  `PlacementFragment`), sobre fondo negro con los marcos del juego:
+  - **Botones arriba a la izquierda** con los iconos del original: menú (abre la pausa), pausa/continuar
+    (detiene la partida sin abrir el menú) y la **rama de tecnología**.
+  - **Recuadro de oleada** debajo: «Oleada N», el tiempo hasta la próxima (o «En pausa»), los enemigos
+    que quedan y la vida del núcleo, con el botón ▶ para llamar la siguiente oleada ya.
+  - **Minimapa** de todo el mapa, con las unidades y el recuadro de lo que se ve arriba. Tocarlo o
+    arrastrar sobre él lleva el cursor y la cámara ahí.
+  - **Panel de bloques** (derecha), como el menú de construcción del original: arriba el bloque elegido
+    (icono, nombre, costo con los iconos de los materiales, en rojo si el núcleo no tiene bastante, y
+    la rotación o «Bloqueado»); debajo los bloques de la categoría en filas de 4 (los bloqueados,
+    oscuros) y, a su derecha, el botón de rotar y las 6 categorías en dos columnas.
+  - Debajo del panel, lo que hay bajo el cursor (contenido, vida, energía), los mensajes y la nave (o lo
+    que lleva, o los FPS).
 - **Rama de tecnología** (`SerpuloTechTree` del original, con los bloques de este port), dibujada como el
   `ResearchDialog` del original en la pantalla inferior:
   - Fondo negro y un árbol de nodos con el núcleo en el medio: la mitad de sus ramas hacia arriba y el
@@ -170,7 +175,9 @@ Lo que ya funciona:
 | Tocar una categoría del panel | Ver sus bloques (se recuerda el último elegido en cada una) |
 | Tocar un bloque del panel | Elegirlo; el botón de la flecha circular rota |
 | Tocar o arrastrar en el minimapa | Llevar el cursor (y la cámara) ahí |
-| Tocar «Rama de tecnología» | Abrir el árbol: arrástralo, toca un nodo para ver qué pide y «Investigar» para pagarlo; la cruceta y A también sirven; B o «Atrás» vuelve |
+| Tocar los botones de arriba a la izquierda | Menú de pausa, pausar/continuar la partida, rama de tecnología |
+| Tocar ▶ en el recuadro de oleada | Llamar la siguiente oleada ya |
+| Tocar el botón del árbol | Abrir el árbol: arrástralo, toca un nodo para ver qué pide y «Investigar» para pagarlo; la cruceta y A también sirven; B o «Atrás» vuelve |
 | Cruceta | Mover el cursor (tu nave lo sigue y mina el mineral que haya debajo) |
 | A | Construir el bloque elegido (el taladro 2x2 se coloca desde la esquina superior izquierda) |
 | Mantener A + cruceta | Tender cintas siguiendo el cursor |
@@ -222,6 +229,7 @@ dsi/
     font.[ch]           GENERADO: la tipografía del juego en celdas de 8x8
     techview.[ch]       pantalla de la rama de tecnología: líneas, nodos, cuadro de información
     fx.[ch]             explosiones, chispas, destellos, escombros y sonidos a partir de los eventos del mundo
+    hud.h               posiciones del HUD de la pantalla inferior (las comparte la vista previa)
     main.c              vídeo de las dos pantallas, entrada, cámara, minimapa, panel y rama de tecnología
   tools/
     convert_sprites.py  convierte core/assets-raw/sprites a sprites.c
