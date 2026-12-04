@@ -43,7 +43,11 @@ enum {
     GFX_RUBBLE1 = GFX_GENERATOR + 2,   /* 2x2 pieces of 16 px (32x32 decal) */
     GFX_RUBBLE2 = GFX_RUBBLE1 + 4,     /* 2x2 */
     GFX_RUBBLE3 = GFX_RUBBLE2 + 4,     /* 3x3 */
-    GFX_COUNT = GFX_RUBBLE3 + 9
+    /* bottom-screen toolbar, opaque: */
+    GFX_BAR = GFX_RUBBLE3 + 9,         /* empty bar */
+    GFX_ICON,                          /* + block * 2 + selected: block icon */
+    GFX_ARROW = GFX_ICON + BLOCK_COUNT * 2, /* + rotation: the rotate button */
+    GFX_COUNT = GFX_ARROW + 4
 };
 
 #define GFX_TILE_BYTES 64                 /* 8x8 at 8 bits per pixel */

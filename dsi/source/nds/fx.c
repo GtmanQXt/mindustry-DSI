@@ -189,7 +189,7 @@ int fx_draw(int id, int max, int cam_x, int cam_y) {
         int frame = (f->age - 1) * nframes / life;
         int sx = f->x - cam_x - size / 2, sy = f->y - cam_y - size / 2;
         if (sx <= -size || sy <= -size || sx >= SCREEN_W || sy >= SCREEN_H) continue;
-        oamSet(&oamMain, id++, sx, sy, 0, 0, big ? SpriteSize_64x64 : SpriteSize_16x16,
+        oamSet(&oamMain, id++, sx, sy, 1, 0, big ? SpriteSize_64x64 : SpriteSize_16x16,
                SpriteColorFormat_256Color, big ? vram_explosion[frame] : vram_hit[frame],
                -1, false, false, false, false, false);
     }

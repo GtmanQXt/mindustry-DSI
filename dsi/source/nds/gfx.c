@@ -23,6 +23,96 @@ static void put(uint8_t *out, int gfx, const uint8_t *src) {
     memcpy(out + gfx * GFX_BYTES, src, GFX_BYTES);
 }
 
+/* pixel (x, y) of a 16x16 gfx: four 8x8 tiles TL, TR, BL, BR */
+static uint8_t *gfx_px(uint8_t *out, int gfx, int x, int y) {
+    return out + gfx * GFX_BYTES + ((y / 8) * 2 + x / 8) * GFX_TILE_BYTES + (y % 8) * 8 + x % 8;
+}
+
+/* the palette entry closest to a BGR15 colour */
+static uint8_t nearest(int r, int g, int b) {
+    int best = 1 << 30;
+    uint8_t idx = SPR_PAL_WHITE;
+    for (int i = SPR_PAL_WHITE; i < 256; i++) {
+        uint16_t c = spr_palette[i];
+        int dr = (c & 31) - r, dg = ((c >> 5) & 31) - g, db = ((c >> 10) & 31) - b;
+        int d = dr * dr + dg * dg + db * db;
+        if (d < best) { best = d; idx = (uint8_t)i; }
+    }
+    return idx;
+}
+
+/* gfx (top-left part) that shows a block in the toolbar */
+static int icon_source(BlockId b) {
+    switch (b) {
+        case BLOCK_CONVEYOR:       return GFX_CONVEYOR;      /* straight, right */
+        case BLOCK_JUNCTION:       return GFX_JUNCTION;
+        case BLOCK_ROUTER:         return GFX_ROUTER;
+        case BLOCK_SORTER:         return GFX_SORTER;
+        case BLOCK_BRIDGE:         return GFX_BRIDGE;
+        case BLOCK_OVERFLOW_GATE:  return GFX_OVERFLOW;
+        case BLOCK_UNDERFLOW_GATE: return GFX_UNDERFLOW;
+        case BLOCK_DRILL:          return GFX_DRILL_IDLE;    /* copper */
+        case BLOCK_GRAPHITE_PRESS: return GFX_PRESS;
+        case BLOCK_SILICON_SMELTER: return GFX_SMELTER;
+        case BLOCK_COMBUSTION_GENERATOR: return GFX_GENERATOR;
+        case BLOCK_POWER_NODE:     return GFX_POWER_NODE;
+        case BLOCK_WALL_COPPER:    return GFX_WALL_COPPER;
+        case BLOCK_WALL_COPPER_LARGE: return GFX_WALL_COPPER_LARGE;
+        case BLOCK_DUO:            return GFX_DUO_BASE;
+        default:                   return GFX_EMPTY;
+    }
+}
+
+/* Toolbar icons, like the original's block selection table: the block at
+ * 16x16 (2x2 blocks halved) on the bar colour; the selected one framed in
+ * the cursor colour. Uses gfx already in `out`. */
+static void build_toolbar(uint8_t *out) {
+    uint8_t bar = nearest(5, 5, 6), lit = nearest(10, 10, 11);
+    memset(out + GFX_BAR * GFX_BYTES, bar, GFX_BYTES);
+    for (int b = 0; b < BLOCK_COUNT; b++)
+        for (int sel = 0; sel < 2; sel++) {
+            int g = GFX_ICON + b * 2 + sel, src = icon_source((BlockId)b);
+            int size = block_defs[b].size;
+            for (int y = 0; y < 16; y++)
+                for (int x = 0; x < 16; x++) {
+                    uint8_t c = 0;
+                    if (src != GFX_EMPTY && size == 2) {
+                        /* 32x32 from the four parts, one pixel of each 2x2 */
+                        static const int8_t pick[4][2] = { {0, 0}, {1, 1}, {1, 0}, {0, 1} };
+                        for (int k = 0; k < 4 && !c; k++) {
+                            int X = x * 2 + pick[k][0], Y = y * 2 + pick[k][1];
+                            c = *gfx_px(out, src + (Y / 16) * 2 + X / 16, X % 16, Y % 16);
+                        }
+                    } else if (src != GFX_EMPTY) {
+                        c = *gfx_px(out, src, x, y);
+                    }
+                    if (b == BLOCK_DUO) {
+                        /* the turret head (a 32x32 sprite in 8x8 tiles) over the base */
+                        int X = x + 8, Y = y + 8;
+                        uint8_t h = spr_duo_head[((Y / 8) * 4 + X / 8) * 64 + (Y % 8) * 8 + X % 8];
+                        if (h) c = h;
+                    }
+                    int edge = x == 0 || y == 0 || x == 15 || y == 15;
+                    if (sel && edge) c = SPR_PAL_CURSOR_OK;
+                    else if (x == 15) c = bar;   /* gap between icons */
+                    else if (!c) c = sel ? lit : bar;
+                    *gfx_px(out, g, x, y) = c;
+                }
+        }
+    /* rotate button: an arrow pointing right, turned for each rotation */
+    for (int d = 0; d < 4; d++)
+        for (int y = 0; y < 16; y++)
+            for (int x = 0; x < 16; x++) {
+                int rx = d == 0 ? x : d == 1 ? 15 - y : d == 2 ? 15 - x : y;
+                int ry = d == 0 || d == 2 ? y : x;
+                int dy2 = 2 * ry - 15;   /* twice the distance to the middle line */
+                if (dy2 < 0) dy2 = -dy2;
+                int shaft = rx >= 2 && rx <= 9 && dy2 <= 1;
+                int head = rx >= 8 && rx <= 13 && dy2 <= 2 * (13 - rx) + 1;
+                *gfx_px(out, GFX_ARROW + d, x, y) = shaft || head ? SPR_PAL_WHITE : bar;
+            }
+}
+
 void gfx_build_tiles(uint8_t *out) {
     memset(out, 0, GFX_COUNT * GFX_BYTES);  /* GFX_EMPTY stays transparent */
 
@@ -70,6 +160,7 @@ void gfx_build_tiles(uint8_t *out) {
     for (int p = 0; p < 4; p++) put(out, GFX_RUBBLE1 + p, spr_rubble1[p]);
     for (int p = 0; p < 4; p++) put(out, GFX_RUBBLE2 + p, spr_rubble2[p]);
     for (int p = 0; p < 9; p++) put(out, GFX_RUBBLE3 + p, spr_rubble3[p]);
+    build_toolbar(out);
 }
 
 /* Conveyor.draw(): frame = time * speed * 8 % 4, speed = 0.035 */

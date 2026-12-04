@@ -4,7 +4,9 @@ Port de [Mindustry](https://github.com/Anuken/Mindustry) para **Nintendo DSi / D
 con devkitARM + libnds. Este directorio contiene el port; el resto del repositorio es el código Java
 original, que usamos como base y referencia.
 
-![Vista previa de la pantalla superior](docs/preview.png)
+![La pantalla táctil: el mapa y la barra de bloques](docs/preview_touch.png)
+
+![Vista previa más amplia del mapa](docs/preview.png)
 
 ![Bloques de distribución, energía y la fundidora de silicio](docs/preview_blocks.png)
 
@@ -77,30 +79,35 @@ Lo que ya funciona:
 - **Sprites originales de Mindustry** convertidos a la DS: suelos con 3 variantes, menas, rocas,
   cintas animadas, taladro con el rotor girando y el color del mineral, núcleo con el color del equipo e iconos de items.
 - **Guardar y cargar** en la tarjeta SD (o la flashcard), en `mindustry-dsi.sav` junto a la ROM:
-  - Menú de pausa con START: continuar, guardar, cargar, nueva partida y guardar y salir.
+  - Menú de pausa con START: continuar, llamar oleada, guardar, cargar, nueva partida y guardar y salir.
   - Guardado automático al llegar cada oleada, como el autoguardado del original.
   - Al encender, se carga la última partida guardada.
   - El archivo se escribe primero en uno temporal, así un apagón no deja un guardado a medias. Un
     archivo dañado o de otra versión se rechaza sin tocar la partida en curso.
-- Pantalla superior: mundo con scroll suave (dos fondos de tiles + sprites para los items).
-- Pantalla inferior: recursos, menú de construcción táctil y ayuda.
+- **Pantalla inferior (táctil)**: el mapa, con scroll suave, y abajo una barra con los iconos de los 15
+  bloques y el botón de rotar, como la tabla de bloques del original en el móvil. Tocas un icono para
+  elegirlo y tocas el mapa para construir; arrastrando se tienden cintas que siguen al lápiz.
+- **Pantalla superior**: recursos, oleada, vida del núcleo y de la nave, el bloque elegido con su costo,
+  lo que hay bajo el cursor, mensajes y ayuda.
 
 ## Controles
 
 | Botón | Acción |
 |---|---|
+| Tocar un icono de la barra | Elegir bloque; la flecha de la derecha rota |
+| Tocar el mapa | Mover el cursor ahí y construir el bloque elegido |
+| Arrastrar el lápiz | Seguir construyendo; las cintas se orientan solas siguiendo el trazo |
+| Mantener B + tocar/arrastrar | Quitar bloques |
 | Cruceta | Mover el cursor (tu nave lo sigue y mina el mineral que haya debajo) |
 | A | Construir el bloque elegido (el taladro 2x2 se coloca desde la esquina superior izquierda) |
 | Mantener A + cruceta | Tender cintas siguiendo el cursor |
 | B (o mantener B + cruceta) | Quitar bloques (devuelve el 50 %) |
 | L / R | Rotar |
 | X / Y | Cambiar de bloque |
-| SELECT (o tocar «Filtro») | Cambiar el item del clasificador |
+| SELECT | Cambiar el item del clasificador |
 | A sobre un clasificador | Configurarlo con el filtro elegido |
-| Pantalla táctil | Elegir bloque (dos columnas), rotar, cambiar el filtro |
-| Tocar «Llamar oleada» | Adelantar la siguiente oleada |
 | A (tras perder) | Nueva partida en otro mapa |
-| START | Pausa: guardar, cargar, nueva partida, salir |
+| START | Pausa: llamar la oleada ahora, guardar, cargar, nueva partida, salir |
 
 ## Compilar
 
@@ -137,7 +144,7 @@ dsi/
     gfx.[ch]            organización de los tiles en VRAM, animaciones y qué sprite va en cada casilla
     sprites.[ch]        GENERADO: paleta y píxeles de los sprites originales convertidos
     fx.[ch]             explosiones, chispas, destellos, escombros y sonidos a partir de los eventos del mundo
-    main.c              vídeo, entrada, cámara, interfaz de la pantalla inferior
+    main.c              vídeo, entrada táctil y botones, cámara, barra de bloques y texto de arriba
   tools/
     convert_sprites.py  convierte core/assets-raw/sprites a sprites.c
     convert_sounds.sh   convierte core/assets/sounds a WAV mono de 16 kHz en audio/ (con ffmpeg)
@@ -185,7 +192,7 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 - El cruce guarda un item por dirección (el original, hasta 6) y tarda lo mismo que una casilla de cinta.
 - El taladro no tiene calentamiento (`warmup`): trabaja a velocidad completa desde el principio.
 - Los nodos de energía se enlazan solos con lo que tienen al alcance (no se eligen los enlaces a mano)
-  y no se dibujan los láseres; la línea de información de la pantalla inferior muestra la energía (E%)
+  y no se dibujan los láseres; la línea de información de la pantalla superior muestra la energía (E%)
   del bloque bajo el cursor.
 - Puentes: como mucho 64 en el mapa, y el buffer guarda 14 items en total (en el original, 14 en tránsito
   más 10 esperando).

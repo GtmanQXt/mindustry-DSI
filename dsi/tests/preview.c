@@ -201,6 +201,50 @@ static void render(int ox, int oy, const char *path) {
     fclose(f);
 }
 
+static void rgb_at(int x, int y, uint8_t rgb[3]) {
+    uint16_t c = pal[fb[y][x]];
+    int r = (c & 31), g = (c >> 5) & 31, b = (c >> 10) & 31;
+    if (dfb[y][x]) {
+        uint16_t d = pal[dfb[y][x]];
+        r = (r * 7 + (d & 31) * 9) / 16;
+        g = (g * 7 + ((d >> 5) & 31) * 9) / 16;
+        b = (b * 7 + ((d >> 10) & 31) * 9) / 16;
+    }
+    rgb[0] = (uint8_t)(r << 3); rgb[1] = (uint8_t)(g << 3); rgb[2] = (uint8_t)(b << 3);
+}
+
+/* The DS touch screen as the ROM shows it: 256x176 of the last render from
+ * (x0, y0), and the toolbar (same order as build_menu in main.c) below. */
+static void touch_screen(int x0, int y0, int selected, int rotation, const char *path) {
+    static const BlockId menu[] = {
+        BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_SORTER,
+        BLOCK_BRIDGE, BLOCK_OVERFLOW_GATE, BLOCK_UNDERFLOW_GATE, BLOCK_DRILL,
+        BLOCK_GRAPHITE_PRESS, BLOCK_SILICON_SMELTER, BLOCK_COMBUSTION_GENERATOR, BLOCK_POWER_NODE,
+        BLOCK_WALL_COPPER, BLOCK_WALL_COPPER_LARGE, BLOCK_DUO
+    };
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    fprintf(f, "P6\n256 192\n255\n");
+    for (int y = 0; y < 192; y++)
+        for (int x = 0; x < 256; x++) {
+            uint8_t rgb[3];
+            if (y < 176) {
+                rgb_at(x0 + x, y0 + y, rgb);
+            } else {
+                int slot = x / 16, g = GFX_BAR;
+                if (slot < 15) g = GFX_ICON + menu[slot] * 2 + (slot == selected);
+                else g = GFX_ARROW + rotation;
+                int px = x % 16, py = y - 176;
+                uint16_t c = pal[tiles[g * GFX_BYTES + ((py / 8) * 2 + px / 8) * 64 + (py % 8) * 8 + px % 8]];
+                rgb[0] = (uint8_t)((c & 31) << 3);
+                rgb[1] = (uint8_t)(((c >> 5) & 31) << 3);
+                rgb[2] = (uint8_t)(((c >> 10) & 31) << 3);
+            }
+            fwrite(rgb, 1, 3, f);
+        }
+    fclose(f);
+}
+
 /* The blocks added later: bridge over walls, overflow gates, power and the
  * silicon smelter, large walls. Run for a while so things move. */
 static void blocks_scene(void) {
@@ -329,6 +373,7 @@ int main(void) {
     for (int i = 0; i < 40; i++) { world_update(&w); fx_step(); }
 
     render((cx - 12) * 16, (cy - 11) * 16, "preview.ppm");
+    touch_screen(64, 56, 7, 0, "preview_touch.ppm");
     printf("enemigos vivos: %d, balas: ", world_unit_count(&w, TEAM_CRUX));
     int nb = 0;
     for (int i = 0; i < MAX_BULLETS; i++) nb += w.bullets[i].alive;
