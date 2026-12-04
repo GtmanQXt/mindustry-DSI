@@ -65,6 +65,38 @@ static int icon_source(BlockId b) {
     }
 }
 
+/* Pixel (x, y) of a block's 16x16 icon (0 = transparent): the block's
+ * picture, 2x2 blocks halved and the core (3x3) a third, the duo with its
+ * head. Uses gfx already in `out`. */
+static uint8_t icon_px(const uint8_t *out, BlockId b, int x, int y) {
+    uint8_t c = 0;
+    int size = block_defs[b].size;
+    int src = b == BLOCK_CORE ? GFX_CORE : icon_source(b);
+    if (src == GFX_EMPTY) return 0;
+    if (size >= 2) {
+        /* one pixel of each 2x2 (3x3) square, the first that is not empty */
+        static const int8_t pick[4][2] = { {0, 0}, {1, 1}, {1, 0}, {0, 1} };
+        for (int k = 0; k < 4 && !c; k++) {
+            int X = x * size + pick[k][0] + (size == 3), Y = y * size + pick[k][1] + (size == 3);
+            c = *gfx_px((uint8_t *)out, src + (Y / 16) * size + X / 16, X % 16, Y % 16);
+        }
+    } else {
+        c = *gfx_px((uint8_t *)out, src, x, y);
+    }
+    if (b == BLOCK_DUO) {
+        /* the turret head (a 32x32 sprite in 8x8 tiles) over the base */
+        int X = x + 8, Y = y + 8;
+        uint8_t h = spr_duo_head[((Y / 8) * 4 + X / 8) * 64 + (Y % 8) * 8 + X % 8];
+        if (h) c = h;
+    }
+    return c;
+}
+
+static uint8_t dim_color(uint8_t c) {
+    uint16_t v = spr_palette[c];
+    return nearest((v & 31) / 2, ((v >> 5) & 31) / 2, ((v >> 10) & 31) / 2);
+}
+
 /* Toolbar icons, like the original's block selection table: the block at
  * 16x16 (2x2 blocks halved) on the bar colour; the selected one framed in
  * the cursor colour. Uses gfx already in `out`. */
@@ -73,34 +105,14 @@ static void build_toolbar(uint8_t *out) {
     memset(out + GFX_BAR * GFX_BYTES, bar, GFX_BYTES);
     /* locked icons: the same picture, darker */
     static uint8_t dim[256];
-    for (int i = 0; i < 256; i++) {
-        uint16_t c = spr_palette[i];
-        dim[i] = nearest((c & 31) / 2, ((c >> 5) & 31) / 2, ((c >> 10) & 31) / 2);
-    }
+    for (int i = 0; i < 256; i++) dim[i] = dim_color((uint8_t)i);
     for (int b = 0; b < BLOCK_COUNT; b++)
         for (int state = 0; state < 3; state++) {
             int sel = state == ICON_SELECTED;
-            int g = GFX_ICON + b * 3 + state, src = icon_source((BlockId)b);
-            int size = block_defs[b].size;
+            int g = GFX_ICON + b * 3 + state;
             for (int y = 0; y < 16; y++)
                 for (int x = 0; x < 16; x++) {
-                    uint8_t c = 0;
-                    if (src != GFX_EMPTY && size == 2) {
-                        /* 32x32 from the four parts, one pixel of each 2x2 */
-                        static const int8_t pick[4][2] = { {0, 0}, {1, 1}, {1, 0}, {0, 1} };
-                        for (int k = 0; k < 4 && !c; k++) {
-                            int X = x * 2 + pick[k][0], Y = y * 2 + pick[k][1];
-                            c = *gfx_px(out, src + (Y / 16) * 2 + X / 16, X % 16, Y % 16);
-                        }
-                    } else if (src != GFX_EMPTY) {
-                        c = *gfx_px(out, src, x, y);
-                    }
-                    if (b == BLOCK_DUO) {
-                        /* the turret head (a 32x32 sprite in 8x8 tiles) over the base */
-                        int X = x + 8, Y = y + 8;
-                        uint8_t h = spr_duo_head[((Y / 8) * 4 + X / 8) * 64 + (Y % 8) * 8 + X % 8];
-                        if (h) c = h;
-                    }
+                    uint8_t c = icon_px(out, (BlockId)b, x, y);
                     int edge = x == 0 || y == 0 || x == 15 || y == 15;
                     if (sel && edge) c = SPR_PAL_CURSOR_OK;
                     else if (x == 15) c = bar;   /* gap between icons */
@@ -395,4 +407,63 @@ void gfx_build_cursor(uint8_t *out, int size_px, int valid) {
                 out[tile * 64 + (y % 8) * 8 + x % 8] = col;
             }
         }
+}
+
+/* ------------------------------------------------------------------ */
+/* Tech tree                                                           */
+/* ------------------------------------------------------------------ */
+
+uint8_t gfx_panel_color(void) { return nearest(5, 5, 6); }
+uint8_t gfx_black(void) { return nearest(0, 0, 0); }
+
+/* pixel (x, y) of a 3x3-tile picture */
+static uint8_t *frame_px(uint8_t *out, int x, int y) {
+    return out + ((y / 8) * 3 + x / 8) * GFX_TILE_BYTES + (y % 8) * 8 + x % 8;
+}
+
+/* a 24x24 frame; the edges and the middle repeat when it is drawn bigger */
+void gfx_build_frame(uint8_t out[9 * GFX_TILE_BYTES], int kind) {
+    static const uint8_t rgb[FRAME_KINDS][3] = {
+        { 8, 8, 8 },      /* 454545, Pal.gray */
+        { 31, 26, 15 },   /* ffd37f, Pal.accent */
+        { 28, 10, 10 },   /* e55454, Pal.remove */
+    };
+    uint8_t border = nearest(rgb[kind][0], rgb[kind][1], rgb[kind][2]), black = gfx_black();
+    for (int y = 0; y < 24; y++)
+        for (int x = 0; x < 24; x++) {
+            int ex = x < 2 || x > 21, ey = y < 2 || y > 21;
+            int corner = (x == 0 || x == 23) && (y == 0 || y == 23);
+            *frame_px(out, x, y) = corner ? 0 : ex || ey ? border : black;
+        }
+}
+
+void gfx_build_node(uint8_t out[9 * GFX_TILE_BYTES], const uint8_t *tiles, BlockId b, int kind, int locked) {
+    gfx_build_frame(out, kind);
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 16; x++) {
+            uint8_t c = icon_px(tiles, b, x, y);
+            if (c) *frame_px(out, x + 4, y + 4) = locked ? dim_color(c) : c;   /* Color.gray */
+        }
+}
+
+void gfx_build_line(uint8_t out[GFX_TILE_BYTES], int gray, int lit) {
+    uint8_t col[2] = { nearest(8, 8, 8), nearest(31, 26, 15) };
+    memset(out, gfx_panel_color(), GFX_TILE_BYTES);
+    for (int pass = 0; pass < 2; pass++) {
+        int mask = pass ? lit : gray;
+        if (!mask) continue;
+        for (int y = 0; y < 8; y++)
+            for (int x = 0; x < 8; x++) {
+                int mid_x = x == 3 || x == 4, mid_y = y == 3 || y == 4;
+                int on = (mid_x && mid_y) ||
+                         (mid_x && y < 4 && (mask & LINE_UP)) || (mid_x && y > 3 && (mask & LINE_DOWN)) ||
+                         (mid_y && x < 4 && (mask & LINE_LEFT)) || (mid_y && x > 3 && (mask & LINE_RIGHT));
+                if (on) out[y * 8 + x] = col[pass];
+            }
+    }
+}
+
+void gfx_build_item_on_black(uint8_t out[GFX_TILE_BYTES], ItemId item) {
+    const uint8_t *src = gfx_item_sprite(item);
+    for (int p = 0; p < GFX_TILE_BYTES; p++) out[p] = src[p] ? src[p] : gfx_black();
 }

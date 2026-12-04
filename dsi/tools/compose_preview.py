@@ -20,6 +20,16 @@ font = convert_font.load_font()
 pal = []
 for v in convert_font.palette():
     pal.append(((v & 31) << 3, ((v >> 5) & 31) << 3, ((v >> 10) & 31) << 3))
+# "{n}" before a text: the tech tree's colours (main.c, TEXT_*): white,
+# Color.lightGray, gray, scarlet, Pal.accent
+TINTS = [(31, 31, 31), (24, 24, 24), (16, 16, 16), (31, 6, 3), (31, 26, 15)]
+
+
+def tinted(rgb, k):
+    if k == 0:
+        return rgb
+    t = TINTS[k]
+    return tuple((c >> 3) * t[i] // 31 << 3 for i, c in enumerate(rgb))
 
 top = Image.open(os.path.join(d, top_name + ".ppm")).convert("RGB")
 bot = Image.open(os.path.join(d, bottom_name + ".ppm")).convert("RGB")
@@ -27,6 +37,9 @@ cache = {}
 with open(os.path.join(d, bottom_name + ".txt")) as f:
     for ln in f:
         r, c, t = ln.rstrip("\n").split(" ", 2)
+        tint = 0
+        if t.startswith("{") and t[2:3] == "}":
+            tint, t = int(t[1]), t[3:]
         for i, ch in enumerate(t):
             if ch not in cache:
                 cache[ch] = convert_font.glyph_levels(font, ch)
@@ -37,7 +50,8 @@ with open(os.path.join(d, bottom_name + ".txt")) as f:
             for y in range(8):
                 for x in range(8):
                     if g[y][x]:
-                        bot.putpixel((x0 + x, y0 + y), pal[g[y][x]])
+                        v = g[y][x]
+                        bot.putpixel((x0 + x, y0 + y), tinted(pal[v], tint) if v > 1 else pal[v])
 
 gap = 12
 img = Image.new("RGB", (256, 384 + gap), (20, 20, 20))

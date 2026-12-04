@@ -134,6 +134,9 @@ typedef struct {
     uint8_t power_sat[MAX_POWER_GRAPHS + 1];  /* satisfaction 0..100 of each graph */
     uint8_t power_dirty;                      /* graphs must be rebuilt */
     uint8_t unlocked[BLOCK_COUNT];            /* researched in the tech tree */
+    /* items already paid towards each block's research (the original's
+     * TechNode.finishedRequirements); added in save version 5, keep last */
+    uint16_t research_done[BLOCK_COUNT][ITEM_COUNT];
 } World;
 
 void world_generate(World *w, uint32_t seed);
@@ -190,15 +193,26 @@ const char *build_result_text(BuildResult r);
 
 /* ---- tech tree ---- */
 typedef enum {
-    RESEARCH_OK = 0,
+    RESEARCH_OK = 0,      /* paid in full: researched */
+    RESEARCH_PROGRESS,    /* part paid with what the core had */
     RESEARCH_DONE,        /* already researched */
     RESEARCH_PARENT,      /* research the block before it first */
-    RESEARCH_ITEMS,       /* not enough items in the core */
+    RESEARCH_ITEMS,       /* the core has none of the items still needed */
     RESEARCH_NONE         /* not in the tree */
 } ResearchResult;
 int world_unlocked(const World *w, BlockId b);
-/* Research a block, paying its cost from the core. */
+/* Research a block like the original's ResearchDialog.spend(): the core
+ * pays as much of each missing item as it has; the block is researched
+ * once everything is paid. */
 ResearchResult world_research(World *w, BlockId b);
+/* canSpend(): some missing item is in the core (or nothing is missing) */
+int world_research_can_spend(const World *w, BlockId b);
+/* how many of an item are still missing */
+int world_research_left(const World *w, BlockId b, ItemId item);
+/* paid so far, 0..99 % weighted by item cost, or -1 if nothing yet */
+int world_research_percent(const World *w, BlockId b);
+/* shown in the tree: the core, and anything whose parent is researched */
+int world_research_visible(const World *w, BlockId b);
 const char *research_result_text(ResearchResult r);
 
 /* ---- events, for effects and sounds ----

@@ -411,21 +411,73 @@ int world_unlocked(const World *w, BlockId b) {
     return b < BLOCK_COUNT && w->unlocked[b];
 }
 
+static int in_tree(BlockId b) {
+    return b < BLOCK_COUNT && b != BLOCK_CORE && tech_tree[b].parent != BLOCK_AIR;
+}
+
+int world_research_left(const World *w, BlockId b, ItemId item) {
+    if (!in_tree(b) || w->unlocked[b]) return 0;
+    int left = tech_tree[b].cost[item] - w->research_done[b][item];
+    return left > 0 ? left : 0;
+}
+
+int world_research_can_spend(const World *w, BlockId b) {
+    if (!in_tree(b) || w->unlocked[b]) return 0;
+    BlockId parent = (BlockId)tech_tree[b].parent;
+    if (parent != BLOCK_CORE && !w->unlocked[parent]) return 0;
+    int missing = 0;
+    for (int i = 0; i < ITEM_COUNT; i++) {
+        if (!world_research_left(w, b, (ItemId)i)) continue;
+        missing = 1;
+        if (w->core_items[i] > 0) return 1;
+    }
+    return !missing;
+}
+
+int world_research_percent(const World *w, BlockId b) {
+    if (!in_tree(b)) return -1;
+    int sum = 0, used = 0;
+    for (int i = 0; i < ITEM_COUNT; i++) {
+        sum += tech_tree[b].cost[i] * item_research_weight[i];
+        used += w->research_done[b][i] * item_research_weight[i];
+    }
+    if (!used || !sum) return -1;
+    int pct = used * 100 / sum;
+    return pct > 99 ? 99 : pct;
+}
+
+int world_research_visible(const World *w, BlockId b) {
+    if (b == BLOCK_CORE) return 1;
+    if (!in_tree(b)) return 0;
+    BlockId parent = (BlockId)tech_tree[b].parent;
+    return parent == BLOCK_CORE || (w->unlocked[parent] && world_research_visible(w, parent));
+}
+
 ResearchResult world_research(World *w, BlockId b) {
-    if (b >= BLOCK_COUNT || tech_tree[b].parent == BLOCK_AIR) return RESEARCH_NONE;
+    if (!in_tree(b)) return RESEARCH_NONE;
     if (w->unlocked[b]) return RESEARCH_DONE;
     BlockId parent = (BlockId)tech_tree[b].parent;
     if (parent != BLOCK_CORE && !w->unlocked[parent]) return RESEARCH_PARENT;
-    for (int i = 0; i < ITEM_COUNT; i++)
-        if (w->core_items[i] < tech_tree[b].cost[i]) return RESEARCH_ITEMS;
-    for (int i = 0; i < ITEM_COUNT; i++) w->core_items[i] -= tech_tree[b].cost[i];
+    if (!world_research_can_spend(w, b)) return RESEARCH_ITEMS;
+    int complete = 1;
+    for (int i = 0; i < ITEM_COUNT; i++) {
+        int left = world_research_left(w, b, (ItemId)i);
+        int have = (int)w->core_items[i];
+        int used = left < have ? left : have;
+        w->core_items[i] -= (uint32_t)used;
+        w->research_done[b][i] += used;
+        if (used < left) complete = 0;
+    }
+    if (!complete) return RESEARCH_PROGRESS;
     w->unlocked[b] = 1;
+    memset(w->research_done[b], 0, sizeof(w->research_done[b]));
     return RESEARCH_OK;
 }
 
 const char *research_result_text(ResearchResult r) {
     switch (r) {
         case RESEARCH_OK:     return "Investigado";
+        case RESEARCH_PROGRESS: return "Pagado en parte";
         case RESEARCH_DONE:   return "Ya investigado";
         case RESEARCH_PARENT: return "Investiga antes el anterior";
         case RESEARCH_ITEMS:  return "Faltan recursos";

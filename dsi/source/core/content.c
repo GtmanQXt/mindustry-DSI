@@ -74,6 +74,20 @@ const TechNode tech_tree[BLOCK_COUNT] = {
     [BLOCK_WALL_COPPER_LARGE] = { BLOCK_WALL_COPPER, { [ITEM_COPPER] = 700 } },
 };
 
+const uint8_t tech_order[TECH_NODE_COUNT] = {
+    BLOCK_CORE,
+    BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_SORTER, BLOCK_OVERFLOW_GATE,
+    BLOCK_UNDERFLOW_GATE, BLOCK_BRIDGE,
+    BLOCK_DRILL, BLOCK_GRAPHITE_PRESS, BLOCK_SILICON_SMELTER, BLOCK_COMBUSTION_GENERATOR,
+    BLOCK_POWER_NODE,
+    BLOCK_DUO, BLOCK_WALL_COPPER, BLOCK_WALL_COPPER_LARGE,
+};
+
+const uint8_t item_research_weight[ITEM_COUNT] = {
+    [ITEM_COPPER] = 5, [ITEM_LEAD] = 7, [ITEM_SAND] = 10, [ITEM_COAL] = 10,
+    [ITEM_GRAPHITE] = 10, [ITEM_SILICON] = 8,
+};
+
 /*                                   speed       dmg life ammo reload range */
 const BulletType bullet_types[BULLET_TYPE_COUNT] = {
     [BULLET_COPPER]   = { WU(2.5f), 9,  60, 2, 100, 0 },

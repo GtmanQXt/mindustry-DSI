@@ -12,6 +12,7 @@
 #include "world.h"
 #include "gfx.h"
 #include "trig.h"
+#include "techview.h"
 
 #define VIEW_W (24 * 16)
 #define VIEW_H (18 * 16)
@@ -410,6 +411,114 @@ static void title_screens(int x0, int y0) {
     fclose(f);
 }
 
+
+/* The tech tree screen as main.c draws it (draw_tech_plane, draw_tech_layer,
+ * draw_tech): the tree scrolled to (sx, sy), node `sel` chosen. */
+static uint8_t tech_px[192][256];
+static void tech_screen(int sx, int sy, int sel) {
+    static TechView v;
+    static uint8_t buf[9 * 64];
+    techview_init(&v);
+    techview_update(&v, &w);
+    for (int y = 0; y < 192; y++)
+        for (int x = 0; x < 256; x++) {
+            int px = ((sx + x) >> 3) & 63, py = ((sy + y) >> 3) & 63, ix = (sx + x) & 7, iy = (sy + y) & 7;
+            int part, node = techview_node_at(&v, px, py, &part);
+            uint8_t c;
+            if (node >= 0) {
+                BlockId b = (BlockId)v.nodes[node].block;
+                gfx_build_node(buf, tiles, b, techview_node_kind(&w, b), b != BLOCK_CORE && !world_unlocked(&w, b));
+                c = buf[part * 64 + iy * 8 + ix];
+            } else {
+                gfx_build_line(buf, v.gray[py][px], v.lit[py][px]);
+                c = buf[iy * 8 + ix];
+            }
+            tech_px[y][x] = c ? c : gfx_panel_color();
+        }
+    /* the bracket around the chosen node */
+    int cx, cy;
+    techview_node_cell(&v, sel, &cx, &cy);
+    static uint8_t br[32 * 32];
+    gfx_build_cursor(br, 32, 1);
+    for (int y = 0; y < 32; y++)
+        for (int x = 0; x < 32; x++) {
+            uint8_t c = br[((y / 8) * 4 + x / 8) * 64 + (y % 8) * 8 + x % 8];
+            int X = cx * 8 - 16 - sx + x, Y = cy * 8 - 16 - sy + y;
+            if (c && X >= 0 && Y >= 0 && X < 256 && Y < 192) tech_px[Y][X] = c;
+        }
+    /* fixed layer: items bar, info box, back button */
+    int over[24][32];
+    for (int r = 0; r < 24; r++)
+        for (int c = 0; c < 32; c++) over[r][c] = -1;
+    FILE *t = fopen("preview_tech_bottom.txt", "w");
+    if (!t) return;
+    int k = 0;
+    char a[16];
+    for (int i = ITEM_COPPER; i < ITEM_COUNT; i++)
+        if (w.core_items[i] > 0) {
+            int row = k / 4, col = 1 + (k % 4) * 8;
+            for (int c = 0; c < 32; c++) if (over[row][c] < 0) over[row][c] = STRIP_FIRST_TILE + STRIP_BLANK;
+            over[row][col] = STRIP_FIRST_TILE + STRIP_ITEM + i;
+            techview_amount(a, sizeof(a), (int)w.core_items[i]);
+            fprintf(t, "%d %d %s\n", row, col + 1, a);
+            k++;
+        }
+    int items_rows = (k + 3) / 4;
+    /* frames: -2 - (kind * 9 + part) */
+    #define FRAME(col, row, wd, ht, kind) \
+        for (int r = 0; r < (ht); r++) for (int c = 0; c < (wd); c++) \
+            over[(row) + r][(col) + c] = -2 - ((kind) * 9 + (r == 0 ? 0 : r == (ht) - 1 ? 2 : 1) * 3 + \
+                                              (c == 0 ? 0 : c == (wd) - 1 ? 2 : 1))
+    FRAME(10, 21, 12, 3, FRAME_GRAY);
+    fprintf(t, "22 13 Atras\n");
+    TechInfo info;
+    techview_info(&w, (BlockId)v.nodes[sel].block, &info);
+    int col = cx - sx / 8, row = cy - sy / 8;
+    int bc = col + 2, brow = row - 1;
+    if (bc + info.width > 32) bc = col - 1 - info.width;
+    if (bc < 0) bc = 0;
+    if (brow < items_rows) brow = items_rows;
+    if (brow + info.height > 21) brow = 21 - info.height;
+    FRAME(bc, brow, info.width, info.height, FRAME_GRAY);
+    int item_tile[24][32];
+    memset(item_tile, 0, sizeof(item_tile));
+    for (int i = 0; i < info.count; i++) {
+        const TechLine *l = &info.lines[i];
+        int c0 = bc + 1 + (l->item ? 2 : 0);
+        if (l->item) item_tile[brow + 1 + i][bc + 1] = l->item;
+        fprintf(t, "%d %d {%d}%s\n", brow + 1 + i, c0, l->name_color, l->name);
+        if (l->amount[0]) fprintf(t, "%d %d {%d}%s\n", brow + 1 + i, c0 + (int)strlen(l->name), l->amount_color, l->amount);
+    }
+    if (info.button >= 0) {
+        FRAME(bc + 1, brow + info.button_row, info.width - 2, 3, info.button ? FRAME_ACCENT : FRAME_GRAY);
+        fprintf(t, "%d %d {%d}Investigar\n", brow + info.button_row + 1, bc + (info.width - 10) / 2,
+                info.button ? TEXT_WHITE : TEXT_GRAY);
+    }
+    #undef FRAME
+    fclose(t);
+    static uint8_t frames[FRAME_KINDS][9 * 64];
+    for (int kd = 0; kd < FRAME_KINDS; kd++) gfx_build_frame(frames[kd], kd);
+    FILE *f = fopen("preview_tech_bottom.ppm", "wb");
+    if (!f) return;
+    fprintf(f, "P6\n256 192\n255\n");
+    for (int y = 0; y < 192; y++)
+        for (int x = 0; x < 256; x++) {
+            int o = over[y / 8][x / 8];
+            uint8_t c = 0;
+            if (item_tile[y / 8][x / 8]) {
+                gfx_build_item_on_black(buf, (ItemId)item_tile[y / 8][x / 8]);
+                c = buf[(y % 8) * 8 + x % 8];
+            } else if (o >= 0) {
+                c = tile_px(o, x % 8, y % 8);
+            } else if (o <= -2) {
+                int id = -2 - o;
+                c = frames[id / 9][(id % 9) * 64 + (y % 8) * 8 + x % 8];
+            }
+            put_rgb(f, pal[c ? c : tech_px[y][x]]);
+        }
+    fclose(f);
+}
+
 /* The blocks added later: bridge over walls, overflow gates, power and the
  * silicon smelter, large walls. Run for a while so things move. */
 static void blocks_scene(void) {
@@ -542,6 +651,26 @@ int main(void) {
     title_screens(64, 56);
     w.unlocked[BLOCK_JUNCTION] = w.unlocked[BLOCK_ROUTER] = 1;
     bottom_screen((cx - 12) * 16 + 64, (cy - 11) * 16 + 56, BLOCK_CONVEYOR, 0, "preview_bottom.ppm", "preview_bottom.txt");
+    {
+        /* the tech tree: the sorter half paid, chosen */
+        uint32_t keep[ITEM_COUNT];
+        memcpy(keep, w.core_items, sizeof(keep));
+        w.core_items[ITEM_COPPER] = 60;
+        w.core_items[ITEM_LEAD] = 0;
+        world_research(&w, BLOCK_SORTER);
+        w.core_items[ITEM_COPPER] = 1240;
+        w.core_items[ITEM_SAND] = 310;
+        w.core_items[ITEM_COAL] = 95;
+        TechView v;
+        techview_init(&v);
+        int sel = 0;
+        for (int i = 0; i < TECH_NODE_COUNT; i++) if (v.nodes[i].block == BLOCK_SORTER) sel = i;
+        int scx, scy;
+        techview_node_cell(&v, sel, &scx, &scy);
+        tech_screen((v.origin_x - 16) * 8, (scy - 4) * 8, sel);
+        memcpy(w.core_items, keep, sizeof(keep));
+        memset(w.research_done, 0, sizeof(w.research_done));
+    }
     printf("enemigos vivos: %d, balas: ", world_unit_count(&w, TEAM_CRUX));
     int nb = 0;
     for (int i = 0; i < MAX_BULLETS; i++) nb += w.bullets[i].alive;

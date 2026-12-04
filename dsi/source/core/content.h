@@ -112,6 +112,13 @@ typedef struct {
     uint16_t cost[ITEM_COUNT];
 } TechNode;
 extern const TechNode tech_tree[BLOCK_COUNT];
+/* The tree's blocks in the original's order (the core first): children are
+ * laid out in this order. */
+#define TECH_NODE_COUNT 16
+extern const uint8_t tech_order[TECH_NODE_COUNT];
+/* Item.cost x10 (copper 0.5, lead 0.7...): weighs each item in the
+ * research progress percentage */
+extern const uint8_t item_research_weight[ITEM_COUNT];
 
 /* Item a drill extracts from a floor/ore combination (ITEM_NONE if nothing). */
 ItemId content_drop(FloorId floor, OreId ore);

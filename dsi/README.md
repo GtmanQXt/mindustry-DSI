@@ -10,6 +10,8 @@ original, que usamos como base y referencia.
 
 ![El menú de inicio y las opciones](docs/preview_menus.png)
 
+![La rama de tecnología: el árbol, el cuadro del nodo elegido y los materiales del núcleo](docs/preview_tech.png)
+
 ![Bloques de distribución, energía y la fundidora de silicio](docs/preview_blocks.png)
 
 *Vista previa generada en PC con el mismo código del mundo y de gráficos que usa la ROM (`make -C tests preview`).*
@@ -104,11 +106,20 @@ Lo que ya funciona:
     luego el bloque elegido con su costo y lo que hay bajo el cursor (contenido, vida, energía).
   - Oleada, núcleo, nave y mensajes bajo el minimapa, y el botón de la **rama de tecnología** en la
     esquina inferior izquierda.
-- **Rama de tecnología** (`SerpuloTechTree` del original, con los bloques de este port): al empezar solo
-  están la cinta, el taladro y la Duo. Los demás se investigan pagando con lo que hay en el núcleo, en el
-  orden del árbol original (cinta → cruce → enrutador → clasificador → compuertas, puente; taladro →
-  prensa → fundidora, generador → nodo; Duo → muro → muro grande). El costo es el del original
-  (`Block.researchRequirements()`). Mientras está abierta, el juego espera.
+- **Rama de tecnología** (`SerpuloTechTree` del original, con los bloques de este port), dibujada como el
+  `ResearchDialog` del original en la pantalla inferior:
+  - Un árbol de nodos con el núcleo en el medio: la mitad de sus ramas hacia arriba y el resto hacia
+    abajo, colocadas con el mismo algoritmo (`BranchTreeLayout`). Las líneas van en ángulo recto,
+    amarillas entre bloques investigados y grises si no.
+  - Cada nodo tiene el borde del original: amarillo si ya está investigado, gris si se puede pagar algo
+    y rojo si el núcleo no tiene nada de lo que falta. Los bloques sin investigar salen en gris, y solo
+    se ven los hijos de lo ya investigado.
+  - Se arrastra con el lápiz para moverlo. Al tocar un nodo aparece a su lado el cuadro con el nombre,
+    el porcentaje pagado, lo que falta de cada material (en rojo si no hay) y el botón **Investigar**.
+  - Arriba, los materiales del núcleo; abajo, el botón **Atrás**.
+  - Se paga **por partes**, como en el original: cada vez se usa lo que haya y el resto queda
+    pendiente. El costo es el del original (`Block.researchRequirements()`).
+  - Al empezar solo están la cinta, el taladro y la Duo. Mientras está abierta, el juego espera.
 
 ## Controles
 
@@ -117,7 +128,7 @@ Lo que ya funciona:
 | Tocar una categoría del panel | Ver sus bloques (se recuerda el último elegido en cada una) |
 | Tocar un bloque del panel | Elegirlo; el botón de la flecha circular rota |
 | Tocar o arrastrar en el minimapa | Llevar el cursor (y la cámara) ahí |
-| Tocar «Rama de tecnología» | Abrir el árbol: toca un bloque para verlo y otra vez (o A) para investigarlo; B vuelve |
+| Tocar «Rama de tecnología» | Abrir el árbol: arrástralo, toca un nodo para ver qué pide y «Investigar» para pagarlo; la cruceta y A también sirven; B o «Atrás» vuelve |
 | Cruceta | Mover el cursor (tu nave lo sigue y mina el mineral que haya debajo) |
 | A | Construir el bloque elegido (el taladro 2x2 se coloca desde la esquina superior izquierda) |
 | Mantener A + cruceta | Tender cintas siguiendo el cursor |
@@ -161,11 +172,13 @@ dsi/
     combat.[ch]         oleadas, unidades, balas, Duo    <- Pathfinder, GroundAI, SuicideAI, FlyingAI,
                                                             MinerComp, Damage, Predict, ItemTurret
     save.[ch]           guardar y cargar la partida      <- io/SaveIO.java
+    techtree.[ch]       posición de cada nodo del árbol  <- ResearchDialog.treeLayout, BranchTreeLayout
     trig.[ch]           seno/coseno/atan2 con enteros (la DSi no tiene FPU)
   source/nds/           capa específica de la DS
     gfx.[ch]            organización de los tiles en VRAM, animaciones y qué sprite va en cada casilla
     sprites.[ch]        GENERADO: paleta y píxeles de los sprites originales convertidos
     font.[ch]           GENERADO: la tipografía del juego en celdas de 8x8
+    techview.[ch]       pantalla de la rama de tecnología: líneas, nodos, cuadro de información
     fx.[ch]             explosiones, chispas, destellos, escombros y sonidos a partir de los eventos del mundo
     main.c              vídeo de las dos pantallas, entrada, cámara, minimapa, panel y rama de tecnología
   tools/

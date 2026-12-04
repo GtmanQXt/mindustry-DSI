@@ -110,6 +110,26 @@ const uint8_t *gfx_unit_sprite(int unit_type);
 const uint8_t *gfx_duo_head_sprite(void);
 const uint8_t *gfx_bullet_sprite(int bullet_type);
 
+/* Tech tree (the original's ResearchDialog), as 8x8 tiles at 8 bits per
+ * pixel. A frame is 3x3 tiles in row order: corners, edges and middle of
+ * the original's button textures (Tex.button, buttonOver, buttonRed):
+ * black inside, a 2 px border, the outermost corner pixel transparent. */
+enum { FRAME_GRAY = 0, FRAME_ACCENT, FRAME_RED, FRAME_KINDS };
+void gfx_build_frame(uint8_t out[9 * GFX_TILE_BYTES], int kind);
+/* A node: the frame (3x3 tiles) with the block's icon in the middle, in
+ * gray while it is not researched. `tiles` is the gfx_build_tiles() data. */
+void gfx_build_node(uint8_t out[9 * GFX_TILE_BYTES], const uint8_t *tiles, BlockId b, int kind, int locked);
+/* One cell of the lines between nodes (4 px wide in the original, 2 here)
+ * on the panel colour: edges of the cell the line reaches, in gray and
+ * in the accent colour (drawn on top). */
+enum { LINE_UP = 1, LINE_DOWN = 2, LINE_LEFT = 4, LINE_RIGHT = 8 };
+void gfx_build_line(uint8_t out[GFX_TILE_BYTES], int gray, int lit);
+/* An item icon on black, for the tech tree's info box. */
+void gfx_build_item_on_black(uint8_t out[GFX_TILE_BYTES], ItemId item);
+/* palette entries */
+uint8_t gfx_panel_color(void);
+uint8_t gfx_black(void);
+
 /* Rotation matrices: angles are quantised to GFX_ROTATIONS steps, one DS
  * affine matrix each. gfx_rotation_index() maps a facing angle (binary
  * degrees, 64 = up) to a matrix; gfx_affine() gives that matrix in 8.8 fixed

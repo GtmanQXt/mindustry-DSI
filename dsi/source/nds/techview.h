@@ -1,0 +1,65 @@
+/*
+ * Mindustry DSi - the tech tree screen (the original's ResearchDialog) on
+ * the bottom screen: what each cell of the tree shows, the info box of the
+ * chosen node and moving between nodes. No hardware access here, so the
+ * host preview draws the same screen.
+ * Original project: https://github.com/Anuken/Mindustry (GPLv3).
+ *
+ * This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.
+ */
+#ifndef MDSI_TECHVIEW_H
+#define MDSI_TECHVIEW_H
+
+#include "techtree.h"
+#include "world.h"
+
+/* The tree is drawn on a 64x64-cell plane (a 512x512 background that
+ * wraps around); TECHVIEW_ORIGIN_* is the core's centre cell on it. */
+#define TECHVIEW_PLANE 64
+
+typedef struct {
+    TechLayoutNode nodes[TECH_NODE_COUNT];
+    uint8_t visible[TECH_NODE_COUNT];
+    int origin_x, origin_y;                /* the core's centre cell on the plane */
+    int min_x, min_y, max_x, max_y;        /* cells covered by visible nodes, on the plane */
+    /* line masks (LINE_* of gfx.h) of each plane cell */
+    uint8_t gray[TECHVIEW_PLANE][TECHVIEW_PLANE], lit[TECHVIEW_PLANE][TECHVIEW_PLANE];
+} TechView;
+
+/* Lay out the tree (once) and work out what is visible (after research). */
+void techview_init(TechView *v);
+void techview_update(TechView *v, const World *w);
+
+/* The node covering a plane cell, or -1; `part` (0..8) is which of its
+ * 3x3 cells. */
+int techview_node_at(const TechView *v, int px, int py, int *part);
+/* Plane cell of a node's centre. */
+void techview_node_cell(const TechView *v, int node, int *px, int *py);
+/* FRAME_* of a node: researched (accent), can spend (gray), can't (red). */
+int techview_node_kind(const World *w, BlockId b);
+/* The nearest visible node from `from` in a direction (0 right, 1 up,
+ * 2 left, 3 down), or `from` if there is none. */
+int techview_next(const TechView *v, int from, int dir);
+
+/* The info box (ResearchDialog.rebuild()): the name, then what is still
+ * missing or "Completado", then the research button. */
+enum { TEXT_WHITE = 0, TEXT_LIGHT, TEXT_GRAY, TEXT_RED, TEXT_ACCENT };
+typedef struct {
+    char name[24];       /* item or block name, progress... */
+    char amount[28];     /* "have / need" after the name */
+    uint8_t name_color, amount_color;
+    uint8_t item;        /* ItemId with an icon before the name, or 0 */
+} TechLine;
+#define TECH_INFO_LINES 5
+typedef struct {
+    TechLine lines[TECH_INFO_LINES];
+    int count;
+    int button;          /* -1 no research button, 0 disabled, 1 enabled */
+    int width, height;   /* box size in cells, borders included */
+    int button_row;      /* first row of the button inside the box */
+} TechInfo;
+void techview_info(const World *w, BlockId b, TechInfo *info);
+/* UI.formatAmount */
+void techview_amount(char *out, int n, int amount);
+
+#endif

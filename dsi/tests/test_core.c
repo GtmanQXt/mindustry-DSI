@@ -4,12 +4,14 @@
  *
  * This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.
  */
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "world.h"
 #include "combat.h"
 #include "save.h"
+#include "techtree.h"
 
 static int failures = 0;
 #define CHECK(cond) do { \
@@ -441,6 +443,25 @@ static void test_save_load(void) {
     CHECK(r == SAVE_CORRUPT);
     CHECK(memcmp(&loaded, &saved, sizeof(World)) == 0);
 
+    /* a version 4 file (no research paid in parts) still loads */
+    {
+        size_t v4 = (offsetof(World, unlocked) + BLOCK_COUNT + _Alignof(World) - 1) / _Alignof(World) *
+                    _Alignof(World);
+        memcpy(&saved, &w, sizeof(World));
+        memset(saved.research_done, 0, sizeof(saved.research_done));
+        uint32_t h = 2166136261u;
+        for (size_t i = 0; i < v4; i++) { h ^= ((const uint8_t *)&saved)[i]; h *= 16777619u; }
+        uint32_t head[3] = { 4, (uint32_t)v4, h };
+        f = fopen(path, "wb");
+        fwrite("MDSI", 1, 4, f);
+        fwrite(head, sizeof(head), 1, f);
+        fwrite(&saved, v4, 1, f);
+        fclose(f);
+        w.research_done[BLOCK_ROUTER][ITEM_COPPER] = 7;
+        CHECK(save_read(&w, path) == SAVE_OK);
+        CHECK(memcmp(&w, &saved, sizeof(World)) == 0);
+    }
+
     f = fopen(path, "wb");
     fputs("hola", f);
     fclose(f);
@@ -802,11 +823,51 @@ static void test_tech_tree(void) {
     w.core_items[ITEM_COPPER] = 150;
     w.core_items[ITEM_LEAD] = 0;
     CHECK(world_research(&w, BLOCK_ROUTER) == RESEARCH_PARENT);
+    CHECK(world_research_visible(&w, BLOCK_JUNCTION) && !world_research_visible(&w, BLOCK_ROUTER));
     CHECK(world_research(&w, BLOCK_JUNCTION) == RESEARCH_OK);
     CHECK(w.core_items[ITEM_COPPER] == 50 && world_unlocked(&w, BLOCK_JUNCTION));
+    CHECK(world_research_visible(&w, BLOCK_ROUTER) && !world_research_visible(&w, BLOCK_SORTER));
     CHECK(world_research(&w, BLOCK_JUNCTION) == RESEARCH_DONE);
-    CHECK(world_research(&w, BLOCK_ROUTER) == RESEARCH_ITEMS && w.core_items[ITEM_COPPER] == 50);
-    CHECK(world_research(&w, BLOCK_ROCK) == RESEARCH_NONE);
+    /* paid in parts, like the original: 50 of the router's 100 copper */
+    CHECK(world_research_percent(&w, BLOCK_ROUTER) == -1);
+    CHECK(world_research(&w, BLOCK_ROUTER) == RESEARCH_PROGRESS && w.core_items[ITEM_COPPER] == 0);
+    CHECK(world_research_left(&w, BLOCK_ROUTER, ITEM_COPPER) == 50 && world_research_percent(&w, BLOCK_ROUTER) == 50);
+    CHECK(!world_research_can_spend(&w, BLOCK_ROUTER));
+    CHECK(world_research(&w, BLOCK_ROUTER) == RESEARCH_ITEMS);
+    w.core_items[ITEM_COPPER] = 80;
+    CHECK(world_research(&w, BLOCK_ROUTER) == RESEARCH_OK && w.core_items[ITEM_COPPER] == 30);
+    CHECK(world_unlocked(&w, BLOCK_ROUTER) && world_research_left(&w, BLOCK_ROUTER, ITEM_COPPER) == 0);
+    /* lead is missing but copper still helps */
+    CHECK(world_research_can_spend(&w, BLOCK_SORTER));
+    CHECK(world_research(&w, BLOCK_SORTER) == RESEARCH_PROGRESS && w.core_items[ITEM_COPPER] == 0);
+    CHECK(world_research_percent(&w, BLOCK_SORTER) == 30 * 5 * 100 / (100 * 5 + 100 * 7));
+    CHECK(world_research(&w, BLOCK_ROCK) == RESEARCH_NONE && world_research(&w, BLOCK_CORE) == RESEARCH_NONE);
+}
+
+/* the layout of ResearchDialog: core in the middle, conveyor and drill
+ * above, duo below; nodes never overlap and children sit one level away */
+static void test_tech_layout(void) {
+    printf("disposicion del arbol\n");
+    TechLayoutNode n[TECH_NODE_COUNT];
+    tech_layout(n);
+    CHECK(n[0].block == BLOCK_CORE && n[0].x == 0 && n[0].y == 0 && n[0].parent == -1);
+    int pitch = TECH_NODE_CELLS + TECH_GAP_CELLS;
+    for (int i = 0; i < TECH_NODE_COUNT; i++) {
+        printf("  %-16s x %3d y %3d\n", block_defs[n[i].block].label, n[i].x, n[i].y);
+        if (i) {
+            CHECK(n[i].parent >= 0 && n[n[i].parent].block == tech_tree[n[i].block].parent);
+            int dy = n[i].y - n[n[i].parent].y;
+            CHECK(dy == pitch || dy == -pitch);
+        }
+        for (int j = 0; j < i; j++) {
+            int dx = n[i].x - n[j].x, dy = n[i].y - n[j].y;
+            if (dx < 0) dx = -dx;
+            if (dy < 0) dy = -dy;
+            CHECK(dx >= pitch || dy >= pitch);
+        }
+        if (n[i].block == BLOCK_CONVEYOR || n[i].block == BLOCK_DRILL) CHECK(n[i].y < 0);
+        if (n[i].block == BLOCK_DUO) CHECK(n[i].y > 0);
+    }
 }
 
 int main(void) {
@@ -836,6 +897,7 @@ int main(void) {
     test_silicon_ammo_and_large_wall();
     test_events();
     test_tech_tree();
+    test_tech_layout();
     test_save_load();
     if (failures) { printf("%d comprobaciones fallidas\n", failures); return 1; }
     printf("todas las pruebas pasaron\n");

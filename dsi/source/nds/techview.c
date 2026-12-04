@@ -1,0 +1,168 @@
+/*
+ * Mindustry DSi - the tech tree screen (see techview.h).
+ *
+ * This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.
+ */
+#include "techview.h"
+#include "gfx.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#define HALF (TECH_NODE_CELLS / 2)
+
+void techview_init(TechView *v) {
+    memset(v, 0, sizeof(*v));
+    tech_layout(v->nodes);
+    /* the whole tree (every node) centred on the plane */
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    for (int i = 0; i < TECH_NODE_COUNT; i++) {
+        if (v->nodes[i].x < x0) x0 = v->nodes[i].x;
+        if (v->nodes[i].x > x1) x1 = v->nodes[i].x;
+        if (v->nodes[i].y < y0) y0 = v->nodes[i].y;
+        if (v->nodes[i].y > y1) y1 = v->nodes[i].y;
+    }
+    v->origin_x = TECHVIEW_PLANE / 2 - (x0 + x1) / 2;
+    v->origin_y = TECHVIEW_PLANE / 2 - (y0 + y1) / 2;
+}
+
+static void mark(TechView *v, int x, int y, int mask, int lit) {
+    if (x < 0 || y < 0 || x >= TECHVIEW_PLANE || y >= TECHVIEW_PLANE) return;
+    if (lit) v->lit[y][x] |= (uint8_t)mask;
+    else v->gray[y][x] |= (uint8_t)mask;
+}
+
+/* a straight run of line between two cells on the same row or column */
+static void segment(TechView *v, int x0, int y0, int x1, int y1, int lit) {
+    int dx = (x1 > x0) - (x1 < x0), dy = (y1 > y0) - (y1 < y0);
+    int fwd = dx > 0 ? LINE_RIGHT : dx < 0 ? LINE_LEFT : dy > 0 ? LINE_DOWN : LINE_UP;
+    int back = dx > 0 ? LINE_LEFT : dx < 0 ? LINE_RIGHT : dy > 0 ? LINE_UP : LINE_DOWN;
+    for (int x = x0, y = y0; x != x1 || y != y1; x += dx, y += dy) {
+        mark(v, x, y, fwd, lit);
+        mark(v, x + dx, y + dy, back, lit);
+    }
+}
+
+void techview_update(TechView *v, const World *w) {
+    memset(v->gray, 0, sizeof(v->gray));
+    memset(v->lit, 0, sizeof(v->lit));
+    v->min_x = v->min_y = TECHVIEW_PLANE;
+    v->max_x = v->max_y = 0;
+    for (int i = 0; i < TECH_NODE_COUNT; i++) {
+        v->visible[i] = (uint8_t)world_research_visible(w, (BlockId)v->nodes[i].block);
+        if (!v->visible[i]) continue;
+        int x, y;
+        techview_node_cell(v, i, &x, &y);
+        if (x - HALF < v->min_x) v->min_x = x - HALF;
+        if (y - HALF < v->min_y) v->min_y = y - HALF;
+        if (x + HALF > v->max_x) v->max_x = x + HALF;
+        if (y + HALF > v->max_y) v->max_y = y + HALF;
+    }
+    /* View.drawChildren(): from each node to each visible child, across at
+     * the parent's height and then up or down; accent when both are
+     * researched (and drawn over the gray ones) */
+    for (int i = 1; i < TECH_NODE_COUNT; i++) {
+        if (!v->visible[i]) continue;
+        int p = v->nodes[i].parent, px, py, cx, cy;
+        techview_node_cell(v, p, &px, &py);
+        techview_node_cell(v, i, &cx, &cy);
+        int lit = world_unlocked(w, (BlockId)v->nodes[i].block) &&
+                  (p == 0 || world_unlocked(w, (BlockId)v->nodes[p].block));
+        segment(v, px, py, cx, py, lit);
+        segment(v, cx, py, cx, cy, lit);
+    }
+}
+
+void techview_node_cell(const TechView *v, int node, int *px, int *py) {
+    *px = v->origin_x + v->nodes[node].x;
+    *py = v->origin_y + v->nodes[node].y;
+}
+
+int techview_node_at(const TechView *v, int px, int py, int *part) {
+    for (int i = 0; i < TECH_NODE_COUNT; i++) {
+        if (!v->visible[i]) continue;
+        int x, y;
+        techview_node_cell(v, i, &x, &y);
+        int dx = px - x + HALF, dy = py - y + HALF;
+        if (dx >= 0 && dy >= 0 && dx < TECH_NODE_CELLS && dy < TECH_NODE_CELLS) {
+            if (part) *part = dy * TECH_NODE_CELLS + dx;
+            return i;
+        }
+    }
+    return -1;
+}
+
+int techview_node_kind(const World *w, BlockId b) {
+    if (b == BLOCK_CORE || world_unlocked(w, b)) return FRAME_ACCENT;   /* Tex.buttonOver */
+    return world_research_can_spend(w, b) ? FRAME_GRAY : FRAME_RED;     /* button / buttonRed */
+}
+
+int techview_next(const TechView *v, int from, int dir) {
+    static const int fx[4] = { 1, 0, -1, 0 }, fy[4] = { 0, -1, 0, 1 };
+    int best = from, best_score = 1 << 30;
+    for (int i = 0; i < TECH_NODE_COUNT; i++) {
+        if (!v->visible[i] || i == from) continue;
+        int dx = v->nodes[i].x - v->nodes[from].x, dy = v->nodes[i].y - v->nodes[from].y;
+        int ahead = dx * fx[dir] + dy * fy[dir], side = dx * fy[dir] - dy * fx[dir];
+        if (ahead <= 0) continue;
+        if (side < 0) side = -side;
+        int score = ahead + side * 2;
+        if (score < best_score) { best_score = score; best = i; }
+    }
+    return best;
+}
+
+void techview_amount(char *out, int n, int amount) {
+    if (amount >= 1000000) snprintf(out, (size_t)n, "%dm", amount / 1000000);
+    else if (amount >= 10000) snprintf(out, (size_t)n, "%dk", amount / 1000);
+    else snprintf(out, (size_t)n, "%d", amount);
+}
+
+static TechLine *add_line(TechInfo *info) {
+    TechLine *l = &info->lines[info->count++];
+    memset(l, 0, sizeof(*l));
+    return l;
+}
+
+void techview_info(const World *w, BlockId b, TechInfo *info) {
+    memset(info, 0, sizeof(*info));
+    TechLine *l = add_line(info);
+    snprintf(l->name, sizeof(l->name), "%s", b == BLOCK_CORE ? "Nucleo: Shard" : block_defs[b].label);
+    info->button = -1;
+    if (b == BLOCK_CORE || world_unlocked(w, b)) {
+        l = add_line(info);
+        snprintf(l->name, sizeof(l->name), "Completado");
+        l->name_color = TEXT_ACCENT;
+    } else {
+        int pct = world_research_percent(w, b);
+        if (pct >= 0) {
+            l = add_line(info);
+            snprintf(l->name, sizeof(l->name), "%d%% completado", pct);
+            l->name_color = TEXT_LIGHT;
+        }
+        for (int i = ITEM_COPPER; i < ITEM_COUNT && info->count < TECH_INFO_LINES; i++) {
+            int left = world_research_left(w, (BlockId)b, (ItemId)i);
+            if (!left) continue;   /* finished stacks are skipped */
+            int have = (int)w->core_items[i];
+            char a[12], c[12];
+            techview_amount(a, sizeof(a), have < left ? have : left);
+            techview_amount(c, sizeof(c), left);
+            l = add_line(info);
+            l->item = (uint8_t)i;
+            snprintf(l->name, sizeof(l->name), "%s", item_defs[i].label);
+            snprintf(l->amount, sizeof(l->amount), " %s / %s", a, c);
+            l->name_color = TEXT_LIGHT;
+            l->amount_color = have > 0 ? TEXT_LIGHT : TEXT_RED;
+        }
+        info->button = world_research_can_spend(w, b);
+    }
+    int inner = 10 + 2;   /* the button: "Investigar" */
+    for (int i = 0; i < info->count; i++) {
+        l = &info->lines[i];
+        int len = (l->item ? 2 : 0) + (int)strlen(l->name) + (int)strlen(l->amount);
+        if (len > inner) inner = len;
+    }
+    info->width = inner + 2;
+    info->button_row = 1 + info->count;
+    info->height = 2 + info->count + (info->button >= 0 ? 3 : 0);
+}

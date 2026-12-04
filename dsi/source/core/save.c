@@ -5,6 +5,7 @@
  */
 #include "save.h"
 
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -54,14 +55,22 @@ SaveResult save_read(World *w, const char *path) {
     if (!f) return SAVE_NO_FILE;
     SaveHeader h;
     if (fread(&h, sizeof(h), 1, f) != 1) { fclose(f); return SAVE_BAD_FORMAT; }
-    if (memcmp(h.magic, SAVE_MAGIC, 4) != 0 || h.version != SAVE_VERSION || h.size != sizeof(World)) {
+    /* version 4 is the same World without research_done (its last field) */
+    size_t v4_size = (offsetof(World, unlocked) + BLOCK_COUNT + _Alignof(World) - 1) / _Alignof(World) *
+                     _Alignof(World);
+    int current = h.version == SAVE_VERSION && h.size == sizeof(World);
+    int v4 = h.version == 4 && h.size == v4_size;
+    if (memcmp(h.magic, SAVE_MAGIC, 4) != 0 || (!current && !v4)) {
         fclose(f);
         return SAVE_BAD_FORMAT;
     }
-    int ok = fread(&scratch, sizeof(World), 1, f) == 1;
+    memset(&scratch, 0, sizeof(scratch));
+    int ok = fread(&scratch, h.size, 1, f) == 1;
     fclose(f);
     if (!ok) return SAVE_IO_ERROR;
-    if (fnv1a(&scratch, sizeof(World)) != h.checksum || !save_validate(&scratch)) return SAVE_CORRUPT;
+    if (fnv1a(&scratch, h.size) != h.checksum) return SAVE_CORRUPT;
+    if (v4) memset(scratch.research_done, 0, sizeof(scratch.research_done));
+    if (!save_validate(&scratch)) return SAVE_CORRUPT;
     memcpy(w, &scratch, sizeof(World));
     return SAVE_OK;
 }
@@ -107,6 +116,9 @@ int save_validate(const World *w) {
         return 0;
     for (int i = 0; i < ITEM_COUNT; i++)
         if (w->core_items[i] > CORE_CAPACITY) return 0;
+    for (int b = 0; b < BLOCK_COUNT; b++)
+        for (int i = 0; i < ITEM_COUNT; i++)
+            if (w->research_done[b][i] > tech_tree[b].cost[i]) return 0;
     return w->wave >= 0;
 }
 
