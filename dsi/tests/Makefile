@@ -16,8 +16,8 @@ preview: preview_tool
 test_core: test_core.c $(CORE) $(HEADERS)
 	$(CC) $(CFLAGS) -o $@ test_core.c $(CORE)
 
-preview_tool: preview.c ../source/nds/gfx.c ../source/nds/sprites.c $(CORE) $(HEADERS)
-	$(CC) $(CFLAGS) -o $@ preview.c ../source/nds/gfx.c ../source/nds/sprites.c $(CORE)
+preview_tool: preview.c ../source/nds/gfx.c ../source/nds/sprites.c ../source/nds/font.c $(CORE) $(HEADERS)
+	$(CC) $(CFLAGS) -o $@ preview.c ../source/nds/gfx.c ../source/nds/sprites.c ../source/nds/font.c $(CORE)
 
 clean:
 	rm -f test_save.sav preview_blocks.ppm preview_top.ppm preview_bottom.ppm preview_bottom.txt test_core preview_tool preview.ppm

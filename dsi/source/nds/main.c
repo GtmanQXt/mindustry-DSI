@@ -20,6 +20,7 @@
 #include "trig.h"
 #include "save.h"
 #include "fx.h"
+#include "font.h"
 
 #define SCREEN_W 256
 #define SCREEN_H 192
@@ -188,6 +189,16 @@ static void video_init_sub(void) {
     /* console: map at 0 KB, font from 16 KB */
     consoleInit(&bottom_console, 0, BgType_Text4bpp, BgSize_T_256x256, 0, 1, false, true);
     bgSetPriority(bottom_console.bgId, 0);
+    /* the game's font (font.c) over the default one, and its colours in
+     * every 16-colour bank (only the console uses this palette) */
+    u16 *glyphs = bottom_console.fontBgGfx + bottom_console.fontCharOffset * 16;
+    for (int c = FONT_FIRST_CHAR; c < FONT_FIRST_CHAR + FONT_CHARS; c++) {
+        int idx = c - bottom_console.font.asciiOffset;
+        if (idx >= 0 && idx < bottom_console.font.numChars)
+            vram_copy(glyphs + idx * 16, font_tiles[c - FONT_FIRST_CHAR], 32);
+    }
+    for (int bank = 0; bank < 16; bank++)
+        for (int v = 1; v < 16; v++) BG_PALETTE_SUB[bank * 16 + v] = font_palette[v];
 
     /* panel layer: map at 2 KB, tiles from 32 KB */
     bg_sub = bgInitSub(1, BgType_Text8bpp, BgSize_T_256x256, 1, 2);

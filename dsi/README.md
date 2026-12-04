@@ -155,11 +155,14 @@ dsi/
   source/nds/           capa específica de la DS
     gfx.[ch]            organización de los tiles en VRAM, animaciones y qué sprite va en cada casilla
     sprites.[ch]        GENERADO: paleta y píxeles de los sprites originales convertidos
+    font.[ch]           GENERADO: la tipografía del juego en celdas de 8x8
     fx.[ch]             explosiones, chispas, destellos, escombros y sonidos a partir de los eventos del mundo
     main.c              vídeo de las dos pantallas, entrada, cámara, minimapa, panel y rama de tecnología
   tools/
     convert_sprites.py  convierte core/assets-raw/sprites a sprites.c
     convert_sounds.sh   convierte core/assets/sounds a WAV mono de 16 kHz en audio/ (con ffmpeg)
+    convert_font.py     convierte core/assets/fonts/font.woff a la fuente de 8x8 de font.c
+    compose_preview.py  junta las dos pantallas de la vista previa en docs/preview_screens.png
   audio/                sonidos convertidos; mmutil los empaqueta en el soundbank al compilar
   tests/                pruebas y vista previa que se compilan en PC
 ```
@@ -231,6 +234,10 @@ https://github.com/Anuken/Mindustry. Se distribuye bajo la **GNU GPL v3.0**, com
 Los sprites (`source/nds/sprites.c`) son el arte original de Mindustry (de Anuken y los artistas del
 proyecto), convertido por `tools/convert_sprites.py`. Están en el mismo repositorio GPLv3 y se
 redistribuyen bajo esa licencia.
+
+La tipografía (`source/nds/font.c`) es la fuente principal de Mindustry (`core/assets/fonts/font.woff`),
+rasterizada a 8x8 píxeles con suavizado y la sombra oscura del original por `tools/convert_font.py`. Se
+usa en todo el texto de la pantalla inferior y en los números de la franja de materiales.
 
 Los sonidos (`audio/`) son los efectos de sonido originales de Mindustry (`core/assets/sounds`),
 convertidos por `tools/convert_sounds.sh`, y se redistribuyen igualmente bajo la GPLv3.

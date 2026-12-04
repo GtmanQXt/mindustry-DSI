@@ -6,6 +6,7 @@
  */
 #include "gfx.h"
 #include "trig.h"
+#include "font.h"
 
 #include <string.h>
 
@@ -129,18 +130,6 @@ static void build_toolbar(uint8_t *out) {
         }
 
     /* strip tiles */
-    static const char *const digits[10][7] = {
-        { " ### ", "#   #", "#  ##", "# # #", "##  #", "#   #", " ### " },
-        { "  #  ", " ##  ", "  #  ", "  #  ", "  #  ", "  #  ", " ### " },
-        { " ### ", "#   #", "    #", "  ## ", " #   ", "#    ", "#####" },
-        { " ### ", "#   #", "    #", "  ## ", "    #", "#   #", " ### " },
-        { "   # ", "  ## ", " # # ", "#  # ", "#####", "   # ", "   # " },
-        { "#####", "#    ", "#### ", "    #", "    #", "#   #", " ### " },
-        { "  ## ", " #   ", "#    ", "#### ", "#   #", "#   #", " ### " },
-        { "#####", "    #", "   # ", "  #  ", " #   ", " #   ", " #   " },
-        { " ### ", "#   #", "#   #", " ### ", "#   #", "#   #", " ### " },
-        { " ### ", "#   #", "#   #", " ####", "    #", "   # ", " ##  " },
-    };
     uint8_t *strip = out + STRIP_FIRST_TILE * GFX_TILE_BYTES;
     memset(strip, bar, 20 * GFX_TILE_BYTES);
     /* the items strip is lighter, so coal's dark icon shows */
@@ -150,10 +139,17 @@ static void build_toolbar(uint8_t *out) {
             uint8_t c = spr_items[i - 1][p];
             if (c) strip[(STRIP_ITEM + i) * 64 + p] = c;
         }
+    /* digits in the game's font (font.c), its grays matched to the palette */
+    uint8_t font_col[16];
+    for (int v = 1; v < 16; v++) {
+        uint16_t c = font_palette[v];
+        font_col[v] = nearest(c & 31, (c >> 5) & 31, (c >> 10) & 31);
+    }
     for (int d = 0; d < 10; d++)
-        for (int y = 0; y < 7; y++)
-            for (int x = 0; x < 5; x++)
-                if (digits[d][y][x] == '#') strip[(STRIP_DIGIT + d) * 64 + y * 8 + x + 1] = SPR_PAL_WHITE;
+        for (int p = 0; p < 64; p++) {
+            int v = (font_tiles['0' + d - FONT_FIRST_CHAR][p / 2] >> ((p & 1) * 4)) & 15;
+            if (v) strip[(STRIP_DIGIT + d) * 64 + p] = font_col[v];
+        }
     for (int k = 0; k < 8; k++) {
         strip[STRIP_VLINE * 64 + k * 8 + 3] = lit;
         strip[STRIP_HLINE * 64 + 3 * 8 + k] = lit;
