@@ -25,6 +25,12 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 FONT = os.path.join(ROOT, "core", "assets", "fonts", "font.woff")
+ICON_FONT = os.path.join(ROOT, "core", "assets", "fonts", "icon.ttf")
+# the original's Icon.* glyphs (core/assets-raw/fontgen/config.json), placed
+# after ASCII: "\x80" is Icon.left and so on
+ICONS = [("left", 0xe802), ("ok", 0xe800), ("downOpen", 0xe824), ("upOpen", 0xe826), ("book", 0xe85b)]
+ICON_FIRST = 0x80
+ICON_SIZE = 8
 OUT_DIR = os.path.join(ROOT, "dsi", "source", "nds")
 
 SIZE = 10        # px; gives 6-7 px capitals in an 8 px cell
@@ -59,6 +65,38 @@ def glyph_levels(font, ch):
     return out
 
 
+def icon_levels(icon_font, code):
+    """8x8 values for an icon of icon.ttf, centred, with the same shadow."""
+    big = Image.new("L", (32, 32), 0)
+    ImageDraw.Draw(big).text((16, 16), chr(code), font=icon_font, fill=255, anchor="mm")
+    box = big.getbbox()
+    im = Image.new("L", (8, 8), 0)
+    if box:
+        g = big.crop(box)
+        im.paste(g, ((8 - g.width) // 2, (7 - g.height) // 2))
+    a = [[im.getpixel((x, y)) for x in range(8)] for y in range(8)]
+    out = [[0] * 8 for _ in range(8)]
+    for y in range(8):
+        for x in range(8):
+            if a[y][x] >= 24:
+                out[y][x] = 2 + min(LEVELS - 1, a[y][x] * LEVELS // 256)
+            elif y > 0 and a[y - 1][x] >= 96:
+                out[y][x] = SHADOW
+    return out
+
+
+def load_icon_font():
+    return ImageFont.truetype(ICON_FONT, ICON_SIZE)
+
+
+def char_levels(font, icon_font, ch):
+    """glyph_levels, or icon_levels for the characters after ASCII"""
+    k = ord(ch) - ICON_FIRST
+    if 0 <= k < len(ICONS):
+        return icon_levels(icon_font, ICONS[k][1])
+    return glyph_levels(font, ch)
+
+
 def load_font():
     return ImageFont.truetype(FONT, SIZE)
 
@@ -85,13 +123,23 @@ def main():
                 data.append(g[y][x] | (g[y][x + 1] << 4))   # low nibble = left pixel
         tiles.append(data)
 
+    icon_font = load_icon_font()
+    icons = []
+    for _, code in ICONS:
+        g = icon_levels(icon_font, code)
+        icons.append([g[y][x] | (g[y][x + 1] << 4) for y in range(8) for x in range(0, 8, 2)])
     n = LAST - FIRST + 1
     h = [HEADER, "#ifndef MDSI_FONT_H\n#define MDSI_FONT_H\n\n#include <stdint.h>\n\n",
          f"#define FONT_FIRST_CHAR {FIRST}\n#define FONT_CHARS {n}\n\n",
          "/* 8x8 tiles at 4 bits per pixel (low nibble = left pixel) */\n",
          f"extern const uint8_t font_tiles[FONT_CHARS][32];\n",
          "/* 0 transparent, 1 shadow, 2..15 dark to white (BGR15) */\n",
-         "extern const uint16_t font_palette[16];\n\n#endif\n"]
+         "extern const uint16_t font_palette[16];\n\n",
+         "/* the original's icons (icon.ttf), as characters FONT_ICON_FIRST... */\n",
+         f"#define FONT_ICON_FIRST 0x{ICON_FIRST:02x}\n#define FONT_ICONS {len(ICONS)}\n"]
+    for i, (name, _) in enumerate(ICONS):
+        h.append(f'#define FONT_ICON_{name.upper()} "\\x{ICON_FIRST + i:02x}"\n')
+    h.append("extern const uint8_t font_icons[FONT_ICONS][32];\n\n#endif\n")
     c = [HEADER, '#include "font.h"\n\n', "const uint16_t font_palette[16] = {\n    ",
          ", ".join(f"0x{v:04x}" for v in palette()), "\n};\n\n",
          "const uint8_t font_tiles[FONT_CHARS][32] = {\n"]
@@ -99,6 +147,9 @@ def main():
         ch = chr(code)
         label = "space" if ch == " " else "backslash" if ch == "\\" else "del" if code == 127 else ch
         c.append("    {" + ",".join(str(v) for v in data) + "}, /* " + label.replace("*/", "* /") + " */\n")
+    c.append("};\n\nconst uint8_t font_icons[FONT_ICONS][32] = {\n")
+    for (name, _), data in zip(ICONS, icons):
+        c.append("    {" + ",".join(str(v) for v in data) + "}, /* " + name + " */\n")
     c.append("};\n")
     with open(os.path.join(OUT_DIR, "font.h"), "w") as f:
         f.write("".join(h))

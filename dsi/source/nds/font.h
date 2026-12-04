@@ -16,4 +16,14 @@ extern const uint8_t font_tiles[FONT_CHARS][32];
 /* 0 transparent, 1 shadow, 2..15 dark to white (BGR15) */
 extern const uint16_t font_palette[16];
 
+/* the original's icons (icon.ttf), as characters FONT_ICON_FIRST... */
+#define FONT_ICON_FIRST 0x80
+#define FONT_ICONS 5
+#define FONT_ICON_LEFT "\x80"
+#define FONT_ICON_OK "\x81"
+#define FONT_ICON_DOWNOPEN "\x82"
+#define FONT_ICON_UPOPEN "\x83"
+#define FONT_ICON_BOOK "\x84"
+extern const uint8_t font_icons[FONT_ICONS][32];
+
 #endif

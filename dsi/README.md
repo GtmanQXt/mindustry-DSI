@@ -108,18 +108,24 @@ Lo que ya funciona:
     esquina inferior izquierda.
 - **Rama de tecnología** (`SerpuloTechTree` del original, con los bloques de este port), dibujada como el
   `ResearchDialog` del original en la pantalla inferior:
-  - Un árbol de nodos con el núcleo en el medio: la mitad de sus ramas hacia arriba y el resto hacia
-    abajo, colocadas con el mismo algoritmo (`BranchTreeLayout`). Las líneas van en ángulo recto,
-    amarillas entre bloques investigados y grises si no.
-  - Cada nodo tiene el borde del original: amarillo si ya está investigado, gris si se puede pagar algo
-    y rojo si el núcleo no tiene nada de lo que falta. Los bloques sin investigar salen en gris, y solo
-    se ven los hijos de lo ya investigado.
-  - Se arrastra con el lápiz para moverlo. Al tocar un nodo aparece a su lado el cuadro con el nombre,
-    el porcentaje pagado, lo que falta de cada material (en rojo si no hay) y el botón **Investigar**.
-  - Arriba, los materiales del núcleo; abajo, el botón **Atrás**.
+  - Fondo negro y un árbol de nodos con el núcleo en el medio: la mitad de sus ramas hacia arriba y el
+    resto hacia abajo, colocadas con el mismo algoritmo (`BranchTreeLayout`). Las líneas van en ángulo
+    recto, amarillas entre bloques investigados y grises si no.
+  - Los nodos y cuadros usan las texturas de botón del original (`button`, `button-over`, `button-red`,
+    `button-down`) a media escala, como el resto de sprites. El borde es amarillo si ya está
+    investigado, gris si se puede pagar algo y rojo si el núcleo no tiene nada de lo que falta; el
+    elegido, blanco. Los bloques sin investigar salen en gris, y solo se ven los hijos de lo ya
+    investigado.
+  - Se arrastra con el lápiz para moverlo. Al tocar un nodo aparece a su derecha el cuadro con el
+    nombre, el porcentaje pagado, lo que falta de cada material (en rojo si no hay) y el botón
+    **✓ Investigar**; si el cuadro no cabe, la vista se desplaza, como en el original.
+  - Arriba a la izquierda, **Recursos totales** (`ItemsDisplay`): cantidad, icono y nombre de cada
+    material; se pliega tocando el título. Abajo, el botón **← Atrás**. Los iconos salen de la fuente
+    de iconos del juego (`icon.ttf`).
   - Se paga **por partes**, como en el original: cada vez se usa lo que haya y el resto queda
     pendiente. El costo es el del original (`Block.researchRequirements()`).
   - Al empezar solo están la cinta, el taladro y la Duo. Mientras está abierta, el juego espera.
+  - Falta el botón «Base de datos del núcleo» (no hay base de datos todavía) y el zoom.
 
 ## Controles
 

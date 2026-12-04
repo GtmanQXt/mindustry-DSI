@@ -16,6 +16,7 @@ _Static_assert(BULLET_TYPE_COUNT == sizeof(spr_bullets) / sizeof(spr_bullets[0])
                "sprites.c is out of date: run convert_sprites.py");
 _Static_assert(GFX_COUNT * 4 <= 1024, "too many background tiles for one tile set");
 _Static_assert(STRIP_COUNT <= 20, "strip tiles do not fit in GFX_STRIP");
+_Static_assert(FRAME_KINDS == sizeof(spr_frames) / sizeof(spr_frames[0]), "sprites.c is out of date: run convert_sprites.py");
 
 void gfx_palette(uint16_t *pal) {
     memcpy(pal, spr_palette, 256 * sizeof(uint16_t));
@@ -414,50 +415,33 @@ void gfx_build_cursor(uint8_t *out, int size_px, int valid) {
 /* ------------------------------------------------------------------ */
 
 uint8_t gfx_panel_color(void) { return nearest(5, 5, 6); }
-uint8_t gfx_black(void) { return nearest(0, 0, 0); }
+uint8_t gfx_black(void) { return spr_frames[FRAME_GRAY][4 * GFX_TILE_BYTES]; }   /* inside of a button */
 
-/* pixel (x, y) of a 3x3-tile picture */
-static uint8_t *frame_px(uint8_t *out, int x, int y) {
-    return out + ((y / 8) * 3 + x / 8) * GFX_TILE_BYTES + (y % 8) * 8 + x % 8;
-}
-
-/* a 24x24 frame; the edges and the middle repeat when it is drawn bigger */
 void gfx_build_frame(uint8_t out[9 * GFX_TILE_BYTES], int kind) {
-    static const uint8_t rgb[FRAME_KINDS][3] = {
-        { 8, 8, 8 },      /* 454545, Pal.gray */
-        { 31, 26, 15 },   /* ffd37f, Pal.accent */
-        { 28, 10, 10 },   /* e55454, Pal.remove */
-    };
-    uint8_t border = nearest(rgb[kind][0], rgb[kind][1], rgb[kind][2]), black = gfx_black();
-    for (int y = 0; y < 24; y++)
-        for (int x = 0; x < 24; x++) {
-            int ex = x < 2 || x > 21, ey = y < 2 || y > 21;
-            int corner = (x == 0 || x == 23) && (y == 0 || y == 23);
-            *frame_px(out, x, y) = corner ? 0 : ex || ey ? border : black;
-        }
+    memcpy(out, spr_frames[kind], 9 * GFX_TILE_BYTES);
 }
 
-void gfx_build_node(uint8_t out[9 * GFX_TILE_BYTES], const uint8_t *tiles, BlockId b, int kind, int locked) {
-    gfx_build_frame(out, kind);
+void gfx_build_node_icon(uint8_t out[4 * GFX_TILE_BYTES], const uint8_t *tiles, BlockId b, int locked) {
+    uint8_t black = gfx_black();
     for (int y = 0; y < 16; y++)
         for (int x = 0; x < 16; x++) {
             uint8_t c = icon_px(tiles, b, x, y);
-            if (c) *frame_px(out, x + 4, y + 4) = locked ? dim_color(c) : c;   /* Color.gray */
+            if (c && locked) c = dim_color(c);   /* Color.gray */
+            out[((y / 8) * 2 + x / 8) * GFX_TILE_BYTES + (y % 8) * 8 + x % 8] = c ? c : black;
         }
 }
 
 void gfx_build_line(uint8_t out[GFX_TILE_BYTES], int gray, int lit) {
-    uint8_t col[2] = { nearest(8, 8, 8), nearest(31, 26, 15) };
-    memset(out, gfx_panel_color(), GFX_TILE_BYTES);
+    uint8_t col[2] = { nearest(8, 8, 8), nearest(31, 26, 15) };   /* Pal.gray, Pal.accent */
+    memset(out, gfx_black(), GFX_TILE_BYTES);
     for (int pass = 0; pass < 2; pass++) {
-        int mask = pass ? lit : gray;
-        if (!mask) continue;
+        int m = pass ? lit : gray;
         for (int y = 0; y < 8; y++)
             for (int x = 0; x < 8; x++) {
-                int mid_x = x == 3 || x == 4, mid_y = y == 3 || y == 4;
-                int on = (mid_x && mid_y) ||
-                         (mid_x && y < 4 && (mask & LINE_UP)) || (mid_x && y > 3 && (mask & LINE_DOWN)) ||
-                         (mid_y && x < 4 && (mask & LINE_LEFT)) || (mid_y && x > 3 && (mask & LINE_RIGHT));
+                int on = (y == 0 && (m & LINE_EDGE_T)) || (y == 7 && (m & LINE_EDGE_B)) ||
+                         (x == 0 && (m & LINE_EDGE_L)) || (x == 7 && (m & LINE_EDGE_R)) ||
+                         (x == 0 && y == 0 && (m & LINE_DOT_TL)) || (x == 7 && y == 0 && (m & LINE_DOT_TR)) ||
+                         (x == 0 && y == 7 && (m & LINE_DOT_BL)) || (x == 7 && y == 7 && (m & LINE_DOT_BR));
                 if (on) out[y * 8 + x] = col[pass];
             }
     }

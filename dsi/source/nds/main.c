@@ -83,11 +83,11 @@ static u16 *map_sub, *map_over, *sub_tiles;
 #define SUB_FRAME(kind, k) ((u16)(SUB_FRAME_TILE0 + (kind) * 9 + (k)))
 #define SUB_CLEAR_TILE   ((u16)(SUB_FRAME_TILE0 + FRAME_KINDS * 9))
 #define SUB_ITEM_TILE0   (SUB_CLEAR_TILE + 1)
-#define SUB_NODE_TILE0   (SUB_ITEM_TILE0 + ITEM_COUNT)
-#define SUB_LINE_TILE0   (SUB_NODE_TILE0 + TECH_NODE_COUNT * 9)
+#define SUB_NODE_TILE0   (SUB_ITEM_TILE0 + ITEM_COUNT)   /* + node * 4: the icon in its middle */
+#define SUB_LINE_TILE0   (SUB_NODE_TILE0 + TECH_NODE_COUNT * 4)
+#define SUB_BLACK        SUB_FRAME(FRAME_GRAY, 4)       /* inside of a frame */
 #define SUB_LINE_TILES   64
 _Static_assert(SUB_LINE_TILE0 + SUB_LINE_TILES <= 1024, "bottom screen tiles do not fit");
-static u16 *sub_select;               /* bracket around the chosen tech node */
 static u16 *sub_dot[3], *sub_frame;   /* dots: ours, enemy, the player's ship */
 static int minimap_row;               /* next world row to refresh */
 
@@ -170,10 +170,8 @@ static int touch_x0, touch_y0, scroll_x0, scroll_y0, touch_last_x, touch_last_y;
 static int tech_ready;                    /* tech_view laid out */
 static TechInfo box_info;
 static int box_shown, box_col, box_row;   /* info box, in cells */
-static int items_rows;                    /* rows of the items bar */
-#define BACK_COL 10                       /* back button: 12 x 3 cells at the bottom */
-#define BACK_W   12
-#define BACK_ROW 21
+static TechItems tech_items;              /* the items box (ItemsDisplay) */
+static int items_collapsed;
 
 static ItemId sorter_filter = ITEM_COPPER; /* item for new/configured sorters */
 
@@ -241,6 +239,11 @@ static void video_init_sub(void) {
         if (idx >= 0 && idx < bottom_console.font.numChars)
             vram_copy(glyphs + idx * 16, font_tiles[c - FONT_FIRST_CHAR], 32);
     }
+    /* the original's icons (Icon.left, Icon.ok...) after ASCII */
+    for (int i = 0; i < FONT_ICONS; i++) {
+        int idx = FONT_ICON_FIRST + i - bottom_console.font.asciiOffset;
+        if (idx >= 0 && idx < bottom_console.font.numChars) vram_copy(glyphs + idx * 16, font_icons[i], 32);
+    }
     for (int bank = 0; bank < 16; bank++)
         for (int v = 1; v < 16; v++) BG_PALETTE_SUB[bank * 16 + v] = font_palette[v];
 
@@ -254,8 +257,8 @@ static void video_init_sub(void) {
                 b = ((c >> 10) & 31) * tint[t][3] / 31;
             BG_PALETTE_SUB[tint[t][0] * 16 + v] = (u16)(r | (g << 5) | (b << 10));
         }
-    /* the backdrop (seen through the corners of the frames): panel colour */
-    BG_PALETTE_SUB[0] = pal[gfx_panel_color()];
+    /* the backdrop: black, like the research dialog's background */
+    BG_PALETTE_SUB[0] = pal[gfx_black()];
 
     /* panel layer: 512x512 map at 2 KB (only its first 256x256 block
      * outside the tech tree), tiles from 32 KB */
@@ -311,10 +314,6 @@ static void video_init_sub(void) {
                 buf[((y / 8) * 4 + x / 8) * 64 + (y % 8) * 8 + x % 8] = SPR_PAL_WHITE;
     sub_frame = oamAllocateGfx(&oamSub, SpriteSize_32x32, SpriteColorFormat_256Color);
     vram_copy(sub_frame, buf, 32 * 32);
-    /* the chosen tech node: corner brackets like the placement cursor */
-    gfx_build_cursor(buf, 32, 1);
-    sub_select = oamAllocateGfx(&oamSub, SpriteSize_32x32, SpriteColorFormat_256Color);
-    vram_copy(sub_select, buf, 32 * 32);
 }
 
 static void video_init(void) {
@@ -672,17 +671,6 @@ static void update_minimap(void) {
 /* Units and the camera's view over the minimap. */
 static void draw_sub_sprites(void) {
     oamClear(&oamSub, 0, 128);
-    if (tech_open && !paused && app_state == ST_GAME && tech_sel >= 0) {
-        /* the bracket around the chosen node, which scrolls with the tree */
-        int cx, cy;
-        techview_node_cell(&tech_view, tech_sel, &cx, &cy);
-        int x = ((cx * 8 - 12 - tech_scroll_x) & 511), y = ((cy * 8 - 12 - tech_scroll_y) & 511);
-        if (x >= 384) x -= 512;
-        if (y >= 384) y -= 512;
-        if (x > -32 && x < SCREEN_W && y > -32 && y < SCREEN_H)
-            oamSet(&oamSub, 0, x - 4, y - 4, 2, 0, SpriteSize_32x32, SpriteColorFormat_256Color, sub_select,
-                   -1, false, false, false, false, false);
-    }
     if (paused || tech_open || app_state != ST_GAME) return;
     int id = 0, ox = MINI_COL * 8, oy = MINI_ROW * 8;
     oamSet(&oamSub, id++, ox + cam_x / 8, oy + cam_y / 8, 0, 0, SpriteSize_32x32, SpriteColorFormat_256Color,
@@ -819,19 +807,20 @@ static inline u16 *plane_entry(int px, int py) {
     return map_sub + ((py / 32) * 2 + px / 32) * 1024 + (py % 32) * 32 + px % 32;
 }
 
-/* The tree on BG1: lines, then the nodes over them. Node pictures are
- * rebuilt when their state changes; line pieces as they are needed. */
+/* The tree on BG1: lines, then the nodes over them (the chosen one in
+ * Tex.buttonDown). Node icons are rebuilt when they change; line pieces as
+ * they are needed. */
 static void draw_tech_plane(void) {
-    static u8 node_shown[TECH_NODE_COUNT];   /* kind * 2 + locked, + 1; 0 = not built */
+    static u8 icon_shown[TECH_NODE_COUNT];   /* locked + 1; 0 = not built */
     static u16 line_key[SUB_LINE_TILES];
-    static u8 buf[9 * 64];
+    static u8 buf[4 * 64];
     int lines = 0;
     for (int y = 0; y < TECHVIEW_PLANE; y++)
         for (int x = 0; x < TECHVIEW_PLANE; x++) {
             int gray = tech_view.gray[y][x], lit = tech_view.lit[y][x];
-            u16 tile = SUB_TILE(GFX_BAR, 0);
+            u16 tile = SUB_BLACK;
             if (gray | lit) {
-                u16 key = (u16)(gray | (lit << 4)), k;
+                u16 key = (u16)(gray | (lit << 8)), k;
                 for (k = 0; k < lines && line_key[k] != key; k++) {}
                 if (k == lines && lines < SUB_LINE_TILES) {
                     line_key[lines++] = key;
@@ -845,16 +834,24 @@ static void draw_tech_plane(void) {
     for (int i = 0; i < TECH_NODE_COUNT; i++) {
         if (!tech_view.visible[i]) continue;
         BlockId b = (BlockId)tech_view.nodes[i].block;
-        int kind = techview_node_kind(&world, b), locked = b != BLOCK_CORE && !world_unlocked(&world, b);
-        u8 state = (u8)(kind * 2 + locked + 1);
-        if (node_shown[i] != state) {
-            gfx_build_node(buf, tiles, b, kind, locked);
-            vram_copy(sub_tiles + (SUB_NODE_TILE0 + i * 9) * 32, buf, 9 * 64);
-            node_shown[i] = state;
+        int locked = b != BLOCK_CORE && !world_unlocked(&world, b);
+        int kind = i == tech_sel ? FRAME_DOWN : techview_node_kind(&world, b);
+        if (icon_shown[i] != locked + 1) {
+            gfx_build_node_icon(buf, tiles, b, locked);
+            vram_copy(sub_tiles + (SUB_NODE_TILE0 + i * 4) * 32, buf, 4 * 64);
+            icon_shown[i] = (u8)(locked + 1);
         }
-        int cx, cy;
-        techview_node_cell(&tech_view, i, &cx, &cy);
-        for (int k = 0; k < 9; k++) *plane_entry(cx - 1 + k % 3, cy - 1 + k / 3) = (u16)(SUB_NODE_TILE0 + i * 9 + k);
+        int gx, gy;
+        techview_node_cell(&tech_view, i, &gx, &gy);
+        for (int k = 0; k < 16; k++) {
+            int kx = k % 4, ky = k / 4;
+            u16 tile;
+            if (kx >= 1 && kx <= 2 && ky >= 1 && ky <= 2)
+                tile = (u16)(SUB_NODE_TILE0 + i * 4 + (ky - 1) * 2 + kx - 1);
+            else
+                tile = SUB_FRAME(kind, (ky == 0 ? 0 : ky == 3 ? 2 : 1) * 3 + (kx == 0 ? 0 : kx == 3 ? 2 : 1));
+            *plane_entry(gx - 2 + kx, gy - 2 + ky) = tile;
+        }
     }
 }
 
@@ -867,25 +864,15 @@ static void over_frame(int col, int row, int w, int h, int kind) {
         }
 }
 
-/* Items in the core (the original's ItemsDisplay): 4 to a row */
-static int tech_item_count(void) {
-    int n = 0;
-    for (int i = ITEM_COPPER; i < ITEM_COUNT; i++) n += world.core_items[i] > 0;
-    return n;
-}
-
-/* The fixed layer (BG2): the items bar, the info box and the back button. */
+/* The fixed layer (BG2): the items box, the back button and the info box. */
 static void draw_tech_layer(void) {
     dmaFillHalfWords(SUB_CLEAR_TILE, map_over, 32 * 24 * 2);
-    items_rows = (tech_item_count() + 3) / 4;
-    for (int r = 0; r < items_rows; r++)
-        for (int c = 0; c < 32; c++) map_over[r * 32 + c] = SUB_STRIP(STRIP_BLANK);
-    for (int i = ITEM_COPPER, k = 0; i < ITEM_COUNT; i++)
-        if (world.core_items[i] > 0) {
-            map_over[(k / 4) * 32 + 1 + (k % 4) * 8] = SUB_STRIP(STRIP_ITEM + i);
-            k++;
-        }
-    over_frame(BACK_COL, BACK_ROW, BACK_W, 3, FRAME_GRAY);
+    techview_items(&world, items_collapsed, &tech_items);
+    over_frame(0, 0, tech_items.width, tech_items.height, FRAME_GRAY);
+    if (!items_collapsed)
+        for (int k = 0; k < tech_items.count; k++)
+            map_over[(2 + k) * 32 + 2 + tech_items.amount_w] = (u16)(SUB_ITEM_TILE0 + tech_items.item[k]);
+    over_frame(TECH_BACK_COL, TECH_BACK_ROW, TECH_BACK_W, 3, FRAME_GRAY);
     if (!box_shown) return;
     over_frame(box_col, box_row, box_info.width, box_info.height, FRAME_GRAY);
     for (int i = 0; i < box_info.count; i++)
@@ -899,15 +886,20 @@ static void draw_tech_layer(void) {
 static void draw_tech(void) {
     memset(tx_text, ' ', sizeof(tx_text));
     memset(tx_color, TEXT_WHITE, sizeof(tx_color));
-    char buf[16];
-    for (int i = ITEM_COPPER, k = 0; i < ITEM_COUNT; i++)
-        if (world.core_items[i] > 0) {
-            techview_amount(buf, sizeof(buf), (int)world.core_items[i]);
-            tx_put(k / 4, 2 + (k % 4) * 8, TEXT_WHITE, buf);
-            k++;
+    /* items: "Recursos totales" and the fold arrow, then amount, icon, name */
+    tx_put(1, 1, TEXT_ACCENT, TECH_ITEMS_LABEL);
+    tx_put(1, tech_items.width - 2, TEXT_WHITE, items_collapsed ? FONT_ICON_UPOPEN : FONT_ICON_DOWNOPEN);
+    if (!items_collapsed)
+        for (int k = 0; k < tech_items.count; k++) {
+            tx_put(2 + k, 1, TEXT_WHITE, tech_items.amount[k]);
+            tx_put(2 + k, 4 + tech_items.amount_w, TEXT_LIGHT, item_defs[tech_items.item[k]].label);
         }
-    tx_put(BACK_ROW + 1, BACK_COL + (BACK_W - 5) / 2, TEXT_WHITE, "Atras");
+    tx_put(TECH_BACK_ROW + 1, TECH_BACK_COL + (TECH_BACK_W - (int)strlen(TECH_BACK_LABEL)) / 2, TEXT_WHITE,
+           TECH_BACK_LABEL);
     if (box_shown) {
+        /* the box covers what is under it */
+        for (int r = box_row; r < box_row + box_info.height; r++)
+            for (int c = box_col; c < box_col + box_info.width && c < 32; c++) tx_text[r][c] = ' ';
         for (int i = 0; i < box_info.count; i++) {
             const TechLine *l = &box_info.lines[i];
             int col = box_col + 1 + (l->item ? 2 : 0);
@@ -915,8 +907,9 @@ static void draw_tech(void) {
             tx_put(box_row + 1 + i, col + (int)strlen(l->name), l->amount_color, l->amount);
         }
         if (box_info.button >= 0)
-            tx_put(box_row + box_info.button_row + 1, box_col + (box_info.width - 10) / 2,
-                   box_info.button ? TEXT_WHITE : TEXT_GRAY, "Investigar");
+            tx_put(box_row + box_info.button_row + 1,
+                   box_col + (box_info.width - (int)strlen(TECH_RESEARCH_LABEL)) / 2,
+                   box_info.button ? TEXT_WHITE : TEXT_GRAY, TECH_RESEARCH_LABEL);
     }
     tx_flush();
 }
@@ -1070,20 +1063,17 @@ static void tech_clamp(int *sx, int *sy) {
     if (*sy > y1) *sy = y1;
 }
 
-/* scroll (whole cells) so that a node is well inside the screen */
+/* scroll (whole cells) so that a node and its info box are on the screen */
 static void tech_focus(int node) {
-    int cx, cy;
-    techview_node_cell(&tech_view, node, &cx, &cy);
-    int px = cx * 8 + 4, py = cy * 8 + 4, tx = tech_target_x, ty = tech_target_y;
-    if (px - tx < 40) tx = px - 40;
-    if (px - tx > SCREEN_W - 40) tx = px - SCREEN_W + 40;
-    if (py - ty < 48) ty = py - 48;
-    if (py - ty > SCREEN_H - 48) ty = py - SCREEN_H + 48;
-    tx &= ~7;
-    ty &= ~7;
+    TechInfo info;
+    techview_info(&world, (BlockId)tech_view.nodes[node].block, &info);
+    int scx = tech_target_x >> 3, scy = tech_target_y >> 3;
+    techview_items(&world, items_collapsed, &tech_items);
+    techview_focus(&tech_view, node, &info, tech_items.height, &scx, &scy);
+    int tx = scx * 8, ty = scy * 8;
     tech_clamp(&tx, &ty);
-    tech_target_x = tx;
-    tech_target_y = ty;
+    tech_target_x = tx & ~7;
+    tech_target_y = ty & ~7;
 }
 
 static void tech_refresh(void) {
@@ -1097,11 +1087,12 @@ static void open_tech(void) {
         techview_init(&tech_view);
         tech_ready = 1;
         techview_update(&tech_view, &world);
-        /* the core in the middle, like the original */
-        int cx, cy;
-        techview_node_cell(&tech_view, 0, &cx, &cy);
-        tech_scroll_x = tech_target_x = (cx * 8 + 4 - SCREEN_W / 2) & ~7;
-        tech_scroll_y = tech_target_y = (cy * 8 + 4 - SCREEN_H / 2) & ~7;
+        /* the core in the middle, a little low (View.panY = -200), so the
+         * branches above it show */
+        int gx, gy;
+        techview_node_cell(&tech_view, 0, &gx, &gy);
+        tech_scroll_x = tech_target_x = (gx - 16) * 8;
+        tech_scroll_y = tech_target_y = (gy - 16) * 8;
     }
     tech_open = 1;
     tech_touch = tech_drag = 0;
@@ -1124,27 +1115,17 @@ static void tech_research(void) {
     if (r == RESEARCH_OK) fx_ui_sound(FX_SOUND_PLACE);        /* Sounds.uiUnlock */
     else if (r == RESEARCH_PROGRESS) fx_ui_sound(FX_SOUND_BUTTON);
     tech_refresh();
+    if (tech_sel >= 0) tech_focus(tech_sel);
 }
 
-/* where the info box goes: to the right of the node, its top level with
- * the node's (the original's infoTable), or to the left if it does not fit */
+/* the info box is drawn when the view rests on whole cells */
 static int tech_box_place(void) {
     if (tech_sel < 0 || tech_drag || tech_scroll_x != tech_target_x || tech_scroll_y != tech_target_y ||
         (tech_scroll_x & 7) || (tech_scroll_y & 7))
         return 0;
-    int cx, cy;
-    techview_node_cell(&tech_view, tech_sel, &cx, &cy);
-    int col = cx - tech_scroll_x / 8, row = cy - tech_scroll_y / 8;
-    if (col < 1 || col > 30 || row < 1 || row > 22) return 0;
     techview_info(&world, (BlockId)tech_view.nodes[tech_sel].block, &box_info);
-    int w = box_info.width, h = box_info.height;
-    box_col = col + 2;
-    if (box_col + w > 32) box_col = col - 1 - w;
-    if (box_col < 0) box_col = 0;
-    box_row = row - 1;
-    if (box_row < items_rows) box_row = items_rows;
-    if (box_row + h > BACK_ROW) box_row = BACK_ROW - h;
-    return 1;
+    return techview_box_place(&tech_view, tech_sel, tech_scroll_x >> 3, tech_scroll_y >> 3, &box_info,
+                              &box_col, &box_row);
 }
 
 /* every frame: ease the scroll, show or hide the info box */
@@ -1169,7 +1150,6 @@ static void tech_tick(void) {
  * closes the info box, like tapping the original's view). */
 static void tech_tap(int x, int y) {
     int col = x / 8, row = y / 8;
-    if (row >= BACK_ROW && col >= BACK_COL && col < BACK_COL + BACK_W) { close_tech(); return; }
     if (box_shown && col >= box_col && col < box_col + box_info.width && row >= box_row &&
         row < box_row + box_info.height) {
         int b = row - box_row - box_info.button_row;
@@ -1179,11 +1159,23 @@ static void tech_tap(int x, int y) {
         }
         return;
     }
-    if (row < items_rows) return;
+    if (col < tech_items.width && row < tech_items.height) {
+        if (row <= 1) {   /* the header folds the list */
+            items_collapsed ^= 1;
+            fx_ui_sound(FX_SOUND_BUTTON);
+            ui_dirty = 1;
+        }
+        return;
+    }
+    if (row >= TECH_BACK_ROW && col >= TECH_BACK_COL && col < TECH_BACK_COL + TECH_BACK_W) {
+        close_tech();
+        return;
+    }
     int node = techview_node_at(&tech_view, ((tech_scroll_x + x) >> 3) & (TECHVIEW_PLANE - 1),
                                 ((tech_scroll_y + y) >> 3) & (TECHVIEW_PLANE - 1), NULL);
     if (node != tech_sel) fx_ui_sound(FX_SOUND_BUTTON);
     tech_sel = node;
+    if (node >= 0) tech_focus(node);
     ui_dirty = 1;
 }
 

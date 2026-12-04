@@ -74,5 +74,6 @@ extern const uint8_t spr_rubble2[4][256];
 extern const uint8_t spr_rubble3[9][256];
 extern const uint8_t spr_ui_icons[14][256];
 extern const uint8_t spr_logo[4][2048];
+extern const uint8_t spr_frames[4][576];
 
 #endif

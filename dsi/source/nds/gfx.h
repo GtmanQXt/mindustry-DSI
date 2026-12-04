@@ -111,22 +111,27 @@ const uint8_t *gfx_duo_head_sprite(void);
 const uint8_t *gfx_bullet_sprite(int bullet_type);
 
 /* Tech tree (the original's ResearchDialog), as 8x8 tiles at 8 bits per
- * pixel. A frame is 3x3 tiles in row order: corners, edges and middle of
- * the original's button textures (Tex.button, buttonOver, buttonRed):
- * black inside, a 2 px border, the outermost corner pixel transparent. */
-enum { FRAME_GRAY = 0, FRAME_ACCENT, FRAME_RED, FRAME_KINDS };
+ * pixel. A frame is 3x3 tiles in row order (corners, edges, middle) of the
+ * original's button textures: Tex.button, buttonOver, buttonRed and
+ * buttonDown (sprites.c, spr_frames). */
+enum { FRAME_GRAY = 0, FRAME_ACCENT, FRAME_RED, FRAME_DOWN, FRAME_KINDS };
 void gfx_build_frame(uint8_t out[9 * GFX_TILE_BYTES], int kind);
-/* A node: the frame (3x3 tiles) with the block's icon in the middle, in
- * gray while it is not researched. `tiles` is the gfx_build_tiles() data. */
-void gfx_build_node(uint8_t out[9 * GFX_TILE_BYTES], const uint8_t *tiles, BlockId b, int kind, int locked);
-/* One cell of the lines between nodes (4 px wide in the original, 2 here)
- * on the panel colour: edges of the cell the line reaches, in gray and
- * in the accent colour (drawn on top). */
-enum { LINE_UP = 1, LINE_DOWN = 2, LINE_LEFT = 4, LINE_RIGHT = 8 };
+/* The middle of a node (2x2 tiles TL, TR, BL, BR): the block's icon on
+ * black, in gray while it is not researched. `tiles` is the
+ * gfx_build_tiles() data. */
+void gfx_build_node_icon(uint8_t out[4 * GFX_TILE_BYTES], const uint8_t *tiles, BlockId b, int locked);
+/* One cell of the lines between nodes, on black. Lines (4 px in the
+ * original, 2 here) run along cell edges, through the nodes' centres
+ * (cell corners): LINE_EDGE_* is a 1 px stripe along that edge, LINE_DOT_*
+ * the corner pixel. In gray, and in the accent colour drawn on top. */
+enum {
+    LINE_EDGE_T = 1, LINE_EDGE_B = 2, LINE_EDGE_L = 4, LINE_EDGE_R = 8,
+    LINE_DOT_TL = 16, LINE_DOT_TR = 32, LINE_DOT_BL = 64, LINE_DOT_BR = 128
+};
 void gfx_build_line(uint8_t out[GFX_TILE_BYTES], int gray, int lit);
 /* An item icon on black, for the tech tree's info box. */
 void gfx_build_item_on_black(uint8_t out[GFX_TILE_BYTES], ItemId item);
-/* palette entries */
+/* palette entries: panels, and the black of the frames */
 uint8_t gfx_panel_color(void);
 uint8_t gfx_black(void);
 

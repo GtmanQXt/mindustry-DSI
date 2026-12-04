@@ -515,6 +515,49 @@ def build_logo():
     return [canvas.crop((i * 64, 0, i * 64 + 64, 32)) for i in range(4)]
 
 
+FRAMES = ["button", "button-over", "button-red", "button-down"]
+
+
+def nine_patch(name, w, h):
+    """sprites/ui/<name>.9.png drawn at w x h (its first row and column mark
+    the parts that stretch)."""
+    im = Image.open(os.path.join(ROOT, "core", "assets-raw", "sprites", "ui", name + ".9.png")).convert("RGBA")
+    iw, ih = im.size
+    sx = [x - 1 for x in range(1, iw - 1) if im.getpixel((x, 0))[3] > 0]
+    sy = [y - 1 for y in range(1, ih - 1) if im.getpixel((0, y))[3] > 0]
+    body = im.crop((1, 1, iw - 1, ih - 1))
+    bw, bh = body.size
+    x0, x1, y0, y1 = sx[0], sx[-1] + 1, sy[0], sy[-1] + 1
+    out = Image.new("RGBA", (w, h))
+    right, bottom = bw - x1, bh - y1
+
+    def src_x(x):
+        if x < x0:
+            return x
+        if x >= w - right:
+            return x1 + x - (w - right)
+        return x0 + (x - x0) * (x1 - x0) // (w - x0 - right)
+
+    def src_y(y):
+        if y < y0:
+            return y
+        if y >= h - bottom:
+            return y1 + y - (h - bottom)
+        return y0 + (y - y0) * (y1 - y0) // (h - y0 - bottom)
+
+    for y in range(h):
+        for x in range(w):
+            out.putpixel((x, y), body.getpixel((src_x(x), src_y(y))))
+    return out
+
+
+def build_frames():
+    """The original's button textures (Tex.button, buttonOver, buttonRed,
+    buttonDown) as 24x24 frames: drawn at 48x48 and halved like every other
+    sprite of the port. As 3x3 tiles: corners, edges and middle."""
+    return [nine_patch(n, 48, 48).resize((24, 24), Image.NEAREST) for n in FRAMES]
+
+
 def ui_icon_masks():
     out = []
     for name in UI_ICONS:
@@ -575,6 +618,7 @@ def main():
         ("spr_rubble3", [9, 256], conv(imgs["rubble"][2])),
         ("spr_ui_icons", [len(UI_ICONS), 256], ui_icon_masks()),
         ("spr_logo", [4, 64 * 32], conv(imgs["logo"])),
+        ("spr_frames", [len(FRAMES), 9 * 64], conv(build_frames())),
     ]
 
     h = [HEADER, "#ifndef MDSI_SPRITES_H\n#define MDSI_SPRITES_H\n\n#include <stdint.h>\n\n"]

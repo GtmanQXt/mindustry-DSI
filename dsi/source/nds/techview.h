@@ -14,13 +14,14 @@
 #include "world.h"
 
 /* The tree is drawn on a 64x64-cell plane (a 512x512 background that
- * wraps around); TECHVIEW_ORIGIN_* is the core's centre cell on it. */
+ * wraps around). Node positions are cell corners: a node covers the 4x4
+ * cells around its position, and lines run along cell edges. */
 #define TECHVIEW_PLANE 64
 
 typedef struct {
     TechLayoutNode nodes[TECH_NODE_COUNT];
     uint8_t visible[TECH_NODE_COUNT];
-    int origin_x, origin_y;                /* the core's centre cell on the plane */
+    int origin_x, origin_y;                /* the core's centre on the plane */
     int min_x, min_y, max_x, max_y;        /* cells covered by visible nodes, on the plane */
     /* line masks (LINE_* of gfx.h) of each plane cell */
     uint8_t gray[TECHVIEW_PLANE][TECHVIEW_PLANE], lit[TECHVIEW_PLANE][TECHVIEW_PLANE];
@@ -30,10 +31,10 @@ typedef struct {
 void techview_init(TechView *v);
 void techview_update(TechView *v, const World *w);
 
-/* The node covering a plane cell, or -1; `part` (0..8) is which of its
- * 3x3 cells. */
+/* The node covering a plane cell, or -1; `part` (0..15) is which of its
+ * 4x4 cells. */
 int techview_node_at(const TechView *v, int px, int py, int *part);
-/* Plane cell of a node's centre. */
+/* Plane position (cell corner) of a node's centre. */
 void techview_node_cell(const TechView *v, int node, int *px, int *py);
 /* FRAME_* of a node: researched (accent), can spend (gray), can't (red). */
 int techview_node_kind(const World *w, BlockId b);
@@ -59,6 +60,35 @@ typedef struct {
     int button_row;      /* first row of the button inside the box */
 } TechInfo;
 void techview_info(const World *w, BlockId b, TechInfo *info);
+/* the research button: Icon.ok and the label */
+#define TECH_RESEARCH_LABEL "\x81 Investigar"
+/* labels of the bottom button and the items box */
+#define TECH_BACK_LABEL "\x80 Atras"
+#define TECH_ITEMS_LABEL "Recursos totales"
+/* ItemsDisplay: the items in the core, a box in the top left corner with
+ * a header that folds it (collapsed: header only) */
+typedef struct {
+    int count;
+    uint8_t item[ITEM_COUNT];
+    char amount[ITEM_COUNT][8];
+    int amount_w;                /* width of the amounts column */
+    int width, height;           /* box, borders included */
+} TechItems;
+void techview_items(const World *w, int collapsed, TechItems *out);
+
+/* The screen, in cells: the back button at the bottom (addCloseButton),
+ * the items box in the top left corner. */
+#define TECH_BACK_COL 9
+#define TECH_BACK_W   14
+#define TECH_BACK_ROW 21
+/* Where the info box goes for a node, the view scrolled by (scx, scy)
+ * cells: its top left corner at the node's top right one, like the
+ * original's infoTable, kept inside the screen. 0 if the node is off it. */
+int techview_box_place(const TechView *v, int node, int scx, int scy, const TechInfo *info, int *col, int *row);
+/* Scroll (cells) that shows a node and its info box whole, the node below
+ * row `top` (the items box): the original pans the view when the box goes
+ * off the screen. */
+void techview_focus(const TechView *v, int node, const TechInfo *info, int top, int *scx, int *scy);
 /* UI.formatAmount */
 void techview_amount(char *out, int n, int amount);
 

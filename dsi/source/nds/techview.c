@@ -9,7 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define HALF (TECH_NODE_CELLS / 2)
+#define HALF (TECH_NODE_CELLS / 2)   /* a node covers cells x - HALF .. x + HALF - 1 */
 
 void techview_init(TechView *v) {
     memset(v, 0, sizeof(*v));
@@ -32,15 +32,32 @@ static void mark(TechView *v, int x, int y, int mask, int lit) {
     else v->gray[y][x] |= (uint8_t)mask;
 }
 
-/* a straight run of line between two cells on the same row or column */
+/* the 2x2 pixels around a cell corner */
+static void dot(TechView *v, int gx, int gy, int lit) {
+    mark(v, gx - 1, gy - 1, LINE_DOT_BR, lit);
+    mark(v, gx, gy - 1, LINE_DOT_BL, lit);
+    mark(v, gx - 1, gy, LINE_DOT_TR, lit);
+    mark(v, gx, gy, LINE_DOT_TL, lit);
+}
+
+/* a straight run of line between two cell corners on the same row or
+ * column: one pixel on each side of the cell edges it follows */
 static void segment(TechView *v, int x0, int y0, int x1, int y1, int lit) {
     int dx = (x1 > x0) - (x1 < x0), dy = (y1 > y0) - (y1 < y0);
-    int fwd = dx > 0 ? LINE_RIGHT : dx < 0 ? LINE_LEFT : dy > 0 ? LINE_DOWN : LINE_UP;
-    int back = dx > 0 ? LINE_LEFT : dx < 0 ? LINE_RIGHT : dy > 0 ? LINE_UP : LINE_DOWN;
-    for (int x = x0, y = y0; x != x1 || y != y1; x += dx, y += dy) {
-        mark(v, x, y, fwd, lit);
-        mark(v, x + dx, y + dy, back, lit);
+    int x = x0, y = y0;
+    for (; x != x1 || y != y1; x += dx, y += dy) {
+        dot(v, x, y, lit);
+        if (dx) {
+            int c = dx > 0 ? x : x - 1;
+            mark(v, c, y - 1, LINE_EDGE_B, lit);
+            mark(v, c, y, LINE_EDGE_T, lit);
+        } else {
+            int r = dy > 0 ? y : y - 1;
+            mark(v, x - 1, r, LINE_EDGE_R, lit);
+            mark(v, x, r, LINE_EDGE_L, lit);
+        }
     }
+    dot(v, x, y, lit);
 }
 
 void techview_update(TechView *v, const World *w) {
@@ -55,8 +72,8 @@ void techview_update(TechView *v, const World *w) {
         techview_node_cell(v, i, &x, &y);
         if (x - HALF < v->min_x) v->min_x = x - HALF;
         if (y - HALF < v->min_y) v->min_y = y - HALF;
-        if (x + HALF > v->max_x) v->max_x = x + HALF;
-        if (y + HALF > v->max_y) v->max_y = y + HALF;
+        if (x + HALF - 1 > v->max_x) v->max_x = x + HALF - 1;
+        if (y + HALF - 1 > v->max_y) v->max_y = y + HALF - 1;
     }
     /* View.drawChildren(): from each node to each visible child, across at
      * the parent's height and then up or down; accent when both are
@@ -83,7 +100,7 @@ int techview_node_at(const TechView *v, int px, int py, int *part) {
         if (!v->visible[i]) continue;
         int x, y;
         techview_node_cell(v, i, &x, &y);
-        int dx = px - x + HALF, dy = py - y + HALF;
+        int dx = px - x + HALF, dy = py - y + HALF;   /* 0..3 inside */
         if (dx >= 0 && dy >= 0 && dx < TECH_NODE_CELLS && dy < TECH_NODE_CELLS) {
             if (part) *part = dy * TECH_NODE_CELLS + dx;
             return i;
@@ -156,7 +173,7 @@ void techview_info(const World *w, BlockId b, TechInfo *info) {
         }
         info->button = world_research_can_spend(w, b);
     }
-    int inner = 10 + 2;   /* the button: "Investigar" */
+    int inner = (int)strlen(TECH_RESEARCH_LABEL) + 2;
     for (int i = 0; i < info->count; i++) {
         l = &info->lines[i];
         int len = (l->item ? 2 : 0) + (int)strlen(l->name) + (int)strlen(l->amount);
@@ -165,4 +182,53 @@ void techview_info(const World *w, BlockId b, TechInfo *info) {
     info->width = inner + 2;
     info->button_row = 1 + info->count;
     info->height = 2 + info->count + (info->button >= 0 ? 3 : 0);
+}
+
+void techview_items(const World *w, int collapsed, TechItems *out) {
+    memset(out, 0, sizeof(*out));
+    int name_w = 0;
+    for (int i = ITEM_COPPER; i < ITEM_COUNT; i++) {
+        if (!w->core_items[i]) continue;
+        int k = out->count++;
+        out->item[k] = (uint8_t)i;
+        techview_amount(out->amount[k], sizeof(out->amount[k]), (int)w->core_items[i]);
+        int a = (int)strlen(out->amount[k]), n = (int)strlen(item_defs[i].label);
+        if (a > out->amount_w) out->amount_w = a;
+        if (n > name_w) name_w = n;
+    }
+    /* header: label and the fold arrow; rows: amount, icon, name */
+    int inner = (int)strlen(TECH_ITEMS_LABEL) + 2, row = out->amount_w + 3 + name_w;
+    out->width = 2 + (row > inner ? row : inner);
+    out->height = 3 + (collapsed ? 0 : out->count);
+}
+
+int techview_box_place(const TechView *v, int node, int scx, int scy, const TechInfo *info, int *col, int *row) {
+    int gx, gy;
+    techview_node_cell(v, node, &gx, &gy);
+    int x = gx - scx, y = gy - scy;   /* the node covers x - 2 .. x + 1 */
+    if (x < 1 || x > 31 || y < 1 || y > 23) return 0;
+    *col = x + HALF;
+    *row = y - HALF;
+    if (*col + info->width > 32) *col = 32 - info->width;
+    if (*row + info->height > TECH_BACK_ROW) *row = TECH_BACK_ROW - info->height;
+    if (*col < 0) *col = 0;
+    if (*row < 0) *row = 0;
+    return 1;
+}
+
+void techview_focus(const TechView *v, int node, const TechInfo *info, int top, int *scx, int *scy) {
+    int gx, gy;
+    techview_node_cell(v, node, &gx, &gy);
+    /* node and box inside: left edge >= 0, box right edge <= 32, top >= 0,
+     * box and node above the back button */
+    int lo_x = HALF, hi_x = 32 - HALF - info->width;
+    int lo_y = HALF + top, hi_y = TECH_BACK_ROW + HALF - info->height;
+    if (hi_y > TECH_BACK_ROW - HALF) hi_y = TECH_BACK_ROW - HALF;
+    if (hi_x < lo_x) hi_x = lo_x;
+    if (hi_y < lo_y) hi_y = lo_y;
+    int x = gx - *scx, y = gy - *scy;
+    if (x < lo_x) *scx = gx - lo_x;
+    if (x > hi_x) *scx = gx - hi_x;
+    if (y < lo_y) *scy = gy - lo_y;
+    if (y > hi_y) *scy = gy - hi_y;
 }
