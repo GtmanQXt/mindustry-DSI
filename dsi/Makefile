@@ -55,7 +55,7 @@ LDFLAGS   = -specs=ds_arm9.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 #---------------------------------------------------------------------------------
 # any extra libraries we wish to link with the project (order is important)
 #---------------------------------------------------------------------------------
-LIBS := -lnds9
+LIBS := -lfat -lnds9   # libfat: save games on the SD card
 
 # automatigically add libraries for NitroFS
 ifneq ($(strip $(NITRO)),)

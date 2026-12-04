@@ -42,6 +42,12 @@ Lo que ya funciona:
   `(600 + 50 × dureza)` ticks por item, divididos entre las casillas de mineral que cubre.
 - **Sprites originales de Mindustry** convertidos a la DS: suelos con 3 variantes, menas, rocas,
   cintas animadas, taladro con el rotor girando y el color del mineral, núcleo con el color del equipo e iconos de items.
+- **Guardar y cargar** en la tarjeta SD (o la flashcard), en `mindustry-dsi.sav` junto a la ROM:
+  - Menú de pausa con START: continuar, guardar, cargar, nueva partida y guardar y salir.
+  - Guardado automático al llegar cada oleada, como el autoguardado del original.
+  - Al encender, se carga la última partida guardada.
+  - El archivo se escribe primero en uno temporal, así un apagón no deja un guardado a medias. Un
+    archivo dañado o de otra versión se rechaza sin tocar la partida en curso.
 - Pantalla superior: mundo con scroll suave (dos fondos de tiles + sprites para los items).
 - Pantalla inferior: recursos, menú de construcción táctil y ayuda.
 
@@ -60,7 +66,7 @@ Lo que ya funciona:
 | Pantalla táctil | Elegir bloque / rotar |
 | Tocar «Llamar oleada» | Adelantar la siguiente oleada |
 | A (tras perder) | Nueva partida en otro mapa |
-| START | Salir |
+| START | Pausa: guardar, cargar, nueva partida, salir |
 
 ## Compilar
 
@@ -90,6 +96,7 @@ dsi/
     content.[ch]        items, bloques, balas, oleadas   <- content/Items.java, Blocks.java, Waves.java
     world.[ch]          mapa, construcción y simulación  <- core/World.java, Conveyor, Router, Drill, CoreBlock
     combat.[ch]         oleadas, unidades, balas, Duo    <- Pathfinder, GroundAI, BasicBulletType, ItemTurret
+    save.[ch]           guardar y cargar la partida      <- io/SaveIO.java
     trig.[ch]           seno/coseno/atan2 con enteros (la DSi no tiene FPU)
   source/nds/           capa específica de la DS
     gfx.[ch]            organización de los tiles en VRAM, animaciones y qué sprite va en cada casilla
@@ -128,7 +135,9 @@ cuestan nada por cada bloque en pantalla.
 La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual de Java, así que:
 
 - Todo es aritmética entera, sin `float`.
-- Sin memoria dinámica: el mundo es una estructura fija de unos 32 KB.
+- Sin memoria dinámica: el mundo es una estructura fija de unos 92 KB.
+- El guardado copia esa estructura tal cual (con cabecera y suma de comprobación), en vez del formato
+  por bloques de `SaveIO`; sirve solo para la misma versión del juego, no para mapas del original.
 - Cada casilla de cinta lleva un solo item, no una cola de hasta 4.
 - No hay unidad del jugador (en el original el núcleo tiene una nave «alpha» que también dispara).
 - Las torretas no anticipan el movimiento del objetivo y las unidades no tienen animación de piernas.
@@ -139,10 +148,9 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 
 ## Próximos pasos
 
-1. Guardado en la SD / NitroFS.
-2. Más enemigos (flare aéreo, crawler) y la unidad del jugador (alpha), que ayuda a defender.
-3. Más bloques: puente de cintas, compuerta de desborde, horno de silicio, muros grandes.
-4. Efectos (explosiones, destellos al recibir daño) y sonido con maxmod.
+1. Más enemigos (flare aéreo, crawler) y la unidad del jugador (alpha), que ayuda a defender.
+2. Más bloques: puente de cintas, compuerta de desborde, horno de silicio, muros grandes.
+3. Efectos (explosiones, destellos al recibir daño) y sonido con maxmod.
 
 ## Licencia y créditos
 

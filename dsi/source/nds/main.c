@@ -8,12 +8,14 @@
  * This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.
  */
 #include <nds.h>
+#include <fat.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "world.h"
 #include "gfx.h"
 #include "trig.h"
+#include "save.h"
 
 #define SCREEN_W 256
 #define SCREEN_H 192
@@ -46,6 +48,20 @@ static int rotation;              /* 0 right, 1 up, 2 left, 3 down */
 static int selected;              /* index into build_menu */
 static const char *message = "Bienvenido";
 static int ui_dirty = 1;
+
+/* Saving: the file goes next to the ROM (fatInitDefault() makes that the
+ * working directory) or to the root of the card. */
+#define SAVE_PATH "mindustry-dsi.sav"
+static int storage_ok;            /* the SD/flashcard could be mounted */
+static int saved_wave = -1;       /* wave of the last autosave */
+
+/* Pause menu (START), like the original's pause dialog. */
+static int paused, pause_sel;
+enum { PAUSE_RESUME, PAUSE_SAVE, PAUSE_LOAD, PAUSE_NEW, PAUSE_QUIT, PAUSE_COUNT };
+static const char *pause_items[PAUSE_COUNT] = {
+    "Continuar", "Guardar partida", "Cargar partida", "Nueva partida", "Guardar y salir"
+};
+#define PAUSE_ROW 6
 
 static ItemId sorter_filter = ITEM_COPPER; /* item for new/configured sorters */
 
@@ -264,17 +280,34 @@ static void line(int row, const char *text) {
     iprintf("\x1b[%d;0H%-31.31s", row, text);
 }
 
+static void draw_pause(void) {
+    char buf[64];
+    line(0, " MINDUSTRY DSi       pre-alfa");
+    snprintf(buf, sizeof(buf), " Oleada %d  Nucleo %d", world.wave + 1, world_core_health(&world));
+    line(1, buf);
+    for (int r = 2; r < 24; r++) line(r, "");
+    line(4, "        == EN PAUSA ==");
+    for (int i = 0; i < PAUSE_COUNT; i++) {
+        snprintf(buf, sizeof(buf), "   %c %s", i == pause_sel ? '>' : ' ', pause_items[i]);
+        line(PAUSE_ROW + i * 2, buf);
+    }
+    snprintf(buf, sizeof(buf), " %s", message);
+    line(PAUSE_ROW + PAUSE_COUNT * 2 + 1, buf);
+    line(20, storage_ok ? " Archivo: " SAVE_PATH : " Sin tarjeta SD: no se puede guardar");
+    line(22, " Arriba/abajo + A, o toca");
+    line(23, " START / B: volver al juego");
+    ui_dirty = 0;
+}
+
 static void draw_ui(void) {
     char buf[64], cost[24];
+    if (paused) { draw_pause(); return; }
     line(0, " MINDUSTRY DSi       pre-alfa");
     snprintf(buf, sizeof(buf), " Cu %-5lu Pb %-5lu Ar %-5lu",
              (unsigned long)world.core_items[ITEM_COPPER],
              (unsigned long)world.core_items[ITEM_LEAD],
              (unsigned long)world.core_items[ITEM_SAND]);
     line(2, buf);
-    snprintf(buf, sizeof(buf), " Ca %-5lu Gr %-5lu",
-             (unsigned long)world.core_items[ITEM_COAL],
-             (unsigned long)world.core_items[ITEM_GRAPHITE]);
     snprintf(buf, sizeof(buf), " Ca %-5lu Gr %-5lu Nucleo %d",
              (unsigned long)world.core_items[ITEM_COAL],
              (unsigned long)world.core_items[ITEM_GRAPHITE], world_core_health(&world));
@@ -307,7 +340,7 @@ static void draw_ui(void) {
     }
     line(HELP_ROW,     " Cruceta mover  A construir");
     line(HELP_ROW + 1, " B quitar  L/R rotar  X/Y bloque");
-    line(HELP_ROW + 2, " SELECT filtro  START salir");
+    line(HELP_ROW + 2, " SELECT filtro  START pausa");
     ui_dirty = 0;
 }
 
@@ -367,9 +400,69 @@ static void center_cursor(void) {
 static void new_game(void) {
     seed = seed * 1664525u + 1013904223u;   /* a different map each time */
     world_generate(&world, seed);
+    saved_wave = world.wave;   /* the old save stays until the first autosave */
     center_cursor();
     message = "Nueva partida";
     ui_dirty = 1;
+}
+
+static SaveResult save_game(void) {
+    if (!storage_ok) return SAVE_IO_ERROR;
+    SaveResult r = save_write(&world, SAVE_PATH);
+    if (r == SAVE_OK) saved_wave = world.wave;
+    return r;
+}
+
+static SaveResult load_game(void) {
+    if (!storage_ok) return SAVE_NO_FILE;
+    SaveResult r = save_read(&world, SAVE_PATH);
+    if (r == SAVE_OK) {
+        saved_wave = world.wave;
+        center_cursor();
+        /* belts and drills show their new frame at once */
+        conveyor_frame = drill_frame = -1;
+    }
+    return r;
+}
+
+/* returns 0 when the player wants to quit */
+static int pause_input(u32 down, u32 rep) {
+    int choose = -1;
+    if (rep & KEY_UP)   { pause_sel = (pause_sel + PAUSE_COUNT - 1) % PAUSE_COUNT; ui_dirty = 1; }
+    if (rep & KEY_DOWN) { pause_sel = (pause_sel + 1) % PAUSE_COUNT; ui_dirty = 1; }
+    if (down & KEY_A) choose = pause_sel;
+    if (down & (KEY_START | KEY_B)) choose = PAUSE_RESUME;
+    if (down & KEY_TOUCH) {
+        touchPosition touch;
+        touchRead(&touch);
+        int i = (touch.py / 8 - PAUSE_ROW) / 2;
+        if (touch.py / 8 >= PAUSE_ROW && i < PAUSE_COUNT) choose = pause_sel = i;
+    }
+    ui_dirty |= choose >= 0;
+    switch (choose) {
+        case PAUSE_RESUME:
+            paused = 0;
+            break;
+        case PAUSE_SAVE:
+            message = save_result_text(save_game());
+            break;
+        case PAUSE_LOAD: {
+            SaveResult r = load_game();
+            message = r == SAVE_OK ? "Partida cargada" : save_result_text(r);
+            if (r == SAVE_OK) paused = 0;
+            break;
+        }
+        case PAUSE_NEW:
+            new_game();
+            paused = 0;
+            break;
+        case PAUSE_QUIT:
+            if (!storage_ok || world.game_over) return 0;
+            if (save_game() == SAVE_OK) return 0;
+            message = "No se pudo guardar; no salgo";
+            break;
+    }
+    return 1;
 }
 
 /* returns 0 when the player wants to quit */
@@ -377,7 +470,14 @@ static int handle_input(void) {
     scanKeys();
     u32 down = keysDown(), held = keysHeld(), rep = keysDownRepeat();
 
-    if (down & KEY_START) return 0;
+    if (paused) return pause_input(down, rep);
+    if (down & KEY_START) {
+        paused = 1;
+        pause_sel = PAUSE_RESUME;
+        message = "";
+        ui_dirty = 1;
+        return 1;
+    }
     if (world.game_over) {
         if (down & KEY_A) new_game();
         return 1;
@@ -440,8 +540,16 @@ int main(int argc, char *argv[]) {
     (void)argc; (void)argv;
 
     video_init();
-    world_generate(&world, seed);
-    center_cursor();
+    storage_ok = fatInitDefault();
+    SaveResult loaded = load_game();
+    if (loaded != SAVE_OK) {
+        world_generate(&world, seed);
+        saved_wave = world.wave;
+        center_cursor();
+    }
+    if (!storage_ok) message = "Sin tarjeta SD: no se guardara";
+    else if (loaded == SAVE_OK) message = "Partida cargada";
+    else if (loaded != SAVE_NO_FILE) message = save_result_text(loaded);
     update_camera();
     keysSetRepeat(15, 5);
 
@@ -454,7 +562,14 @@ int main(int argc, char *argv[]) {
         oamUpdate(&oamMain);
 
         if (!handle_input()) break;
-        world_update(&world);
+        if (!paused) world_update(&world);
+
+        /* autosave when each wave arrives, like the original's autosave */
+        if (storage_ok && world.wave != saved_wave && !world.game_over) {
+            if (save_game() == SAVE_OK) message = "Guardado automatico";
+            else { saved_wave = world.wave; message = "Error al autoguardar"; }
+            ui_dirty = 1;
+        }
         update_camera();
         draw_sprites();
 

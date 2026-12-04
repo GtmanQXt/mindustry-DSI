@@ -9,6 +9,7 @@
 
 #include "world.h"
 #include "combat.h"
+#include "save.h"
 
 static int failures = 0;
 #define CHECK(cond) do { \
@@ -373,6 +374,52 @@ static void test_core_capacity(void) {
     CHECK(world_tile(&w, 8, 10)->item == ITEM_SAND);
 }
 
+static void test_save_load(void) {
+    printf("guardar y cargar\n");
+    const char *path = "test_save.sav";
+    world_generate(&w, 777);
+    world_place(&w, BLOCK_CONVEYOR, w.core_x + 2, w.core_y, 2);
+    world_next_wave(&w);
+    run(120);
+    static World saved, loaded;
+    memcpy(&saved, &w, sizeof(World));
+    CHECK(save_write(&w, path) == SAVE_OK);
+
+    memset(&loaded, 0, sizeof(loaded));
+    CHECK(save_read(&loaded, path) == SAVE_OK);
+    CHECK(memcmp(&loaded, &saved, sizeof(World)) == 0);
+
+    /* the loaded game goes on exactly like the original one */
+    run(300);
+    memcpy(&saved, &w, sizeof(World));
+    memcpy(&w, &loaded, sizeof(World));
+    run(300);
+    CHECK(memcmp(&w, &saved, sizeof(World)) == 0);
+
+    /* a damaged file is rejected and the game in memory is kept */
+    FILE *f = fopen(path, "r+b");
+    fseek(f, 1000, SEEK_SET);
+    fputc(0x5a ^ 0xff, f);
+    fclose(f);
+    memcpy(&loaded, &saved, sizeof(World));
+    SaveResult r = save_read(&loaded, path);
+    CHECK(r == SAVE_CORRUPT);
+    CHECK(memcmp(&loaded, &saved, sizeof(World)) == 0);
+
+    f = fopen(path, "wb");
+    fputs("hola", f);
+    fclose(f);
+    CHECK(save_read(&loaded, path) == SAVE_BAD_FORMAT);
+    remove(path);
+    CHECK(save_read(&loaded, path) == SAVE_NO_FILE);
+
+    /* contents that would crash the game are refused */
+    memcpy(&loaded, &saved, sizeof(World));
+    CHECK(save_validate(&loaded));
+    loaded.tiles[5].block = 200;
+    CHECK(!save_validate(&loaded));
+}
+
 int main(void) {
     printf("sizeof(World) = %u bytes\n", (unsigned)sizeof(World));
     test_generate();
@@ -391,6 +438,7 @@ int main(void) {
     test_duo_defends();
     test_duo_ammo_from_belt();
     test_destroy_and_path();
+    test_save_load();
     if (failures) { printf("%d comprobaciones fallidas\n", failures); return 1; }
     printf("todas las pruebas pasaron\n");
     return 0;

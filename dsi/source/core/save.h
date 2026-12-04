@@ -1,0 +1,42 @@
+/*
+ * Mindustry DSi - saving and loading a game.
+ *
+ * Plays the role of mindustry.io.SaveIO in the original
+ * (https://github.com/Anuken/Mindustry, GPLv3), with a much simpler format:
+ * a small header followed by the World structure as it is in memory. Saves
+ * are only meant for the same build of the game; the header (version and
+ * size) makes other files be rejected instead of misread.
+ *
+ * This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.
+ */
+#ifndef MDSI_SAVE_H
+#define MDSI_SAVE_H
+
+#include <stdint.h>
+#include "world.h"
+
+/* Bump when World (or anything inside it) changes layout or meaning. */
+#define SAVE_VERSION 1
+
+typedef enum {
+    SAVE_OK = 0,
+    SAVE_NO_FILE,     /* nothing saved yet (or no storage) */
+    SAVE_IO_ERROR,    /* could not write / short read */
+    SAVE_BAD_FORMAT,  /* not a save, or from another version */
+    SAVE_CORRUPT      /* checksum or contents do not make sense */
+} SaveResult;
+
+/* Write the world to `path` (written to a temporary file first, so a power
+ * cut never leaves a half-written save behind). */
+SaveResult save_write(const World *w, const char *path);
+
+/* Read a save into `w`. On any error `w` is left untouched. */
+SaveResult save_read(World *w, const char *path);
+
+/* Checks a loaded world for values that would make the game misbehave
+ * (unknown blocks, units outside the map...). Returns 1 when it is sane. */
+int save_validate(const World *w);
+
+const char *save_result_text(SaveResult r);
+
+#endif
