@@ -496,6 +496,28 @@ def build_effects(imgs):
     imgs["rubble"] = rubble
 
 
+# UI icons of the original (core/assets-raw/icons): the block categories in
+# Category order (turret, production, distribution, power, defense,
+# crafting; this port has no liquid, units, effect or logic blocks), then
+# the rotate and tech tree buttons. White shapes: stored as 16x16 masks.
+UI_ICONS = ["turret", "production", "distribution", "power", "defense", "crafting", "rotate", "tree"]
+
+
+def ui_icon_masks():
+    out = []
+    for name in UI_ICONS:
+        im = Image.open(os.path.join(ROOT, "core", "assets-raw", "icons", name + ".png")).convert("RGBA")
+        assert im.width <= 16 and im.height <= 16, name
+        ox, oy = (16 - im.width) // 2, (16 - im.height) // 2
+        mask = [0] * 256
+        for y in range(im.height):
+            for x in range(im.width):
+                if im.getpixel((x, y))[3] >= 128:
+                    mask[(oy + y) * 16 + ox + x] = 1
+        out.extend(mask)
+    return out
+
+
 def main():
     imgs = build_images()
     pal, unique = build_palette(flatten(list(imgs.values())))
@@ -538,6 +560,7 @@ def main():
         ("spr_rubble1", [4, 256], conv(imgs["rubble"][0])),
         ("spr_rubble2", [4, 256], conv(imgs["rubble"][1])),
         ("spr_rubble3", [9, 256], conv(imgs["rubble"][2])),
+        ("spr_ui_icons", [len(UI_ICONS), 256], ui_icon_masks()),
     ]
 
     h = [HEADER, "#ifndef MDSI_SPRITES_H\n#define MDSI_SPRITES_H\n\n#include <stdint.h>\n\n"]
@@ -549,7 +572,11 @@ def main():
     h.append(f"#define SPR_CONVEYOR_SHAPES {len(CONVEYOR_SHAPES)}\n")
     h.append(f"#define SPR_UNIT_PX {UNIT_PX}\n#define SPR_BULLET_PX {BULLET_PX}\n")
     h.append(f"#define SPR_FX_EXPLOSION_FRAMES {FX_EXPLOSION_FRAMES}\n#define SPR_FX_HIT_FRAMES {FX_HIT_FRAMES}\n")
-    h.append("#define SPR_PAL_CURSOR_OK 1\n#define SPR_PAL_CURSOR_BAD 2\n#define SPR_PAL_WHITE 3\n\n")
+    h.append("#define SPR_PAL_CURSOR_OK 1\n#define SPR_PAL_CURSOR_BAD 2\n#define SPR_PAL_WHITE 3\n")
+    h.append("/* spr_ui_icons: 16x16 masks (1 = icon) */\n")
+    for i, name in enumerate(UI_ICONS):
+        h.append(f"#define SPR_UI_{name.upper()} {i}\n")
+    h.append("\n")
     h.append("extern const uint16_t spr_palette[256];\n")
     for name, dims, _ in arrays:
         d = "".join(f"[{x}]" for x in dims)

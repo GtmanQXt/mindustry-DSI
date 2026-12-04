@@ -90,8 +90,10 @@ Lo que ya funciona:
 - **Pantalla inferior (táctil)**:
   - **Minimapa** (izquierda) de todo el mapa, con las unidades y el recuadro de lo que se ve arriba, como
     el minimapa del original. Tocarlo o arrastrar sobre él lleva el cursor y la cámara ahí.
-  - **Panel de objetos** (derecha): los iconos de los 15 bloques (los bloqueados, oscuros) y el botón de
-    rotar; debajo, el bloque elegido con su costo y lo que hay bajo el cursor (contenido, vida, energía).
+  - **Panel de objetos** (derecha), como el menú de construcción del original: arriba los botones de
+    categoría con los iconos del juego (torretas, producción, distribución, energía, defensa,
+    fabricación) y el de rotar; debajo, los bloques de la categoría elegida (los bloqueados, oscuros), y
+    luego el bloque elegido con su costo y lo que hay bajo el cursor (contenido, vida, energía).
   - Oleada, núcleo, nave y mensajes bajo el minimapa, y el botón de la **rama de tecnología** en la
     esquina inferior izquierda.
 - **Rama de tecnología** (`SerpuloTechTree` del original, con los bloques de este port): al empezar solo
@@ -104,7 +106,8 @@ Lo que ya funciona:
 
 | Botón | Acción |
 |---|---|
-| Tocar un icono del panel | Elegir bloque; la flecha rota |
+| Tocar una categoría del panel | Ver sus bloques (se recuerda el último elegido en cada una) |
+| Tocar un bloque del panel | Elegirlo; el botón de la flecha circular rota |
 | Tocar o arrastrar en el minimapa | Llevar el cursor (y la cámara) ahí |
 | Tocar «Rama de tecnología» | Abrir el árbol: toca un bloque para verlo y otra vez (o A) para investigarlo; B vuelve |
 | Cruceta | Mover el cursor (tu nave lo sigue y mina el mineral que haya debajo) |
@@ -112,7 +115,7 @@ Lo que ya funciona:
 | Mantener A + cruceta | Tender cintas siguiendo el cursor |
 | B (o mantener B + cruceta) | Quitar bloques (devuelve el 50 %) |
 | L / R | Rotar |
-| X / Y | Cambiar de bloque |
+| X / Y | Bloque siguiente / anterior (pasa de una categoría a otra) |
 | SELECT | Cambiar el item del clasificador |
 | A sobre un clasificador | Configurarlo con el filtro elegido |
 | A (tras perder) | Nueva partida en otro mapa |

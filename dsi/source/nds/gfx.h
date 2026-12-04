@@ -46,8 +46,10 @@ enum {
     /* interface, opaque: */
     GFX_BAR = GFX_RUBBLE3 + 9,         /* panel background */
     GFX_ICON,                          /* + block * 3 + ICON_*: block icon */
-    GFX_ARROW = GFX_ICON + BLOCK_COUNT * 3, /* + rotation: the rotate button */
-    GFX_STRIP = GFX_ARROW + 4,         /* 8x8 tiles, see STRIP_* */
+    GFX_TAB = GFX_ICON + BLOCK_COUNT * 3,   /* + category * 2 + selected: category button */
+    GFX_ROTATE = GFX_TAB + CAT_COUNT * 2,   /* rotate button */
+    GFX_TREE,                          /* tech tree icon, on the button colour */
+    GFX_STRIP,                         /* 8x8 tiles, see STRIP_* */
     GFX_COUNT = GFX_STRIP + 5
 };
 

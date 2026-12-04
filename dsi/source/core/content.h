@@ -88,6 +88,20 @@ typedef struct {
 extern const BlockDef block_defs[BLOCK_COUNT];
 extern const ItemDef item_defs[ITEM_COUNT];
 
+/* Category of the placement menu (Category.java), in the original's order;
+ * liquid, units, effect and logic have no blocks in this port yet. */
+typedef enum {
+    CAT_TURRET = 0,
+    CAT_PRODUCTION,
+    CAT_DISTRIBUTION,
+    CAT_POWER,
+    CAT_DEFENSE,
+    CAT_CRAFTING,
+    CAT_COUNT
+} CategoryId;
+extern const uint8_t block_category[BLOCK_COUNT];   /* CategoryId of buildable blocks */
+extern const char *const category_labels[CAT_COUNT];
+
 /* Tech tree (SerpuloTechTree.java, the part with this port's blocks).
  * parent == BLOCK_CORE and no cost: unlocked from the start. parent ==
  * BLOCK_AIR: not in the tree (not buildable). The cost is the original's

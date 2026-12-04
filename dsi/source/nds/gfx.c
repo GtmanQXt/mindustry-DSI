@@ -108,18 +108,25 @@ static void build_toolbar(uint8_t *out) {
                     *gfx_px(out, g, x, y) = c;
                 }
         }
-    /* rotate button: an arrow pointing right, turned for each rotation */
-    for (int d = 0; d < 4; d++)
-        for (int y = 0; y < 16; y++)
-            for (int x = 0; x < 16; x++) {
-                int rx = d == 0 ? x : d == 1 ? 15 - y : d == 2 ? 15 - x : y;
-                int ry = d == 0 || d == 2 ? y : x;
-                int dy2 = 2 * ry - 15;   /* twice the distance to the middle line */
-                if (dy2 < 0) dy2 = -dy2;
-                int shaft = rx >= 2 && rx <= 9 && dy2 <= 1;
-                int head = rx >= 8 && rx <= 13 && dy2 <= 2 * (13 - rx) + 1;
-                *gfx_px(out, GFX_ARROW + d, x, y) = shaft || head ? SPR_PAL_WHITE : bar;
-            }
+    /* the original's UI icons: category buttons (the chosen one lit, with
+     * the icon in the accent colour), rotate and tech tree */
+    uint8_t gray = nearest(22, 22, 23), accent = nearest(31, 26, 15);
+    static const uint8_t cat_icon[CAT_COUNT] = {
+        SPR_UI_TURRET, SPR_UI_PRODUCTION, SPR_UI_DISTRIBUTION, SPR_UI_POWER, SPR_UI_DEFENSE, SPR_UI_CRAFTING
+    };
+    for (int cat = 0; cat < CAT_COUNT; cat++)
+        for (int sel = 0; sel < 2; sel++)
+            for (int y = 0; y < 16; y++)
+                for (int x = 0; x < 16; x++) {
+                    int on = spr_ui_icons[cat_icon[cat]][y * 16 + x];
+                    *gfx_px(out, GFX_TAB + cat * 2 + sel, x, y) =
+                        on ? (sel ? accent : gray) : sel ? lit : bar;
+                }
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 16; x++) {
+            *gfx_px(out, GFX_ROTATE, x, y) = spr_ui_icons[SPR_UI_ROTATE][y * 16 + x] ? SPR_PAL_WHITE : bar;
+            *gfx_px(out, GFX_TREE, x, y) = spr_ui_icons[SPR_UI_TREE][y * 16 + x] ? SPR_PAL_WHITE : lit;
+        }
 
     /* strip tiles */
     static const char *const digits[10][7] = {

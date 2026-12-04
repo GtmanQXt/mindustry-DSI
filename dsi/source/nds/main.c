@@ -39,13 +39,15 @@
 #define SEP_COL    (MINI_COL + MINI_CELLS)   /* vertical line */
 #define PANEL_COL  (SEP_COL + 1)             /* panel text: 14 columns */
 #define PANEL_W    (32 - PANEL_COL)
-#define ICON_COL   (PANEL_COL + 1)           /* 4 x 4 icons, 3 cells apart */
-#define ICON_ROW   1
+#define TAB_ROW    0                         /* category buttons, then rotate */
+#define ROTATE_COL (PANEL_COL + CAT_COUNT * 2)
+#define ICON_COL   PANEL_COL                 /* blocks of the category: 4 x 3, 3 cells apart */
+#define ICON_ROW   3
 #define ICON_PITCH 3
 #define ICON_COLS  4
-#define ICON_SLOTS (ICON_COLS * ICON_COLS)
-#define ROTATE_SLOT (ICON_SLOTS - 1)
-#define PANEL_TEXT_ROW (ICON_ROW + ICON_COLS * ICON_PITCH)   /* 13 */
+#define ICON_ROWS  3
+#define ICON_SLOTS (ICON_COLS * ICON_ROWS)
+#define PANEL_TEXT_ROW (ICON_ROW + ICON_ROWS * ICON_PITCH)   /* 12 */
 #define STATUS_ROW (MINI_ROW + MINI_CELLS)                   /* 17: under the minimap */
 #define STATUS_W   SEP_COL
 #define BUTTON_ROW 22          /* tech tree / back button, bottom left */
@@ -128,15 +130,40 @@ static const char *tech_message = "";
 
 static ItemId sorter_filter = ITEM_COPPER; /* item for new/configured sorters */
 
-/* panel order: distribution, production, power, defense */
+/* every buildable block, by category in the original's order (X/Y go
+ * through this list); the panel shows the blocks of one category */
 static const BlockId build_menu[] = {
+    BLOCK_DUO,
+    BLOCK_DRILL,
     BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_SORTER,
-    BLOCK_BRIDGE, BLOCK_OVERFLOW_GATE, BLOCK_UNDERFLOW_GATE, BLOCK_DRILL,
-    BLOCK_GRAPHITE_PRESS, BLOCK_SILICON_SMELTER, BLOCK_COMBUSTION_GENERATOR, BLOCK_POWER_NODE,
-    BLOCK_WALL_COPPER, BLOCK_WALL_COPPER_LARGE, BLOCK_DUO
+    BLOCK_BRIDGE, BLOCK_OVERFLOW_GATE, BLOCK_UNDERFLOW_GATE,
+    BLOCK_COMBUSTION_GENERATOR, BLOCK_POWER_NODE,
+    BLOCK_WALL_COPPER, BLOCK_WALL_COPPER_LARGE,
+    BLOCK_GRAPHITE_PRESS, BLOCK_SILICON_SMELTER,
 };
 #define MENU_COUNT ((int)(sizeof(build_menu) / sizeof(build_menu[0])))
-_Static_assert(MENU_COUNT <= ROTATE_SLOT, "block panel does not fit");
+static int cat_last[CAT_COUNT] = { -1, -1, -1, -1, -1, -1 };   /* last block chosen in each category */
+_Static_assert(ROTATE_COL + 2 <= 32, "category buttons do not fit");
+
+static int current_category(void) { return block_category[build_menu[selected]]; }
+
+/* index in build_menu of the n-th block of a category, or -1 */
+static int category_block(int cat, int n) {
+    for (int i = 0; i < MENU_COUNT; i++)
+        if (block_category[build_menu[i]] == cat && n-- == 0) return i;
+    return -1;
+}
+
+static void select_block(int index) {
+    selected = index;
+    cat_last[current_category()] = index;
+    ui_dirty = 1;
+}
+
+static void select_category(int cat) {
+    int i = cat_last[cat] >= 0 ? cat_last[cat] : category_block(cat, 0);
+    if (i >= 0) select_block(i);
+}
 _Static_assert(TECH_ROW + TECH_LEFT * 2 <= 18 && TECH_ROW + (TECH_COUNT - TECH_LEFT) * 2 <= 18,
                "tech tree does not fit");
 _Static_assert(PAUSE_ROW + PAUSE_COUNT * 2 <= 18, "pause menu does not fit");
@@ -488,6 +515,7 @@ static void draw_sub_layer(int screen) {
     if (screen == SCREEN_PAUSE) return;
     for (int r = BUTTON_ROW; r < 24; r++)
         for (int c = 0; c < BUTTON_W; c++) map_sub[r * 32 + c] = SUB_STRIP(STRIP_BUTTON);
+    if (screen == SCREEN_GAME) sub_icon(0, BUTTON_ROW, GFX_TREE);
     if (screen == SCREEN_TECH) {
         for (int i = 0; i < TECH_COUNT; i++) {
             int left = i < TECH_LEFT, k = left ? i : i - TECH_LEFT;
@@ -501,14 +529,15 @@ static void draw_sub_layer(int screen) {
             map_sub[(MINI_ROW + y) * 32 + MINI_COL + x] = (u16)(SUB_MINI_TILE0 + y * MINI_CELLS + x);
     for (int r = 0; r < 24; r++) map_sub[r * 32 + SEP_COL] = SUB_STRIP(STRIP_VLINE);
     for (int c = PANEL_COL; c < 32; c++) map_sub[(PANEL_TEXT_ROW + 4) * 32 + c] = SUB_STRIP(STRIP_HLINE);
+    int cat = current_category();
+    for (int c = 0; c < CAT_COUNT; c++) sub_icon(PANEL_COL + c * 2, TAB_ROW, GFX_TAB + c * 2 + (c == cat));
+    sub_icon(ROTATE_COL, TAB_ROW, GFX_ROTATE);
     for (int s = 0; s < ICON_SLOTS; s++) {
+        int i = category_block(cat, s);
+        if (i < 0) break;
         int col = ICON_COL + (s % ICON_COLS) * ICON_PITCH, row = ICON_ROW + (s / ICON_COLS) * ICON_PITCH;
-        if (s < MENU_COUNT) {
-            BlockId b = build_menu[s];
-            sub_icon(col, row, GFX_ICON + b * 3 + icon_state(b, s == selected));
-        } else if (s == ROTATE_SLOT) {
-            sub_icon(col, row, GFX_ARROW + rotation);
-        }
+        BlockId b = build_menu[i];
+        sub_icon(col, row, GFX_ICON + b * 3 + icon_state(b, i == selected));
     }
 }
 
@@ -658,6 +687,8 @@ static void draw_game_text(void) {
     char buf[64], info[3][24];
     /* panel: the selected block */
     BlockId sel = build_menu[selected];
+    cell(ICON_ROW - 1, PANEL_COL, PANEL_W, "");
+    cell(PANEL_TEXT_ROW - 1, PANEL_COL, PANEL_W, category_labels[current_category()]);
     cell(PANEL_TEXT_ROW, PANEL_COL, PANEL_W, block_defs[sel].label);
     cost_text(buf, sizeof(buf), block_defs[sel].cost);
     cell(PANEL_TEXT_ROW + 1, PANEL_COL, PANEL_W, buf);
@@ -698,8 +729,10 @@ static void draw_game_text(void) {
     } else {
         wrapped(STATUS_ROW + 3, 0, STATUS_W, message);
     }
-    cell(BUTTON_ROW, 0, BUTTON_W, " Rama de");
-    cell(BUTTON_ROW + 1, 0, BUTTON_W, " tecnologia");
+    cell(BUTTON_ROW, 0, 2, "");
+    cell(BUTTON_ROW + 1, 0, 2, "");
+    cell(BUTTON_ROW, 2, BUTTON_W - 2, "Rama de");
+    cell(BUTTON_ROW + 1, 2, BUTTON_W - 2, "tecnologia");
     cell(BUTTON_ROW, BUTTON_W, STATUS_W - BUTTON_W, "");
     cell(BUTTON_ROW + 1, BUTTON_W, STATUS_W - BUTTON_W, "");
 }
@@ -951,17 +984,22 @@ static void handle_touch(u32 down, u32 held) {
         fx_ui_sound(FX_SOUND_BUTTON);
         return;
     }
+    if (row >= TAB_ROW && row < TAB_ROW + 2 && col >= PANEL_COL) {
+        if (col >= ROTATE_COL) rotation = (rotation + 1) & 3;
+        else select_category((col - PANEL_COL) / 2);
+        fx_ui_sound(FX_SOUND_BUTTON);
+        ui_dirty = 1;
+        return;
+    }
     int c = col - ICON_COL, r = row - ICON_ROW;
     if (c < 0 || r < 0 || c % ICON_PITCH == 2 || r % ICON_PITCH == 2) return;
     c /= ICON_PITCH;
     r /= ICON_PITCH;
-    if (c >= ICON_COLS || r >= ICON_COLS) return;
-    int slot = r * ICON_COLS + c;
-    if (slot < MENU_COUNT) selected = slot;
-    else if (slot == ROTATE_SLOT) rotation = (rotation + 1) & 3;
-    else return;
+    if (c >= ICON_COLS || r >= ICON_ROWS) return;
+    int i = category_block(current_category(), r * ICON_COLS + c);
+    if (i < 0) return;
+    select_block(i);
     fx_ui_sound(FX_SOUND_BUTTON);
-    ui_dirty = 1;
 }
 
 /* returns 0 when the player wants to quit */
@@ -986,8 +1024,8 @@ static int handle_input(void) {
     handle_touch(down, held);
     if (down & KEY_L) { rotation = (rotation + 1) & 3; ui_dirty = 1; }
     if (down & KEY_R) { rotation = (rotation + 3) & 3; ui_dirty = 1; }
-    if (down & KEY_X) { selected = (selected + 1) % MENU_COUNT; ui_dirty = 1; }
-    if (down & KEY_Y) { selected = (selected + MENU_COUNT - 1) % MENU_COUNT; ui_dirty = 1; }
+    if (down & KEY_X) select_block((selected + 1) % MENU_COUNT);
+    if (down & KEY_Y) select_block((selected + MENU_COUNT - 1) % MENU_COUNT);
 
     int dir = -1;
     if (rep & KEY_RIGHT) dir = 0;
@@ -1027,6 +1065,7 @@ int main(int argc, char *argv[]) {
     (void)argc; (void)argv;
 
     video_init();
+    select_category(CAT_DISTRIBUTION);   /* start with the conveyor */
     storage_ok = fatInitDefault();
     SaveResult loaded = load_game();
     if (loaded != SAVE_OK) {

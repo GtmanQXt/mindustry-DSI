@@ -23,6 +23,15 @@
 #define SPR_PAL_CURSOR_OK 1
 #define SPR_PAL_CURSOR_BAD 2
 #define SPR_PAL_WHITE 3
+/* spr_ui_icons: 16x16 masks (1 = icon) */
+#define SPR_UI_TURRET 0
+#define SPR_UI_PRODUCTION 1
+#define SPR_UI_DISTRIBUTION 2
+#define SPR_UI_POWER 3
+#define SPR_UI_DEFENSE 4
+#define SPR_UI_CRAFTING 5
+#define SPR_UI_ROTATE 6
+#define SPR_UI_TREE 7
 
 extern const uint16_t spr_palette[256];
 extern const uint8_t spr_floor[3][3][4][256];
@@ -57,5 +66,6 @@ extern const uint8_t spr_fx_hit[4][256];
 extern const uint8_t spr_rubble1[4][256];
 extern const uint8_t spr_rubble2[4][256];
 extern const uint8_t spr_rubble3[9][256];
+extern const uint8_t spr_ui_icons[8][256];
 
 #endif

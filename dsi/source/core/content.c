@@ -40,6 +40,21 @@ const BlockDef block_defs[BLOCK_COUNT] = {
     [BLOCK_SILICON_SMELTER] = { "silicon-smelter", "Fundidora Si", 1, 0, 2, 1, 0, 160, { [ITEM_COPPER] = 30, [ITEM_LEAD] = 25 } },
 };
 
+const uint8_t block_category[BLOCK_COUNT] = {
+    [BLOCK_DUO] = CAT_TURRET,
+    [BLOCK_DRILL] = CAT_PRODUCTION,
+    [BLOCK_CONVEYOR] = CAT_DISTRIBUTION, [BLOCK_JUNCTION] = CAT_DISTRIBUTION, [BLOCK_ROUTER] = CAT_DISTRIBUTION,
+    [BLOCK_SORTER] = CAT_DISTRIBUTION, [BLOCK_BRIDGE] = CAT_DISTRIBUTION,
+    [BLOCK_OVERFLOW_GATE] = CAT_DISTRIBUTION, [BLOCK_UNDERFLOW_GATE] = CAT_DISTRIBUTION,
+    [BLOCK_COMBUSTION_GENERATOR] = CAT_POWER, [BLOCK_POWER_NODE] = CAT_POWER,
+    [BLOCK_WALL_COPPER] = CAT_DEFENSE, [BLOCK_WALL_COPPER_LARGE] = CAT_DEFENSE,
+    [BLOCK_GRAPHITE_PRESS] = CAT_CRAFTING, [BLOCK_SILICON_SMELTER] = CAT_CRAFTING,
+};
+
+const char *const category_labels[CAT_COUNT] = {
+    "Torretas", "Produccion", "Distribucion", "Energia", "Defensa", "Fabricacion"
+};
+
 const TechNode tech_tree[BLOCK_COUNT] = {
     /* free at the start: the first things researched in the original */
     [BLOCK_CONVEYOR]      = { BLOCK_CORE, {0} },
