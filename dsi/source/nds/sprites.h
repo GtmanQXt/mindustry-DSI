@@ -16,6 +16,8 @@
 #define SPR_ITEMS 5
 #define SPR_MINABLE 4
 #define SPR_CONVEYOR_SHAPES 7
+#define SPR_UNIT_PX 32
+#define SPR_BULLET_PX 16
 #define SPR_PAL_CURSOR_OK 1
 #define SPR_PAL_CURSOR_BAD 2
 #define SPR_PAL_WHITE 3
@@ -32,5 +34,10 @@ extern const uint8_t spr_wall_copper[256];
 extern const uint8_t spr_drill[4][8][4][256];
 extern const uint8_t spr_core[9][256];
 extern const uint8_t spr_items[5][64];
+extern const uint8_t spr_duo_base[256];
+extern const uint8_t spr_spawn[256];
+extern const uint8_t spr_duo_head[1024];
+extern const uint8_t spr_dagger[1024];
+extern const uint8_t spr_bullets[3][256];
 
 #endif

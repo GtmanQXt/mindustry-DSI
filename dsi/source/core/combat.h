@@ -1,0 +1,24 @@
+/*
+ * Mindustry DSi - internal interface between world.c and combat.c.
+ *
+ * This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.
+ */
+#ifndef MDSI_COMBAT_H
+#define MDSI_COMBAT_H
+
+#include "world.h"
+
+/* Choose the enemy spawn, carve a path to the core, reset waves/entities. */
+void combat_init(World *w, uint32_t seed);
+
+/* Units, bullets, waves and the path field: once per tick. */
+void combat_update(World *w);
+
+/* Duo turret (ItemTurret) */
+void duo_update(World *w, Tile *t, int x, int y);
+int duo_accept(Tile *t, ItemId item, int commit);
+
+/* Remove the block covering (x,y) without refund (it was destroyed). */
+void world_destroy_block(World *w, int x, int y);
+
+#endif

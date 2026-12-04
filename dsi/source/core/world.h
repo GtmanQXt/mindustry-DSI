@@ -38,10 +38,39 @@ typedef struct {
                          press: coal stored */
     uint8_t aux;      /* router: side the item came from; drill: ore tiles;
                          sorter: filter item; press: graphite stored */
-    uint16_t timer;   /* drill progress / router delay / press craft time */
-    uint8_t slot_item[4]; /* junction: item crossing in each direction */
-    uint8_t slot_time[4]; /* junction: ticks spent by that item */
+    uint16_t timer;   /* drill progress / router delay / press craft time /
+                         turret reload (x100) */
+    uint16_t health;  /* building health (origin tile for multi-tile blocks) */
+    uint8_t slot_item[4]; /* junction: item crossing in each direction;
+                             duo: [0] copper shots, [1] graphite shots,
+                                  [2] target unit + 1 */
+    uint8_t slot_time[4]; /* junction: ticks spent by that item;
+                             duo: [0] retarget timer, [1] next barrel */
 } Tile;
+/* Duo: `rot` is the turret head angle (binary degrees, 64 = up). */
+
+#define MAX_UNITS   48
+#define MAX_BULLETS 96
+
+typedef struct {
+    int32_t x, y;         /* position in sub units (256 per tile) */
+    int16_t health, shield;
+    uint8_t alive;
+    uint8_t team;         /* TeamId */
+    uint8_t angle;        /* facing, binary degrees (64 = up) */
+    uint8_t reload;       /* ticks until the next shot */
+    uint8_t gun;          /* which gun fires next */
+    uint8_t retarget;     /* ticks until the next target search */
+    int8_t target_x, target_y; /* targeted building tile, -1 = none */
+} Unit;
+
+typedef struct {
+    int32_t x, y, vx, vy; /* sub, sub per tick */
+    uint8_t alive, type, team, life;
+    int8_t aim_x, aim_y;  /* tile it was aimed at (to hit underBullets blocks) */
+} Bullet;
+
+#define FLOW_IMPASSABLE 0xffff
 
 typedef enum {
     BUILD_OK = 0,
@@ -58,6 +87,16 @@ typedef struct {
     uint32_t core_items[ITEM_COUNT];
     int core_x, core_y;   /* centre tile of the core */
     uint32_t tick;
+
+    /* combat */
+    Unit units[MAX_UNITS];
+    Bullet bullets[MAX_BULLETS];
+    uint16_t flow[WORLD_W * WORLD_H]; /* ground path cost to the core */
+    uint8_t flow_dirty;
+    uint8_t game_over;
+    int spawn_x, spawn_y;
+    int wave;             /* waves spawned so far */
+    int32_t wave_timer;   /* ticks until the next wave */
 } World;
 
 void world_generate(World *w, uint32_t seed);
@@ -98,5 +137,15 @@ int world_press_working(const World *w, int x, int y);
 void world_update(World *w);
 
 const char *build_result_text(BuildResult r);
+
+/* ---- combat (combat.c) ---- */
+
+/* Damage the building covering (x,y); destroys it at 0 health. */
+void world_damage_building(World *w, int x, int y, int damage);
+/* Spawn the next wave now (the "skip wave" button of the original). */
+void world_next_wave(World *w);
+int world_unit_count(const World *w, TeamId team);
+/* Health of the core, 0 once destroyed. */
+int world_core_health(World *w);
 
 #endif

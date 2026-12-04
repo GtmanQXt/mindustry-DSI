@@ -31,7 +31,9 @@ enum {
     GFX_DRILL_IDLE,                    /* + (item - 1) * 4 + part */
     GFX_DRILL_SPIN = GFX_DRILL_IDLE + SPR_MINABLE * 4, /* same, animated rotator */
     GFX_CORE = GFX_DRILL_SPIN + SPR_MINABLE * 4,       /* + part (9) */
-    GFX_COUNT = GFX_CORE + CORE_SIZE * CORE_SIZE
+    GFX_DUO_BASE = GFX_CORE + CORE_SIZE * CORE_SIZE,  /* head is a rotated sprite */
+    GFX_SPAWN,
+    GFX_COUNT
 };
 
 #define GFX_TILE_BYTES 64                 /* 8x8 at 8 bits per pixel */
@@ -58,6 +60,21 @@ int gfx_block_at(World *w, int x, int y);
 
 /* Sprites: 8x8 item icons and square cursors (16 or 32 px). */
 const uint8_t *gfx_item_sprite(ItemId item);
+
+/* Rotated sprites (art faces up): SPR_UNIT_PX square for units and turret
+ * heads, SPR_BULLET_PX square for bullets. */
+const uint8_t *gfx_dagger_sprite(void);
+const uint8_t *gfx_duo_head_sprite(void);
+const uint8_t *gfx_bullet_sprite(int bullet_type);
+
+/* Rotation matrices: angles are quantised to GFX_ROTATIONS steps, one DS
+ * affine matrix each. gfx_rotation_index() maps a facing angle (binary
+ * degrees, 64 = up) to a matrix; gfx_affine() gives that matrix in 8.8 fixed
+ * point, mapping screen offsets to texture offsets:
+ *   tex_x = pa*X + pb*Y, tex_y = pc*X + pd*Y */
+#define GFX_ROTATIONS 32
+int gfx_rotation_index(int angle);
+void gfx_affine(int index, int *pa, int *pb, int *pc, int *pd);
 void gfx_build_cursor(uint8_t *out, int size_px, int valid);
 
 #endif

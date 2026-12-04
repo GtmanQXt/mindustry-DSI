@@ -22,8 +22,21 @@ Lo que ya funciona:
     En el centro se ve el color del item configurado, como en el original.
   - **Taladro mecánico** (2x2).
   - **Prensa de grafito** (2x2): 2 de carbón → 1 de grafito cada 90 ticks.
-  - **Muro de cobre**.
+  - **Muro de cobre** (320 de vida).
+  - **Torreta Duo**: se carga con cobre o grafito por cinta y dispara a los enemigos.
 - Items: cobre, plomo, arena, carbón y grafito. Ya hay una cadena de producción: carbón → prensa → grafito.
+- **Combate**:
+  - Oleadas de **daggers** que salen del punto de aparición cada 2 minutos (la primera a los 4).
+    El número y los escudos crecen como en los grupos de `Waves.java`.
+  - Los enemigos caminan hacia el núcleo con un campo de rutas (`Pathfinder`): rodean las rocas, prefieren
+    no atravesar edificios, y si uno les cierra el paso lo destruyen. Disparan al edificio más cercano a su
+    alcance (también a las cintas, como en el original).
+  - La **Duo** usa los valores del original: alcance 160, recarga 20, dos cañones alternos, 2 disparos
+    por cobre (daño 9) o 4 por grafito (daño 18, más alcance). Gira la cabeza hacia el objetivo.
+  - Cada bloque tiene la vida del original (cinta 45, cruce 30, taladro 160, Duo 250, núcleo 1100...).
+    Si destruyen el núcleo, se acaba la partida.
+  - Las unidades, las cabezas de las torretas y las balas giran con la **rotación por hardware** de la DS
+    (32 matrices afines compartidas), sin sprites extra por cada ángulo.
 - Simulación a 60 ticks/s: los taladros extraen, las cintas mueven los items y el enrutador los reparte.
   El taladro usa la fórmula de `Drill.java`: extrae el mineral mayoritario bajo él a
   `(600 + 50 × dureza)` ticks por item, divididos entre las casillas de mineral que cubre.
@@ -45,6 +58,8 @@ Lo que ya funciona:
 | SELECT (o tocar «Filtro») | Cambiar el item del clasificador |
 | A sobre un clasificador | Configurarlo con el filtro elegido |
 | Pantalla táctil | Elegir bloque / rotar |
+| Tocar «Llamar oleada» | Adelantar la siguiente oleada |
+| A (tras perder) | Nueva partida en otro mapa |
 | START | Salir |
 
 ## Compilar
@@ -72,8 +87,10 @@ make -C dsi/tests
 dsi/
   Makefile              compilación para DS (plantilla arm9 de devkitPro)
   source/core/          lógica del juego en C puro, sin dependencias de la DS
-    content.[ch]        items, suelos, menas y bloques   <- content/Items.java, content/Blocks.java
+    content.[ch]        items, bloques, balas, oleadas   <- content/Items.java, Blocks.java, Waves.java
     world.[ch]          mapa, construcción y simulación  <- core/World.java, Conveyor, Router, Drill, CoreBlock
+    combat.[ch]         oleadas, unidades, balas, Duo    <- Pathfinder, GroundAI, BasicBulletType, ItemTurret
+    trig.[ch]           seno/coseno/atan2 con enteros (la DSi no tiene FPU)
   source/nds/           capa específica de la DS
     gfx.[ch]            organización de los tiles en VRAM, animaciones y qué sprite va en cada casilla
     sprites.[ch]        GENERADO: paleta y píxeles de los sprites originales convertidos
@@ -113,16 +130,19 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 - Todo es aritmética entera, sin `float`.
 - Sin memoria dinámica: el mundo es una estructura fija de unos 32 KB.
 - Cada casilla de cinta lleva un solo item, no una cola de hasta 4.
+- No hay unidad del jugador (en el original el núcleo tiene una nave «alpha» que también dispara).
+- Las torretas no anticipan el movimiento del objetivo y las unidades no tienen animación de piernas.
+- Solo hay daggers; los otros grupos de `Waves.java` (crawler, flare, mace...) todavía no.
 - El cruce guarda un item por dirección (el original, hasta 6) y tarda lo mismo que una casilla de cinta.
 - El taladro no tiene calentamiento (`warmup`): trabaja a velocidad completa desde el principio.
 - Los sprites se ven a la mitad de resolución (16 px por casilla) y con una paleta de 256 colores.
 
 ## Próximos pasos
 
-1. Más bloques: puente de cintas, compuerta de desborde, horno de silicio.
-2. Oleadas de enemigos, unidades y torretas (dúo).
-3. Guardado en la SD / NitroFS.
-4. Sonido con maxmod.
+1. Guardado en la SD / NitroFS.
+2. Más enemigos (flare aéreo, crawler) y la unidad del jugador (alpha), que ayuda a defender.
+3. Más bloques: puente de cintas, compuerta de desborde, horno de silicio, muros grandes.
+4. Efectos (explosiones, destellos al recibir daño) y sonido con maxmod.
 
 ## Licencia y créditos
 

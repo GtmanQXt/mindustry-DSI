@@ -11,6 +11,7 @@
 
 #include "world.h"
 #include "gfx.h"
+#include "trig.h"
 
 #define VIEW_W (24 * 16)
 #define VIEW_H (18 * 16)
@@ -27,6 +28,24 @@ static void blit_gfx(int gfx, int px, int py) {
             uint8_t c = tiles[gfx * GFX_BYTES + t * 64 + (y % 8) * 8 + x % 8];
             if (c && px + x >= 0 && py + y >= 0 && px + x < VIEW_W && py + y < VIEW_H)
                 fb[py + y][px + x] = c;
+        }
+}
+
+/* Same as the DS hardware: an n x n affine sprite (not double size) with
+ * the matrix from gfx_affine(), centred at (cx, cy). */
+static void blit_affine(const uint8_t *data, int n, int angle, int cx, int cy) {
+    int pa, pb, pc, pd;
+    gfx_affine(gfx_rotation_index(angle), &pa, &pb, &pc, &pd);
+    int tiles = n / 8;
+    for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++) {
+            int X = x - n / 2, Y = y - n / 2;
+            int u = ((pa * X + pb * Y) >> 8) + n / 2;
+            int v = ((pc * X + pd * Y) >> 8) + n / 2;
+            if (u < 0 || v < 0 || u >= n || v >= n) continue;
+            uint8_t c = data[((v / 8) * tiles + u / 8) * 64 + (v % 8) * 8 + u % 8];
+            int sx = cx - n / 2 + x, sy = cy - n / 2 + y;
+            if (c && sx >= 0 && sy >= 0 && sx < VIEW_W && sy < VIEW_H) fb[sy][sx] = c;
         }
 }
 
@@ -76,7 +95,25 @@ int main(void) {
     world_place(&w, BLOCK_CONVEYOR, cx - 2, cy + 1, 0);
     for (int i = 0; i < 60 * 30; i++) world_update(&w);
 
-    int ox = (cx - 12) * 16, oy = (cy - 7) * 16;
+    /* defence: two Duos fed with copper and graphite, and an attack from
+     * the north-east: daggers placed by hand, then a few ticks of battle */
+    world_place(&w, BLOCK_DUO, cx + 3, cy - 5, 0);
+    world_place(&w, BLOCK_DUO, cx - 5, cy - 2, 0);
+    world_tile(&w, cx + 3, cy - 5)->slot_item[1] = 20;
+    world_tile(&w, cx - 5, cy - 2)->slot_item[0] = 20;
+    static const int8_t pos[][2] = { {9, -7}, {11, -5}, {-6, -8}, {2, -9} };
+    for (int i = 0; i < 4; i++) {
+        Unit *u = &w.units[i];
+        memset(u, 0, sizeof(*u));
+        u->alive = 1; u->team = TEAM_CRUX; u->health = 3000;
+        u->x = (cx + pos[i][0]) * SUB_PER_TILE + 128;
+        u->y = (cy + pos[i][1]) * SUB_PER_TILE + 128;
+        u->target_x = u->target_y = -1;
+    }
+    w.flow_dirty = 1;
+    for (int i = 0; i < 40; i++) world_update(&w);
+
+    int ox = (cx - 12) * 16, oy = (cy - 11) * 16;
     for (int ty = 0; ty < VIEW_H / 16; ty++)
         for (int tx = 0; tx < VIEW_W / 16; tx++) {
             int wx = ox / 16 + tx, wy = oy / 16 + ty;
@@ -97,6 +134,24 @@ int main(void) {
             blit_item(t->item, px - 4, py - 4);
         }
 
+    /* turret heads, units, bullets (sub units -> 16 px per tile) */
+    for (int ty = 0; ty < VIEW_H / 16; ty++)
+        for (int tx = 0; tx < VIEW_W / 16; tx++) {
+            Tile *t = world_tile(&w, ox / 16 + tx, oy / 16 + ty);
+            if (t && t->block == BLOCK_DUO)
+                blit_affine(gfx_duo_head_sprite(), SPR_UNIT_PX, t->rot, tx * 16 + 8, ty * 16 + 8);
+        }
+    for (int i = 0; i < MAX_UNITS; i++) {
+        Unit *u = &w.units[i];
+        if (u->alive) blit_affine(gfx_dagger_sprite(), SPR_UNIT_PX, u->angle, u->x / 16 - ox, u->y / 16 - oy);
+    }
+    for (int i = 0; i < MAX_BULLETS; i++) {
+        Bullet *b = &w.bullets[i];
+        if (!b->alive) continue;
+        int ang = trig_atan2(-b->vy, b->vx);
+        blit_affine(gfx_bullet_sprite(b->type), SPR_BULLET_PX, ang, b->x / 16 - ox, b->y / 16 - oy);
+    }
+
     FILE *f = fopen("preview.ppm", "wb");
     if (!f) return 1;
     fprintf(f, "P6\n%d %d\n255\n", VIEW_W, VIEW_H);
@@ -108,6 +163,10 @@ int main(void) {
             fwrite(rgb, 1, 3, f);
         }
     fclose(f);
+    printf("enemigos vivos: %d, balas: ", world_unit_count(&w, TEAM_CRUX));
+    int nb = 0;
+    for (int i = 0; i < MAX_BULLETS; i++) nb += w.bullets[i].alive;
+    printf("%d, vida del nucleo: %d\n", nb, world_core_health(&w));
     printf("preview.ppm escrito; nucleo: cobre %u, plomo %u, grafito %u\n",
            (unsigned)w.core_items[ITEM_COPPER], (unsigned)w.core_items[ITEM_LEAD],
            (unsigned)w.core_items[ITEM_GRAPHITE]);

@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "world.h"
+#include "combat.h"
 
 static int failures = 0;
 #define CHECK(cond) do { \
@@ -27,6 +28,9 @@ static void flat_world(void) {
             t->part = (uint8_t)((dy + 1) * 3 + dx + 1);
         }
     w.core_items[ITEM_COPPER] = 200;
+    world_tile(&w, 9, 9)->health = block_defs[BLOCK_CORE].health;
+    w.wave_timer = 1 << 30;     /* no waves unless a test asks for one */
+    w.flow_dirty = 1;
 }
 
 static void run(int ticks) { while (ticks--) world_update(&w); }
@@ -246,6 +250,117 @@ static void test_conveyor_blend(void) {
     CHECK(world_conveyor_blend(&w, 5, 5, &flip) == 0); /* back only -> straight */
 }
 
+static Unit *add_dagger(int tx, int ty) {
+    for (int i = 0; i < MAX_UNITS; i++) {
+        Unit *u = &w.units[i];
+        if (u->alive) continue;
+        memset(u, 0, sizeof(*u));
+        u->alive = 1;
+        u->team = TEAM_CRUX;
+        u->health = DAGGER_HEALTH;
+        u->x = tx * SUB_PER_TILE + 128;
+        u->y = ty * SUB_PER_TILE + 128;
+        u->target_x = u->target_y = -1;
+        return u;
+    }
+    return NULL;
+}
+
+static void test_waves(void) {
+    printf("oleadas (Waves.java)\n");
+    int shield;
+    CHECK(wave_daggers(0, &shield) == 1 && shield == 0);
+    CHECK(wave_daggers(4, &shield) == 3);
+    CHECK(wave_daggers(10, &shield) == 6);
+    CHECK(wave_daggers(12, &shield) == 4);
+    CHECK(wave_daggers(13, &shield) == 1 && shield == 50);
+
+    world_generate(&w, 1234);
+    CHECK(world_tile(&w, w.spawn_x, w.spawn_y)->block == BLOCK_SPAWN);
+    CHECK(w.flow[w.spawn_y * WORLD_W + w.spawn_x] != FLOW_IMPASSABLE);  /* reachable */
+    int dx = w.spawn_x - w.core_x, dy = w.spawn_y - w.core_y;
+    CHECK(dx * dx + dy * dy >= 24 * 24);
+    CHECK(w.wave_timer == FIRST_WAVE_TIME);
+    world_next_wave(&w);
+    CHECK(w.wave == 1 && world_unit_count(&w, TEAM_CRUX) == 1);
+}
+
+static void test_daggers_attack_core(void) {
+    printf("sin defensas, los daggers llegan al nucleo y lo destruyen\n");
+    world_generate(&w, 777);
+    for (int i = 0; i < 4; i++) world_next_wave(&w);
+    int units = world_unit_count(&w, TEAM_CRUX);
+    int t;
+    for (t = 0; t < 60 * 240 && !w.game_over; t++) world_update(&w);
+    printf("  %d daggers, nucleo destruido tras %d s\n", units, t / 60);
+    CHECK(w.game_over);
+    CHECK(world_core_health(&w) == 0);
+}
+
+static void test_duo_defends(void) {
+    printf("una Duo con cobre destruye un dagger\n");
+    flat_world();
+    w.core_items[ITEM_COPPER] = 1000;
+    CHECK(world_place(&w, BLOCK_DUO, 10, 5, 0) == BUILD_OK);
+    Tile *duo = world_tile(&w, 10, 5);
+    CHECK(duo->health == 250);
+    CHECK(duo_accept(duo, ITEM_COPPER, 1) && duo->slot_item[0] == 2);
+    duo->slot_item[0] = DUO_MAX_AMMO;
+    CHECK(!duo_accept(duo, ITEM_COPPER, 0));   /* full */
+    CHECK(!duo_accept(duo, ITEM_LEAD, 0));     /* not ammo */
+
+    Unit *u = add_dagger(30, 5);               /* 20 tiles away, walking to the core */
+    int t;
+    for (t = 0; t < 60 * 30 && u->alive; t++) world_update(&w);
+    printf("  dagger destruido en %d.%d s, municion restante %d\n", t / 60, t % 60 * 10 / 60,
+           duo->slot_item[0]);
+    CHECK(!u->alive);
+    /* 150 health / 9 damage = 17 hits */
+    CHECK(duo->slot_item[0] <= DUO_MAX_AMMO - 17);
+}
+
+static void test_duo_ammo_from_belt(void) {
+    printf("la Duo recibe municion por cinta y prefiere grafito\n");
+    flat_world();
+    w.core_items[ITEM_COPPER] = 1000;
+    world_place(&w, BLOCK_CONVEYOR, 4, 4, 0);
+    world_place(&w, BLOCK_DUO, 5, 4, 0);
+    feed(4, 4, ITEM_COPPER);
+    run(1);
+    CHECK(world_tile(&w, 5, 4)->slot_item[0] == 2);
+    feed(4, 4, ITEM_GRAPHITE);
+    run(1);
+    CHECK(world_tile(&w, 5, 4)->slot_item[1] == 4);
+    Unit *u = add_dagger(5, 14);
+    u->health = 30000;   /* survives, just a target */
+    run(60);
+    CHECK(world_tile(&w, 5, 4)->slot_item[1] < 4);   /* graphite used first */
+    CHECK(world_tile(&w, 5, 4)->slot_item[0] == 2);
+}
+
+static void test_destroy_and_path(void) {
+    printf("los edificios se destruyen y el camino lo tiene en cuenta\n");
+    flat_world();
+    w.core_items[ITEM_COPPER] = 1000;
+    world_place(&w, BLOCK_WALL_COPPER, 5, 5, 0);
+    world_damage_building(&w, 5, 5, 319);
+    CHECK(world_tile(&w, 5, 5)->block == BLOCK_WALL_COPPER && world_tile(&w, 5, 5)->health == 1);
+    world_damage_building(&w, 5, 5, 9);
+    CHECK(world_tile(&w, 5, 5)->block == BLOCK_AIR);
+    world_place(&w, BLOCK_DRILL, 3, 3, 0);          /* fails: no ore, keep going */
+    world_tile(&w, 3, 3)->ore = ORE_COPPER;
+    world_place(&w, BLOCK_DRILL, 3, 3, 0);
+    world_damage_building(&w, 4, 4, 500);           /* any part damages the whole drill */
+    CHECK(world_tile(&w, 3, 3)->block == BLOCK_AIR && world_tile(&w, 4, 4)->block == BLOCK_AIR);
+
+    /* path cost: a wall costs more than walking around, a conveyor does not */
+    run(1);
+    uint16_t open = w.flow[20 * WORLD_W + 10];
+    world_place(&w, BLOCK_CONVEYOR, 10, 19, 0);
+    run(10);
+    CHECK(w.flow[20 * WORLD_W + 10] == open);
+}
+
 static void test_core_capacity(void) {
     printf("el nucleo respeta su capacidad\n");
     flat_world();
@@ -271,6 +386,11 @@ int main(void) {
     test_sorter();
     test_graphite_press();
     test_conveyor_blend();
+    test_waves();
+    test_daggers_attack_core();
+    test_duo_defends();
+    test_duo_ammo_from_belt();
+    test_destroy_and_path();
     if (failures) { printf("%d comprobaciones fallidas\n", failures); return 1; }
     printf("todas las pruebas pasaron\n");
     return 0;

@@ -13,13 +13,14 @@
 
 #include "world.h"
 #include "gfx.h"
+#include "trig.h"
 
 #define SCREEN_W 256
 #define SCREEN_H 192
 #define TILE_PX  16
 #define VIEW_TW  (SCREEN_W / TILE_PX + 1)   /* 17 columns incl. partial */
 #define VIEW_TH  (SCREEN_H / TILE_PX + 1)   /* 13 rows incl. partial */
-#define MAX_ITEM_SPRITES 120
+#define MAX_SPRITES 128
 
 static World world;
 
@@ -30,6 +31,9 @@ static u16 *map_floor, *map_block;
 /* Sprite graphics in VRAM. */
 static u16 *spr_item[ITEM_COUNT];
 static u16 *spr_cursor[2][2];     /* [size 1 or 2 tiles][valid] */
+static u16 *vram_dagger, *vram_duo_head, *vram_bullet[BULLET_TYPE_COUNT];
+static uint32_t seed = 0x4d494e44u;  /* "MIND" */
+static uint32_t frame;
 
 /* Background tile set in VRAM and the animation frames currently shown. */
 static u16 *bg_tiles;
@@ -47,13 +51,14 @@ static ItemId sorter_filter = ITEM_COPPER; /* item for new/configured sorters */
 
 static const BlockId build_menu[] = {
     BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_SORTER,
-    BLOCK_DRILL, BLOCK_GRAPHITE_PRESS, BLOCK_WALL_COPPER
+    BLOCK_DRILL, BLOCK_GRAPHITE_PRESS, BLOCK_WALL_COPPER, BLOCK_DUO
 };
 #define MENU_COUNT ((int)(sizeof(build_menu) / sizeof(build_menu[0])))
 #define MENU_ROW   6   /* first console row of the menu */
 #define ROTATE_ROW (MENU_ROW + MENU_COUNT + 1)
 #define FILTER_ROW (ROTATE_ROW + 1)
-#define MESSAGE_ROW (FILTER_ROW + 2)
+#define WAVE_ROW   (FILTER_ROW + 1)
+#define MESSAGE_ROW (WAVE_ROW + 2)
 #define HELP_ROW   (MESSAGE_ROW + 2)
 
 /* ------------------------------------------------------------------ */
@@ -102,6 +107,14 @@ static void video_init(void) {
         spr_cursor[1][valid] = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
         gfx_build_cursor(buf, 32, valid);
         vram_copy(spr_cursor[1][valid], buf, 32 * 32);
+    }
+    vram_dagger = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
+    vram_copy(vram_dagger, gfx_dagger_sprite(), SPR_UNIT_PX * SPR_UNIT_PX);
+    vram_duo_head = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
+    vram_copy(vram_duo_head, gfx_duo_head_sprite(), SPR_UNIT_PX * SPR_UNIT_PX);
+    for (int i = 0; i < BULLET_TYPE_COUNT; i++) {
+        vram_bullet[i] = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
+        vram_copy(vram_bullet[i], gfx_bullet_sprite(i), SPR_BULLET_PX * SPR_BULLET_PX);
     }
 
     consoleDemoInit(); /* bottom screen text console */
@@ -156,8 +169,32 @@ static void draw_map(void) {
     bgSetScroll(bg_block, cam_x, cam_y);
 }
 
+/* The 32 hardware rotation matrices share memory with the sprite
+ * attributes, so set them again after clearing the OAM copy. */
+static void set_rotation_matrices(void) {
+    for (int i = 0; i < GFX_ROTATIONS; i++) {
+        int pa, pb, pc, pd;
+        gfx_affine(i, &pa, &pb, &pc, &pd);
+        /* libnds names: hdx = PA, vdx = PB, hdy = PC, vdy = PD */
+        oamAffineTransformation(&oamMain, i, pa, pc, pb, pd);
+    }
+}
+
+static int sprite_id;
+
+/* a rotated sprite centred on a world position in pixels */
+static void put_rotated(u16 *gfx, int size_px, int px, int py, int angle, int priority) {
+    int sx = px - cam_x - size_px / 2, sy = py - cam_y - size_px / 2;
+    if (sprite_id >= MAX_SPRITES || sx < -size_px || sy < -size_px || sx >= SCREEN_W || sy >= SCREEN_H)
+        return;
+    oamSet(&oamMain, sprite_id++, sx, sy, priority, 0,
+           size_px == 32 ? SpriteSize_32x32 : SpriteSize_16x16, SpriteColorFormat_256Color,
+           gfx, gfx_rotation_index(angle), false, false, false, false, false);
+}
+
 static void draw_sprites(void) {
     oamClear(&oamMain, 0, 128);
+    set_rotation_matrices();
 
     BlockId sel = build_menu[selected];
     int big = block_defs[sel].size > 1;
@@ -166,10 +203,30 @@ static void draw_sprites(void) {
            big ? SpriteSize_32x32 : SpriteSize_16x16, SpriteColorFormat_256Color,
            spr_cursor[big][valid], -1, false, false, false, false, false);
 
-    int id = 1;
+    /* lower OAM index = drawn on top: bullets, units, turret heads, items.
+     * World sub units -> pixels: 256 sub per 16 px tile. */
+    sprite_id = 1;
+    for (int i = 0; i < MAX_BULLETS; i++) {
+        Bullet *b = &world.bullets[i];
+        if (b->alive)
+            put_rotated(vram_bullet[b->type], SPR_BULLET_PX, b->x / 16, b->y / 16,
+                        trig_atan2(-b->vy, b->vx), 0);
+    }
+    for (int i = 0; i < MAX_UNITS; i++) {
+        Unit *u = &world.units[i];
+        if (u->alive) put_rotated(vram_dagger, SPR_UNIT_PX, u->x / 16, u->y / 16, u->angle, 0);
+    }
     int tx0 = cam_x / TILE_PX, ty0 = cam_y / TILE_PX;
-    for (int ty = ty0; ty < ty0 + VIEW_TH && id <= MAX_ITEM_SPRITES; ty++)
-        for (int tx = tx0; tx < tx0 + VIEW_TW && id <= MAX_ITEM_SPRITES; tx++) {
+    for (int ty = ty0; ty < ty0 + VIEW_TH; ty++)
+        for (int tx = tx0; tx < tx0 + VIEW_TW; tx++) {
+            Tile *t = world_tile(&world, tx, ty);
+            if (t && t->block == BLOCK_DUO)
+                put_rotated(vram_duo_head, SPR_UNIT_PX, tx * TILE_PX + 8, ty * TILE_PX + 8, t->rot, 1);
+        }
+
+    int id = sprite_id;
+    for (int ty = ty0; ty < ty0 + VIEW_TH && id < MAX_SPRITES; ty++)
+        for (int tx = tx0; tx < tx0 + VIEW_TW && id < MAX_SPRITES; tx++) {
             Tile *t = world_tile(&world, tx, ty);
             if (!t || t->item == ITEM_NONE) continue;
             int px = tx * TILE_PX + 8, py = ty * TILE_PX + 8; /* tile centre */
@@ -218,7 +275,14 @@ static void draw_ui(void) {
     snprintf(buf, sizeof(buf), " Ca %-5lu Gr %-5lu",
              (unsigned long)world.core_items[ITEM_COAL],
              (unsigned long)world.core_items[ITEM_GRAPHITE]);
+    snprintf(buf, sizeof(buf), " Ca %-5lu Gr %-5lu Nucleo %d",
+             (unsigned long)world.core_items[ITEM_COAL],
+             (unsigned long)world.core_items[ITEM_GRAPHITE], world_core_health(&world));
     line(3, buf);
+    int secs = world.wave_timer / 60;
+    snprintf(buf, sizeof(buf), " Oleada %d  sig. %d:%02d  enem. %d", world.wave + 1, secs / 60,
+             secs % 60, world_unit_count(&world, TEAM_CRUX));
+    line(1, buf);
     line(4, " -----------------------------");
     line(5, " Construir (toca para elegir):");
     for (int i = 0; i < MENU_COUNT; i++) {
@@ -231,8 +295,16 @@ static void draw_ui(void) {
     line(ROTATE_ROW, buf);
     snprintf(buf, sizeof(buf), " [ Filtro: %s ]", item_defs[sorter_filter].label);
     line(FILTER_ROW, buf);
-    snprintf(buf, sizeof(buf), " %s", message);
-    line(MESSAGE_ROW, buf);
+    line(WAVE_ROW, " [ Llamar oleada ahora ]");
+    if (world.game_over) {
+        line(MESSAGE_ROW, " EL NUCLEO HA SIDO DESTRUIDO");
+        snprintf(buf, sizeof(buf), " Oleadas resistidas: %d. A: otra", world.wave > 0 ? world.wave - 1 : 0);
+        line(MESSAGE_ROW + 1, buf);
+    } else {
+        snprintf(buf, sizeof(buf), " %s", message);
+        line(MESSAGE_ROW, buf);
+        line(MESSAGE_ROW + 1, "");
+    }
     line(HELP_ROW,     " Cruceta mover  A construir");
     line(HELP_ROW + 1, " B quitar  L/R rotar  X/Y bloque");
     line(HELP_ROW + 2, " SELECT filtro  START salir");
@@ -278,7 +350,26 @@ static void handle_touch(void) {
         ui_dirty = 1;
     } else if (row == FILTER_ROW) {
         next_filter();
+    } else if (row == WAVE_ROW) {
+        world_next_wave(&world);
+        message = "Oleada llamada";
+        ui_dirty = 1;
     }
+}
+
+static void center_cursor(void) {
+    cur_x = world.core_x + 2;
+    cur_y = world.core_y;
+    cam_x = cur_x * TILE_PX - SCREEN_W / 2;
+    cam_y = cur_y * TILE_PX - SCREEN_H / 2;
+}
+
+static void new_game(void) {
+    seed = seed * 1664525u + 1013904223u;   /* a different map each time */
+    world_generate(&world, seed);
+    center_cursor();
+    message = "Nueva partida";
+    ui_dirty = 1;
 }
 
 /* returns 0 when the player wants to quit */
@@ -287,6 +378,10 @@ static int handle_input(void) {
     u32 down = keysDown(), held = keysHeld(), rep = keysDownRepeat();
 
     if (down & KEY_START) return 0;
+    if (world.game_over) {
+        if (down & KEY_A) new_game();
+        return 1;
+    }
     if (down & KEY_SELECT) next_filter();
     if (down & KEY_TOUCH) handle_touch();
     if (down & KEY_L) { rotation = (rotation + 1) & 3; ui_dirty = 1; }
@@ -345,11 +440,8 @@ int main(int argc, char *argv[]) {
     (void)argc; (void)argv;
 
     video_init();
-    world_generate(&world, 0x4d494e44u); /* "MIND" */
-    cur_x = world.core_x + 2;
-    cur_y = world.core_y;
-    cam_x = cur_x * TILE_PX - SCREEN_W / 2;
-    cam_y = cur_y * TILE_PX - SCREEN_H / 2;
+    world_generate(&world, seed);
+    center_cursor();
     update_camera();
     keysSetRepeat(15, 5);
 
@@ -366,7 +458,7 @@ int main(int argc, char *argv[]) {
         update_camera();
         draw_sprites();
 
-        if (ui_dirty || (world.tick % 15) == 0) draw_ui();
+        if (ui_dirty || (++frame % 15) == 0) draw_ui();
     }
     return 0;
 }

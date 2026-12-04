@@ -5,6 +5,7 @@
  * This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.
  */
 #include "gfx.h"
+#include "trig.h"
 
 #include <string.h>
 
@@ -53,6 +54,8 @@ void gfx_build_tiles(uint8_t *out) {
             put(out, GFX_DRILL_SPIN + i * 4 + p, spr_drill[i][0][p]);
         }
     for (int p = 0; p < CORE_SIZE * CORE_SIZE; p++) put(out, GFX_CORE + p, spr_core[p]);
+    put(out, GFX_DUO_BASE, spr_duo_base);
+    put(out, GFX_SPAWN, spr_spawn);
 }
 
 /* Conveyor.draw(): frame = time * speed * 8 % 4, speed = 0.035 */
@@ -105,6 +108,8 @@ int gfx_block_at(World *w, int x, int y) {
         case BLOCK_JUNCTION:    return GFX_JUNCTION;
         case BLOCK_SORTER:      return GFX_SORTER + t->aux;
         case BLOCK_GRAPHITE_PRESS: return GFX_PRESS + t->part;
+        case BLOCK_DUO:         return GFX_DUO_BASE;
+        case BLOCK_SPAWN:       return GFX_SPAWN;
         case BLOCK_WALL_COPPER: return GFX_WALL_COPPER;
         case BLOCK_CORE:        return GFX_CORE + t->part;
         case BLOCK_DRILL: {
@@ -122,6 +127,27 @@ int gfx_block_at(World *w, int x, int y) {
 }
 
 const uint8_t *gfx_item_sprite(ItemId item) { return spr_items[item - 1]; }
+
+const uint8_t *gfx_dagger_sprite(void) { return spr_dagger; }
+const uint8_t *gfx_duo_head_sprite(void) { return spr_duo_head; }
+const uint8_t *gfx_bullet_sprite(int bullet_type) { return spr_bullets[bullet_type]; }
+
+int gfx_rotation_index(int angle) {
+    return ((angle + 256 / GFX_ROTATIONS / 2) & 255) * GFX_ROTATIONS / 256;
+}
+
+/* The art faces up (angle 64); rotating it counter-clockwise by
+ * theta = angle - 64 needs the inverse map screen -> texture:
+ *   [ cos  -sin ]
+ *   [ sin   cos ]   (screen y grows downwards) */
+void gfx_affine(int index, int *pa, int *pb, int *pc, int *pd) {
+    int theta = index * 256 / GFX_ROTATIONS - 64;
+    int c = trig_cos(theta) / 16, s = trig_sin(theta) / 16;   /* 4096 -> 256 */
+    *pa = c;
+    *pb = -s;
+    *pc = s;
+    *pd = c;
+}
 
 /* Corner brackets like the original placement cursor. `out` receives
  * (size_px/8)^2 tiles in 1D sprite order (row by row of 8x8 tiles). */

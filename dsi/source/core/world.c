@@ -21,6 +21,7 @@
  * This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.
  */
 #include "world.h"
+#include "combat.h"
 
 #include <string.h>
 
@@ -144,7 +145,9 @@ void world_generate(World *w, uint32_t seed) {
             t->part = (uint8_t)((dy + 1) * CORE_SIZE + (dx + 1));
         }
 
+    world_tile(w, w->core_x - 1, w->core_y - 1)->health = block_defs[BLOCK_CORE].health;
     w->core_items[ITEM_COPPER] = 200;
+    combat_init(w, rng_next());
 }
 
 /* ------------------------------------------------------------------ */
@@ -218,7 +221,10 @@ BuildResult world_place(World *w, BlockId block, int x, int y, int rot) {
             t->part = (uint8_t)(dy * size + dx);
         }
     Tile *o = world_tile(w, x, y);
+    o->health = block_defs[block].health;
     if (block_defs[block].rotatable) o->rot = (uint8_t)(rot & 3);
+    if (block == BLOCK_DUO) o->rot = 64;   /* head points up */
+    w->flow_dirty = 1;
     if (block == BLOCK_DRILL) {
         int count;
         o->item = (uint8_t)world_drill_ore(w, x, y, size, &count);
@@ -227,27 +233,44 @@ BuildResult world_place(World *w, BlockId block, int x, int y, int rot) {
     return BUILD_OK;
 }
 
-BuildResult world_remove(World *w, int x, int y) {
+static void clear_block(World *w, int x, int y) {
     Tile *t = world_tile(w, x, y);
-    if (!t) return BUILD_OUT_OF_BOUNDS;
-    if (t->block == BLOCK_CORE) return BUILD_PROTECTED;
-    if (!block_defs[t->block].buildable) return BUILD_NOT_BUILDABLE;
-    BlockId block = (BlockId)t->block;
-    int ox, oy, size = block_defs[block].size;
+    int ox, oy, size = block_defs[t->block].size;
     world_origin(w, x, y, &ox, &oy);
-    /* deconstructRefundMultiplier = 0.5 in the original */
-    for (int i = 0; i < ITEM_COUNT; i++) {
-        uint32_t v = w->core_items[i] + block_defs[block].cost[i] / 2;
-        w->core_items[i] = v > CORE_CAPACITY ? CORE_CAPACITY : v;
-    }
     for (int dy = 0; dy < size; dy++)
         for (int dx = 0; dx < size; dx++) {
             Tile *p = world_tile(w, ox + dx, oy + dy);
             clear_state(p);
             p->block = BLOCK_AIR;
             p->part = 0;
+            p->health = 0;
         }
+    w->flow_dirty = 1;
+}
+
+BuildResult world_remove(World *w, int x, int y) {
+    Tile *t = world_tile(w, x, y);
+    if (!t) return BUILD_OUT_OF_BOUNDS;
+    if (t->block == BLOCK_CORE) return BUILD_PROTECTED;
+    if (!block_defs[t->block].buildable) return BUILD_NOT_BUILDABLE;
+    BlockId block = (BlockId)t->block;
+    /* deconstructRefundMultiplier = 0.5 in the original */
+    for (int i = 0; i < ITEM_COUNT; i++) {
+        uint32_t v = w->core_items[i] + block_defs[block].cost[i] / 2;
+        w->core_items[i] = v > CORE_CAPACITY ? CORE_CAPACITY : v;
+    }
+    clear_block(w, x, y);
     return BUILD_OK;
+}
+
+void world_destroy_block(World *w, int x, int y) {
+    Tile *t = world_tile(w, x, y);
+    if (!t || t->block == BLOCK_AIR) return;
+    if (t->block == BLOCK_CORE) {
+        w->game_over = 1;   /* the core is never removed, the game just ends */
+        return;
+    }
+    clear_block(w, x, y);
 }
 
 void world_rotate(World *w, int x, int y, int rot) {
@@ -374,13 +397,15 @@ static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit,
             /* Junction.acceptItem: there must be a building on the far side */
             Tile *next = world_tile(w, x + dir_dx[dir], y + dir_dy[dir]);
             if (t->slot_item[dir] != ITEM_NONE || !next ||
-                next->block == BLOCK_AIR || next->block == BLOCK_ROCK)
+                next->block == BLOCK_AIR || next->block == BLOCK_ROCK || next->block == BLOCK_SPAWN)
                 return 0;
             if (commit) { t->slot_item[dir] = (uint8_t)item; t->slot_time[dir] = 0; }
             return 1;
         }
         case BLOCK_SORTER:
             return sorter_accept(w, t, x, y, dir, item, commit, from_sorter);
+        case BLOCK_DUO:
+            return duo_accept(t, item, commit);
         case BLOCK_GRAPHITE_PRESS: {
             int ox, oy;
             world_origin(w, x, y, &ox, &oy);
@@ -493,6 +518,7 @@ int world_press_working(const World *w, int x, int y) {
 }
 
 void world_update(World *w) {
+    if (w->game_over) return;
     for (int y = 0; y < WORLD_H; y++)
         for (int x = 0; x < WORLD_W; x++) {
             Tile *t = &w->tiles[y * WORLD_W + x];
@@ -502,8 +528,10 @@ void world_update(World *w) {
                 case BLOCK_JUNCTION: junction_update(w, t, x, y); break;
                 case BLOCK_DRILL:    if (t->part == 0) drill_update(w, t, x, y); break;
                 case BLOCK_GRAPHITE_PRESS: if (t->part == 0) press_update(w, t, x, y); break;
+                case BLOCK_DUO:      duo_update(w, t, x, y); break;
                 default: break;
             }
         }
+    combat_update(w);
     w->tick++;
 }

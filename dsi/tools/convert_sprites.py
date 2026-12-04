@@ -38,6 +38,17 @@ FLOOR_VARIANTS = 3
 CONVEYOR_FRAMES = 4
 DRILL_FRAMES = 8                                      # rotator: 8 steps over 90 degrees
 
+# Team colours (Team.java): unit sprites are drawn with the sharded colours
+# baked in; enemy (crux) units get them swapped.
+CRUX_SWAP = {(0xff, 0xa6, 0x65): (0xf2, 0x55, 0x55), (0xd0, 0x6b, 0x53): (0xa0, 0x45, 0x53)}
+# Bullet colours (Pal.java): (front, back)
+BULLETS = [("eac1a8", "d39169"),   # copperAmmoFront / Back
+           ("dae1ee", "7d89d8"),   # graphiteAmmoFront / Back
+           ("fff8e8", "f9c27a")]   # bulletYellow / bulletYellowBack (default)
+BULLET_SIZES = [(7, 9), (9, 12), (7, 9)]   # width, height in world units (Blocks.duo, UnitTypes.dagger)
+UNIT_PX = 32       # sprite canvas for units / turret heads (rotated by the DS hardware)
+BULLET_PX = 16
+
 # Reserved palette entries used by code-drawn graphics (cursor).
 RESERVED = [
     (0, 0, 0),          # 0 transparent
@@ -166,7 +177,63 @@ def build_images():
     imgs["core"] = split16(half(core))
 
     imgs["items"] = [load(find(f"item-{i}")).resize((8, 8), Image.BOX) for i in ITEMS]
+    build_combat(imgs)
     return imgs
+
+
+def recolor(img, mapping):
+    out = img.copy()
+    px = out.load()
+    for y in range(out.size[1]):
+        for x in range(out.size[0]):
+            r, g, b, a = px[x, y]
+            if (r, g, b) in mapping:
+                px[x, y] = mapping[(r, g, b)] + (a,)
+    return out
+
+
+def centered(img, size):
+    """Paste an image in the middle of a transparent size x size canvas."""
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    canvas.alpha_composite(img, ((size - img.size[0]) // 2, (size - img.size[1]) // 2))
+    return canvas
+
+
+def offset(img, dx, dy, size):
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    canvas.alpha_composite(img, ((size - img.size[0]) // 2 + dx, (size - img.size[1]) // 2 + dy))
+    return canvas
+
+
+def build_combat(imgs):
+    imgs["duo_base"] = half(load(find("block-1")))
+    # Duo head: barrels under the head (DrawTurret parts with under = true)
+    head = over(over(load(find("duo-barrel-l")), load(find("duo-barrel-r"))), load(find("duo")))
+    imgs["duo_head"] = centered(half(head), UNIT_PX)
+    imgs["spawn"] = half(load(find("spawn")))
+
+    # Dagger (MechUnit) at rest: both legs, base, weapons (top = false, so
+    # under the body) mirrored at x = +-4, y = 2 world units, then the body.
+    # 4 px per world unit in the original sprites; units face up.
+    leg = load(find("dagger-leg"))
+    size = leg.size[0]
+    img = over(leg, leg.transpose(Image.FLIP_LEFT_RIGHT))
+    img = over(img, load(find("dagger-base")))
+    weapon = load(find("large-weapon"))
+    img = over(img, offset(weapon, 16, -8, size))
+    img = over(img, offset(weapon.transpose(Image.FLIP_LEFT_RIGHT), -16, -8, size))
+    img = over(img, load(find("dagger")))
+    imgs["dagger"] = centered(half(recolor(img, CRUX_SWAP)), UNIT_PX)
+
+    # BasicBulletType.draw(): back region tinted backColor, then front tinted
+    # frontColor, both stretched to width x height (here 1.3 px per unit).
+    back, front = load(find("bullet-back")), load(find("bullet"))
+    bullets = []
+    for (fc, bc), (wu, hu) in zip(BULLETS, BULLET_SIZES):
+        w, h = round(wu * 1.3), round(hu * 1.3)
+        b = over(tint(back, bc), tint(front, fc)).resize((w, h), Image.BOX)
+        bullets.append(centered(b, BULLET_PX))
+    imgs["bullets"] = bullets
 
 
 def flatten(obj):
@@ -286,6 +353,11 @@ def main():
         ("spr_drill", [MINABLE, DRILL_FRAMES, 4, 256], conv(imgs["drill"])),
         ("spr_core", [9, 256], conv(imgs["core"])),
         ("spr_items", [nitems, 64], conv(imgs["items"])),
+        ("spr_duo_base", [256], conv(imgs["duo_base"])),
+        ("spr_spawn", [256], conv(imgs["spawn"])),
+        ("spr_duo_head", [UNIT_PX * UNIT_PX], conv(imgs["duo_head"])),
+        ("spr_dagger", [UNIT_PX * UNIT_PX], conv(imgs["dagger"])),
+        ("spr_bullets", [len(BULLETS), BULLET_PX * BULLET_PX], conv(imgs["bullets"])),
     ]
 
     h = [HEADER, "#ifndef MDSI_SPRITES_H\n#define MDSI_SPRITES_H\n\n#include <stdint.h>\n\n"]
@@ -295,6 +367,7 @@ def main():
     h.append(f"#define SPR_ITEMS {nitems}\n")
     h.append(f"#define SPR_MINABLE {MINABLE}\n")
     h.append(f"#define SPR_CONVEYOR_SHAPES {len(CONVEYOR_SHAPES)}\n")
+    h.append(f"#define SPR_UNIT_PX {UNIT_PX}\n#define SPR_BULLET_PX {BULLET_PX}\n")
     h.append("#define SPR_PAL_CURSOR_OK 1\n#define SPR_PAL_CURSOR_BAD 2\n#define SPR_PAL_WHITE 3\n\n")
     h.append("extern const uint16_t spr_palette[256];\n")
     for name, dims, _ in arrays:

@@ -17,17 +17,51 @@ const ItemDef item_defs[ITEM_COUNT] = {
 };
 
 const BlockDef block_defs[BLOCK_COUNT] = {
-    [BLOCK_AIR]         = { "air",             "Vacio",         0, 0, 1, {0} },
-    [BLOCK_ROCK]        = { "stone-wall",      "Roca",          0, 0, 1, {0} },
-    [BLOCK_CORE]        = { "core-shard",      "Nucleo",        0, 0, 3, {0} },
-    [BLOCK_CONVEYOR]    = { "conveyor",        "Cinta",         1, 1, 1, { [ITEM_COPPER] = 1 } },
-    [BLOCK_JUNCTION]    = { "junction",        "Cruce",         1, 0, 1, { [ITEM_COPPER] = 3 } },
-    [BLOCK_ROUTER]      = { "router",          "Enrutador",     1, 0, 1, { [ITEM_COPPER] = 3 } },
-    [BLOCK_SORTER]      = { "sorter",          "Clasificador",  1, 0, 1, { [ITEM_COPPER] = 2, [ITEM_LEAD] = 2 } },
-    [BLOCK_DRILL]       = { "mechanical-drill","Taladro",       1, 0, 2, { [ITEM_COPPER] = 12 } },
-    [BLOCK_GRAPHITE_PRESS] = { "graphite-press", "Prensa grafito", 1, 0, 2, { [ITEM_COPPER] = 75, [ITEM_LEAD] = 30 } },
-    [BLOCK_WALL_COPPER] = { "copper-wall",     "Muro de cobre", 1, 0, 1, { [ITEM_COPPER] = 6 } },
+    /*                     name               label            build rot size solid under health */
+    [BLOCK_AIR]         = { "air",             "Vacio",         0, 0, 1, 0, 0,    0, {0} },
+    [BLOCK_ROCK]        = { "stone-wall",      "Roca",          0, 0, 1, 1, 0,    0, {0} },
+    [BLOCK_CORE]        = { "core-shard",      "Nucleo",        0, 0, 3, 1, 0, 1100, {0} },
+    [BLOCK_CONVEYOR]    = { "conveyor",        "Cinta",         1, 1, 1, 0, 1,   45, { [ITEM_COPPER] = 1 } },
+    [BLOCK_JUNCTION]    = { "junction",        "Cruce",         1, 0, 1, 0, 1,   30, { [ITEM_COPPER] = 3 } },
+    [BLOCK_ROUTER]      = { "router",          "Enrutador",     1, 0, 1, 0, 1,   40, { [ITEM_COPPER] = 3 } },
+    [BLOCK_SORTER]      = { "sorter",          "Clasificador",  1, 0, 1, 0, 1,   40, { [ITEM_COPPER] = 2, [ITEM_LEAD] = 2 } },
+    [BLOCK_DRILL]       = { "mechanical-drill","Taladro",       1, 0, 2, 1, 0,  160, { [ITEM_COPPER] = 12 } },
+    [BLOCK_GRAPHITE_PRESS] = { "graphite-press", "Prensa grafito", 1, 0, 2, 1, 0, 160, { [ITEM_COPPER] = 75, [ITEM_LEAD] = 30 } },
+    [BLOCK_WALL_COPPER] = { "copper-wall",     "Muro de cobre", 1, 0, 1, 1, 0,  320, { [ITEM_COPPER] = 6 } },
+    [BLOCK_DUO]         = { "duo",             "Torreta Duo",   1, 0, 1, 1, 0,  250, { [ITEM_COPPER] = 35 } },
+    [BLOCK_SPAWN]       = { "spawn",           "Aparicion",     0, 0, 1, 0, 1,    0, {0} },
 };
+
+/*                                   speed       dmg life ammo reload range */
+const BulletType bullet_types[BULLET_TYPE_COUNT] = {
+    [BULLET_COPPER]   = { WU(2.5f), 9,  60, 2, 100, 0 },
+    [BULLET_GRAPHITE] = { WU(3.5f), 18, 60, 4,  80, WU(16) },
+    [BULLET_STANDARD] = { WU(2.5f), 9,  60, 1, 100, 0 },
+};
+
+/* SpawnGroup.getSpawned(): min(unitAmount + (wave - begin) / spacing / unitScaling, max),
+ * only for begin <= wave <= end and (wave - begin) % spacing == 0. */
+typedef struct { int begin, end, amount, spacing, max, scaling_x10, shield_scaling; } SpawnGroup;
+
+static const SpawnGroup dagger_groups[] = {
+    { 0,  10,   1, 1, 30, 20,  0 },
+    { 11, 9999, 1, 2, 4,  17, 25 },
+    { 12, 9999, 4, 2, 14, 10, 20 },
+};
+
+int wave_daggers(int wave, int *shield) {
+    int total = 0, sh = 0;
+    for (unsigned i = 0; i < sizeof(dagger_groups) / sizeof(dagger_groups[0]); i++) {
+        const SpawnGroup *g = &dagger_groups[i];
+        if (wave < g->begin || wave > g->end || (wave - g->begin) % g->spacing) continue;
+        int n = g->amount + ((wave - g->begin) / g->spacing) * 10 / g->scaling_x10;
+        total += n < g->max ? n : g->max;
+        int s = g->shield_scaling * (wave - g->begin);
+        if (s > sh) sh = s;
+    }
+    if (shield) *shield = sh;
+    return total;
+}
 
 ItemId content_drop(FloorId floor, OreId ore) {
     switch (ore) {

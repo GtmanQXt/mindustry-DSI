@@ -52,6 +52,8 @@ typedef enum {
     BLOCK_DRILL,      /* mechanical drill, 2x2 */
     BLOCK_GRAPHITE_PRESS, /* 2x2, 2 coal -> 1 graphite */
     BLOCK_WALL_COPPER,
+    BLOCK_DUO,        /* turret, shoots copper or graphite */
+    BLOCK_SPAWN,      /* enemy spawn point (an overlay in the original) */
     BLOCK_COUNT
 } BlockId;
 
@@ -61,6 +63,9 @@ typedef struct {
     uint8_t buildable;    /* can the player place it */
     uint8_t rotatable;
     uint8_t size;         /* width/height in tiles (multiblocks: 2, 3) */
+    uint8_t solid;        /* units cannot walk through it */
+    uint8_t under_bullets;/* bullets fly over it unless aimed at it */
+    uint16_t health;      /* 0 = indestructible */
     uint16_t cost[ITEM_COUNT];
 } BlockDef;
 
@@ -92,4 +97,56 @@ ItemId content_drop(FloorId floor, OreId ore);
 #define CORE_SIZE            3
 #define MAX_BLOCK_SIZE       3
 
+/* ------------------------------------------------------------------ */
+/* Combat (UnitTypes.java, Blocks.java duo, Waves.java)                */
+/*                                                                     */
+/* Positions use "sub" units: 256 per tile. The original uses world    */
+/* units with 8 per tile, so 1 world unit = 32 sub.                    */
+/* ------------------------------------------------------------------ */
+#define SUB_PER_TILE   256
+#define WU(x)          ((int)((x) * 32))   /* world units -> sub */
+
+typedef enum { TEAM_SHARDED = 0, TEAM_CRUX = 1 } TeamId;
+
+typedef enum {
+    BULLET_COPPER = 0,    /* duo + copper */
+    BULLET_GRAPHITE,      /* duo + graphite */
+    BULLET_STANDARD,      /* dagger */
+    BULLET_TYPE_COUNT
+} BulletTypeId;
+
+typedef struct {
+    int speed;            /* sub per tick */
+    int damage;
+    int lifetime;         /* ticks */
+    int ammo_multiplier;  /* shots per item (turret ammo) */
+    int reload_percent;   /* reloadMultiplier * 100 */
+    int range_change;     /* extra turret range, sub */
+} BulletType;
+
+extern const BulletType bullet_types[BULLET_TYPE_COUNT];
+
+/* Duo (ItemTurret) */
+#define DUO_RANGE       WU(160)
+#define DUO_RELOAD      20
+#define DUO_MAX_AMMO    30
+#define DUO_ROTATE_SPEED 4      /* binary degrees per tick (~5.6 deg, Turret.rotateSpeed 5) */
+#define DUO_SHOOT_CONE  11      /* binary degrees (~15 deg) */
+#define DUO_SHOOT_Y     WU(3)
+#define DUO_ALTERNATE   WU(3.5f / 2)
+
+/* Dagger (UnitTypes.dagger) */
+#define DAGGER_HEALTH   150
+#define DAGGER_SPEED    WU(0.5f)
+#define DAGGER_HIT_SIZE WU(8)
+#define DAGGER_RELOAD   13      /* per gun; two guns, alternating */
+#define DAGGER_GUN_X    WU(4)
+
+#define RETARGET_TIME   20      /* ticks between target searches */
+#define WAVE_SPACING    (2 * 60 * 60)   /* Rules.waveSpacing: 2 minutes */
+#define FIRST_WAVE_TIME (2 * WAVE_SPACING)
+
+/* Units of each wave, from the dagger spawn groups of Waves.java.
+ * `wave` counts from 0. Returns the number of daggers and their shield. */
+int wave_daggers(int wave, int *shield);
 #endif
