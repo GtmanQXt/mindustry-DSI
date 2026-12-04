@@ -8,12 +8,13 @@
 #include "content.h"
 
 const ItemDef item_defs[ITEM_COUNT] = {
-    [ITEM_NONE]   = { "none",   "-",     0x000000, 0 },
-    [ITEM_COPPER] = { "copper", "Cobre", 0xd99d73, 1 },
-    [ITEM_LEAD]   = { "lead",   "Plomo", 0x8c7fa9, 1 },
-    [ITEM_SAND]   = { "sand",   "Arena", 0xf7cba4, 0 },
-    [ITEM_COAL]   = { "coal",   "Carbon", 0x272727, 2 },
-    [ITEM_GRAPHITE] = { "graphite", "Grafito", 0xb2c6d2, 1 },
+    [ITEM_NONE]   = { "none",   "-",     0x000000, 0, 0 },
+    [ITEM_COPPER] = { "copper", "Cobre", 0xd99d73, 1, 0 },
+    [ITEM_LEAD]   = { "lead",   "Plomo", 0x8c7fa9, 1, 0 },
+    [ITEM_SAND]   = { "sand",   "Arena", 0xf7cba4, 0, 0 },
+    [ITEM_COAL]   = { "coal",   "Carbon", 0x272727, 2, 100 },
+    [ITEM_GRAPHITE] = { "graphite", "Grafito", 0xb2c6d2, 1, 0 },
+    [ITEM_SILICON]  = { "silicon",  "Silicio", 0x53565c, 0, 0 },
 };
 
 const BlockDef block_defs[BLOCK_COUNT] = {
@@ -30,6 +31,13 @@ const BlockDef block_defs[BLOCK_COUNT] = {
     [BLOCK_WALL_COPPER] = { "copper-wall",     "Muro de cobre", 1, 0, 1, 1, 0,  320, { [ITEM_COPPER] = 6 } },
     [BLOCK_DUO]         = { "duo",             "Torreta Duo",   1, 0, 1, 1, 0,  250, { [ITEM_COPPER] = 35 } },
     [BLOCK_SPAWN]       = { "spawn",           "Aparicion",     0, 0, 1, 0, 1,    0, {0} },
+    [BLOCK_BRIDGE]      = { "bridge-conveyor", "Puente cintas", 1, 0, 1, 1, 1,   40, { [ITEM_COPPER] = 6, [ITEM_LEAD] = 6 } },
+    [BLOCK_OVERFLOW_GATE]  = { "overflow-gate",  "Desborde",    1, 0, 1, 0, 1,   40, { [ITEM_COPPER] = 4, [ITEM_LEAD] = 2 } },
+    [BLOCK_UNDERFLOW_GATE] = { "underflow-gate", "Desb. inverso", 1, 0, 1, 0, 1, 40, { [ITEM_COPPER] = 4, [ITEM_LEAD] = 2 } },
+    [BLOCK_WALL_COPPER_LARGE] = { "copper-wall-large", "Muro cobre 2x2", 1, 0, 2, 1, 0, 1280, { [ITEM_COPPER] = 24 } },
+    [BLOCK_COMBUSTION_GENERATOR] = { "combustion-generator", "Generador", 1, 0, 1, 1, 0, 40, { [ITEM_COPPER] = 25, [ITEM_LEAD] = 15 } },
+    [BLOCK_POWER_NODE]  = { "power-node",      "Nodo energia",  1, 0, 1, 1, 1,   40, { [ITEM_COPPER] = 2, [ITEM_LEAD] = 6 } },
+    [BLOCK_SILICON_SMELTER] = { "silicon-smelter", "Fundidora Si", 1, 0, 2, 1, 0, 160, { [ITEM_COPPER] = 30, [ITEM_LEAD] = 25 } },
 };
 
 /*                                   speed       dmg life ammo reload range */
@@ -38,6 +46,8 @@ const BulletType bullet_types[BULLET_TYPE_COUNT] = {
     [BULLET_GRAPHITE] = { WU(3.5f), 18, 60, 4,  80, WU(16) },
     [BULLET_STANDARD] = { WU(2.5f), 9,  60, 1, 100, 0 },
     [BULLET_FLARE]    = { WU(2.5f), 9,  32, 2, 100, 0 },
+    /* homingPower 0.2 is not ported */
+    [BULLET_SILICON]  = { WU(3),    12, 60, 5, 150, 0 },
     /* buildingDamageMultiplier = 0: player bullets never hit buildings here */
     [BULLET_BOLT]     = { WU(2.5f), 11, 60, 1, 100, 0 },
 };

@@ -597,8 +597,9 @@ static void dagger_update(World *w, Unit *u) {
  * towards walls or conveyors (only blows up when it passes by them). */
 static int avoid_walking_to(const Tile *t) {
     switch (t->block) {
-        case BLOCK_WALL_COPPER: case BLOCK_CONVEYOR: case BLOCK_JUNCTION:
-        case BLOCK_ROUTER: case BLOCK_SORTER:
+        case BLOCK_WALL_COPPER: case BLOCK_WALL_COPPER_LARGE: case BLOCK_CONVEYOR:
+        case BLOCK_JUNCTION: case BLOCK_ROUTER: case BLOCK_SORTER: case BLOCK_BRIDGE:
+        case BLOCK_OVERFLOW_GATE: case BLOCK_UNDERFLOW_GATE:
             return 1;
         default:
             return 0;
@@ -920,11 +921,14 @@ int world_unit_count(const World *w, TeamId team) {
 /* Duo turret (ItemTurret)                                             */
 /* ------------------------------------------------------------------ */
 
+/* ammo slots of a Duo tile: slot_item[0] copper, [1] graphite, [3] silicon
+ * ([2] is the target) */
 int duo_accept(Tile *t, ItemId item, int commit) {
-    int total = t->slot_item[0] + t->slot_item[1];
+    int total = t->slot_item[0] + t->slot_item[1] + t->slot_item[3];
     int slot, mult;
     if (item == ITEM_COPPER) { slot = 0; mult = bullet_types[BULLET_COPPER].ammo_multiplier; }
     else if (item == ITEM_GRAPHITE) { slot = 1; mult = bullet_types[BULLET_GRAPHITE].ammo_multiplier; }
+    else if (item == ITEM_SILICON) { slot = 3; mult = bullet_types[BULLET_SILICON].ammo_multiplier; }
     else return 0;
     if (total + mult > DUO_MAX_AMMO) return 0;
     if (commit) t->slot_item[slot] = (uint8_t)(t->slot_item[slot] + mult);
@@ -932,9 +936,11 @@ int duo_accept(Tile *t, ItemId item, int commit) {
 }
 
 void duo_update(World *w, Tile *t, int x, int y) {
-    int copper = t->slot_item[0], graphite = t->slot_item[1];
-    if (!copper && !graphite) return;
-    BulletTypeId type = graphite ? BULLET_GRAPHITE : BULLET_COPPER;
+    int copper = t->slot_item[0], graphite = t->slot_item[1], silicon = t->slot_item[3];
+    if (!copper && !graphite && !silicon) return;
+    /* the strongest ammo first: graphite, silicon, copper */
+    int slot = graphite ? 1 : silicon ? 3 : 0;
+    BulletTypeId type = graphite ? BULLET_GRAPHITE : silicon ? BULLET_SILICON : BULLET_COPPER;
     const BulletType *bt = &bullet_types[type];
     int32_t range = DUO_RANGE + bt->range_change;
     int32_t cx = x * SUB_PER_TILE + HALF_TILE, cy = y * SUB_PER_TILE + HALF_TILE;
@@ -977,8 +983,7 @@ void duo_update(World *w, Tile *t, int x, int y) {
     spawn_bullet(w, bx, by, t->rot, type, TEAM_SHARDED, -1, -1);
     t->slot_time[1] ^= 1;
     t->timer = 0;
-    if (graphite) t->slot_item[1]--;
-    else t->slot_item[0]--;
+    t->slot_item[slot]--;
 }
 
 /* ------------------------------------------------------------------ */

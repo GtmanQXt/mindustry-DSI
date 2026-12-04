@@ -34,6 +34,7 @@ static u16 *map_floor, *map_block;
 static u16 *spr_item[ITEM_COUNT];
 static u16 *spr_cursor[2][2];     /* [size 1 or 2 tiles][valid] */
 static u16 *vram_unit[UNIT_TYPE_COUNT], *vram_duo_head, *vram_bullet[BULLET_TYPE_COUNT];
+static u16 *vram_bridge_seg[2];
 static uint32_t seed = 0x4d494e44u;  /* "MIND" */
 static uint32_t frame;
 
@@ -65,17 +66,25 @@ static const char *pause_items[PAUSE_COUNT] = {
 
 static ItemId sorter_filter = ITEM_COPPER; /* item for new/configured sorters */
 
+/* two columns: distribution on the left, the rest on the right */
 static const BlockId build_menu[] = {
     BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_SORTER,
-    BLOCK_DRILL, BLOCK_GRAPHITE_PRESS, BLOCK_WALL_COPPER, BLOCK_DUO
+    BLOCK_BRIDGE, BLOCK_OVERFLOW_GATE, BLOCK_UNDERFLOW_GATE, BLOCK_DRILL,
+    BLOCK_GRAPHITE_PRESS, BLOCK_SILICON_SMELTER, BLOCK_COMBUSTION_GENERATOR, BLOCK_POWER_NODE,
+    BLOCK_WALL_COPPER, BLOCK_WALL_COPPER_LARGE, BLOCK_DUO
 };
 #define MENU_COUNT ((int)(sizeof(build_menu) / sizeof(build_menu[0])))
-#define MENU_ROW   6   /* first console row of the menu */
-#define ROTATE_ROW (MENU_ROW + MENU_COUNT + 1)
-#define FILTER_ROW (ROTATE_ROW + 1)
-#define WAVE_ROW   (FILTER_ROW + 1)
-#define MESSAGE_ROW (WAVE_ROW + 2)
+#define MENU_ROW   7   /* first console row of the menu */
+#define MENU_ROWS  8   /* entries per column */
+#define MENU_COL_W 16  /* characters per column */
+#define COST_ROW   (MENU_ROW + MENU_ROWS)
+#define TOOLS_ROW  (COST_ROW + 1)   /* [Rotar] [Filtro] */
+#define WAVE_ROW   (TOOLS_ROW + 1)
+#define INFO_ROW   (WAVE_ROW + 1)
+#define MESSAGE_ROW (INFO_ROW + 1)
 #define HELP_ROW   (MESSAGE_ROW + 2)
+_Static_assert(MENU_COUNT <= 2 * MENU_ROWS, "build menu does not fit");
+_Static_assert(HELP_ROW + 2 < 24, "bottom screen has 24 rows");
 
 /* ------------------------------------------------------------------ */
 /* Video setup                                                         */
@@ -130,6 +139,10 @@ static void video_init(void) {
     }
     vram_duo_head = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
     vram_copy(vram_duo_head, gfx_duo_head_sprite(), SPR_UNIT_PX * SPR_UNIT_PX);
+    for (int i = 0; i < 2; i++) {
+        vram_bridge_seg[i] = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
+        vram_copy(vram_bridge_seg[i], gfx_bridge_segment(i), 16 * 16);
+    }
     for (int i = 0; i < BULLET_TYPE_COUNT; i++) {
         vram_bullet[i] = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
         vram_copy(vram_bullet[i], gfx_bullet_sprite(i), SPR_BULLET_PX * SPR_BULLET_PX);
@@ -245,6 +258,21 @@ static void draw_sprites(void) {
                 put_rotated(vram_duo_head, SPR_UNIT_PX, tx * TILE_PX + 8, ty * TILE_PX + 8, t->rot, 1);
         }
 
+    /* the bridge between two linked bridge conveyors (over other blocks);
+     * links that start just off screen are found by looking further back */
+    for (int ty = ty0 - BRIDGE_RANGE; ty < ty0 + VIEW_TH; ty++)
+        for (int tx = tx0 - BRIDGE_RANGE; tx < tx0 + VIEW_TW; tx++) {
+            int lx, ly;
+            if (!world_bridge_link(&world, tx, ty, &lx, &ly)) continue;
+            int sx = lx > tx ? 1 : lx < tx ? -1 : 0, sy = ly > ty ? 1 : ly < ty ? -1 : 0;
+            for (int x = tx + sx, y = ty + sy; (x != lx || y != ly) && sprite_id < MAX_SPRITES; x += sx, y += sy) {
+                int px = x * TILE_PX - cam_x, py = y * TILE_PX - cam_y;
+                if (px <= -TILE_PX || py <= -TILE_PX || px >= SCREEN_W || py >= SCREEN_H) continue;
+                oamSet(&oamMain, sprite_id++, px, py, 1, 0, SpriteSize_16x16, SpriteColorFormat_256Color,
+                       vram_bridge_seg[sx == 0], -1, false, false, false, false, false);
+            }
+        }
+
     /* mining beam: the ore's icon in dots from the ship to the tile */
     const Unit *p = world_player(&world);
     if (p && world.mine_x >= 0 && world.mine_timer > 0) {
@@ -286,7 +314,7 @@ static void draw_sprites(void) {
 /* ------------------------------------------------------------------ */
 
 static const char *rot_text[4] = { "->", "^ ", "<-", "v " };
-static const char *item_short[ITEM_COUNT] = { "", "Cu", "Pb", "Ar", "Ca", "Gr" };
+static const char *item_short[ITEM_COUNT] = { "", "Cu", "Pb", "Ar", "Ca", "Gr", "Si" };
 
 static void cost_text(char *out, int n, BlockId b) {
     out[0] = 0;
@@ -299,6 +327,46 @@ static void cost_text(char *out, int n, BlockId b) {
 
 static void line(int row, const char *text) {
     iprintf("\x1b[%d;0H%-31.31s", row, text);
+}
+
+static void cell(int row, int col, int width, const char *text) {
+    iprintf("\x1b[%d;%dH%-*.*s", row, col, width, width, text);
+}
+
+/* what the block under the cursor holds / its power */
+static void block_info(char *buf, int n) {
+    Tile *t = world_tile(&world, cur_x, cur_y);
+    buf[0] = 0;
+    if (!t || t->block == BLOCK_AIR || t->block == BLOCK_ROCK) return;
+    int ox, oy;
+    world_origin(&world, cur_x, cur_y, &ox, &oy);
+    Tile *o = world_tile(&world, ox, oy);
+    int len = snprintf(buf, (size_t)n, " %s:", block_defs[t->block].label);
+    switch (t->block) {
+        case BLOCK_BRIDGE: {
+            int lx, ly;
+            len += snprintf(buf + len, (size_t)(n - len), " %d items%s", world_bridge_items(&world, ox, oy),
+                            world_bridge_link(&world, ox, oy, &lx, &ly) ? "" : ", final");
+            break;
+        }
+        case BLOCK_SILICON_SMELTER:
+            len += snprintf(buf + len, (size_t)(n - len), " Ca %d Ar %d Si %d", o->progress, o->aux, o->item);
+            break;
+        case BLOCK_COMBUSTION_GENERATOR:
+            len += snprintf(buf + len, (size_t)(n - len), " Ca %d", o->progress);
+            break;
+        case BLOCK_DUO:
+            len += snprintf(buf + len, (size_t)(n - len), " Cu %d Gr %d Si %d", o->slot_item[0],
+                            o->slot_item[1], o->slot_item[3]);
+            break;
+        default:
+            if (block_defs[t->block].health)
+                len += snprintf(buf + len, (size_t)(n - len), " vida %d", o->health);
+            break;
+    }
+    int made, need, sat = world_power_status(&world, cur_x, cur_y, &made, &need);
+    if (sat >= 0 && len < n)
+        snprintf(buf + len, (size_t)(n - len), " E%d%%", sat);
 }
 
 static void draw_pause(void) {
@@ -329,14 +397,17 @@ static void draw_ui(void) {
              (unsigned long)world.core_items[ITEM_LEAD],
              (unsigned long)world.core_items[ITEM_SAND]);
     line(2, buf);
-    snprintf(buf, sizeof(buf), " Ca %-5lu Gr %-5lu Nucleo %d",
+    snprintf(buf, sizeof(buf), " Ca %-5lu Gr %-5lu Si %-5lu",
              (unsigned long)world.core_items[ITEM_COAL],
-             (unsigned long)world.core_items[ITEM_GRAPHITE], world_core_health(&world));
+             (unsigned long)world.core_items[ITEM_GRAPHITE],
+             (unsigned long)world.core_items[ITEM_SILICON]);
     line(3, buf);
     int secs = world.wave_timer / 60;
     snprintf(buf, sizeof(buf), " Oleada %d  sig. %d:%02d  enem. %d", world.wave + 1, secs / 60,
              secs % 60, world_unit_count(&world, TEAM_CRUX));
     line(1, buf);
+    snprintf(buf, sizeof(buf), " Nucleo %d/%d", world_core_health(&world), block_defs[BLOCK_CORE].health);
+    line(4, buf);
     const Unit *p = world_player(&world);
     if (!p) {
         snprintf(buf, sizeof(buf), " Nave: reconstruyendo... %d s", world.respawn_timer / 60 + 1);
@@ -348,19 +419,22 @@ static void draw_ui(void) {
         else if (world.mine_x >= 0)
             snprintf(buf + n, sizeof(buf) - (size_t)n, "  minando");
     }
-    line(4, buf);
-    line(5, " Construir (toca para elegir):");
-    for (int i = 0; i < MENU_COUNT; i++) {
-        cost_text(cost, sizeof(cost), build_menu[i]);
-        snprintf(buf, sizeof(buf), " %c %-14s %s", i == selected ? '>' : ' ',
-                 block_defs[build_menu[i]].label, cost);
-        line(MENU_ROW + i, buf);
+    line(5, buf);
+    line(6, " Construir (toca para elegir):");
+    for (int i = 0; i < 2 * MENU_ROWS; i++) {
+        buf[0] = 0;
+        if (i < MENU_COUNT)
+            snprintf(buf, sizeof(buf), "%c%s", i == selected ? '>' : ' ', block_defs[build_menu[i]].label);
+        cell(MENU_ROW + i % MENU_ROWS, (i / MENU_ROWS) * MENU_COL_W, MENU_COL_W, buf);
     }
-    snprintf(buf, sizeof(buf), " [ Rotar: %s ]", rot_text[rotation]);
-    line(ROTATE_ROW, buf);
-    snprintf(buf, sizeof(buf), " [ Filtro: %s ]", item_defs[sorter_filter].label);
-    line(FILTER_ROW, buf);
+    cost_text(cost, sizeof(cost), build_menu[selected]);
+    snprintf(buf, sizeof(buf), " Costo: %s", cost);
+    line(COST_ROW, buf);
+    snprintf(buf, sizeof(buf), " [Rotar %s] [Filtro: %s]", rot_text[rotation], item_defs[sorter_filter].label);
+    line(TOOLS_ROW, buf);
     line(WAVE_ROW, " [ Llamar oleada ahora ]");
+    block_info(buf, sizeof(buf));
+    line(INFO_ROW, buf);
     if (world.game_over) {
         line(MESSAGE_ROW, " EL NUCLEO HA SIDO DESTRUIDO");
         snprintf(buf, sizeof(buf), " Oleadas resistidas: %d. A: otra", world.wave > 0 ? world.wave - 1 : 0);
@@ -406,14 +480,15 @@ static void next_filter(void) {
 static void handle_touch(void) {
     touchPosition touch;
     if (!touchRead(&touch)) return;
-    int row = touch.py / 8;
-    if (row >= MENU_ROW && row < MENU_ROW + MENU_COUNT) {
-        selected = row - MENU_ROW;
+    int row = touch.py / 8, col = touch.px / 8;
+    if (row >= MENU_ROW && row < MENU_ROW + MENU_ROWS) {
+        int i = (col >= MENU_COL_W ? MENU_ROWS : 0) + row - MENU_ROW;
+        if (i < MENU_COUNT) selected = i;
         ui_dirty = 1;
-    } else if (row == ROTATE_ROW) {
+    } else if (row == TOOLS_ROW && col < 12) {
         rotation = (rotation + 1) & 3;
         ui_dirty = 1;
-    } else if (row == FILTER_ROW) {
+    } else if (row == TOOLS_ROW) {
         next_filter();
     } else if (row == WAVE_ROW) {
         world_next_wave(&world);

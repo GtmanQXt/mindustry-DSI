@@ -81,6 +81,10 @@ int save_validate(const World *w) {
         int ox = i % WORLD_W - t->part % size, oy = i / WORLD_W - t->part / size;
         if (!in_map(ox, oy) || w->tiles[oy * WORLD_W + ox].block != t->block) return 0;
         if (t->block == BLOCK_SORTER && t->aux >= ITEM_COUNT) return 0;
+        if (t->block == BLOCK_BRIDGE && t->part == 0 &&
+            (t->timer >= MAX_BRIDGES || t->rot > 3 || t->aux > BRIDGE_RANGE))
+            return 0;
+        if (t->block == BLOCK_COMBUSTION_GENERATOR && t->item >= ITEM_COUNT) return 0;
     }
     if (!in_map(w->core_x, w->core_y) || !in_map(w->spawn_x, w->spawn_y)) return 0;
     for (int i = 0; i < MAX_UNITS; i++) {
@@ -91,6 +95,11 @@ int save_validate(const World *w) {
         if (u->target_unit >= MAX_UNITS || !in_map(u->target_x < 0 ? 0 : u->target_x, u->target_y < 0 ? 0 : u->target_y))
             return 0;
     }
+    for (int i = 0; i < MAX_BRIDGES; i++)
+        if (w->bridges[i].head >= BRIDGE_BUFFER || w->bridges[i].count > BRIDGE_BUFFER) return 0;
+    for (int i = 0; i < MAX_BRIDGES; i++)
+        for (int k = 0; k < BRIDGE_BUFFER; k++)
+            if (w->bridges[i].items[k] >= ITEM_COUNT) return 0;
     for (int i = 0; i < MAX_BULLETS; i++)
         if (w->bullets[i].alive && w->bullets[i].type >= BULLET_TYPE_COUNT) return 0;
     if (w->mine_x >= WORLD_W || w->mine_y >= WORLD_H || w->stack_item >= ITEM_COUNT ||

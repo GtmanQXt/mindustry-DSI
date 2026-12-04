@@ -13,7 +13,7 @@
 #define SPR_FLOOR_VARIANTS 3
 #define SPR_CONVEYOR_FRAMES 4
 #define SPR_DRILL_FRAMES 8
-#define SPR_ITEMS 5
+#define SPR_ITEMS 6
 #define SPR_MINABLE 4
 #define SPR_CONVEYOR_SHAPES 7
 #define SPR_UNIT_PX 32
@@ -28,12 +28,20 @@ extern const uint8_t spr_rock[2][256];
 extern const uint8_t spr_conveyor[4][7][4][256];
 extern const uint8_t spr_router[256];
 extern const uint8_t spr_junction[256];
-extern const uint8_t spr_sorter[6][256];
+extern const uint8_t spr_sorter[7][256];
 extern const uint8_t spr_press[4][256];
 extern const uint8_t spr_wall_copper[256];
+extern const uint8_t spr_wall_copper_large[4][256];
+extern const uint8_t spr_bridge[5][256];
+extern const uint8_t spr_bridge_seg[2][256];
+extern const uint8_t spr_overflow[256];
+extern const uint8_t spr_underflow[256];
+extern const uint8_t spr_power_node[256];
+extern const uint8_t spr_smelter[2][4][256];
+extern const uint8_t spr_generator[2][256];
 extern const uint8_t spr_drill[4][8][4][256];
 extern const uint8_t spr_core[9][256];
-extern const uint8_t spr_items[5][64];
+extern const uint8_t spr_items[6][64];
 extern const uint8_t spr_duo_base[256];
 extern const uint8_t spr_spawn[256];
 extern const uint8_t spr_duo_head[1024];
@@ -41,6 +49,6 @@ extern const uint8_t spr_dagger[1024];
 extern const uint8_t spr_crawler[1024];
 extern const uint8_t spr_flare[1024];
 extern const uint8_t spr_alpha[1024];
-extern const uint8_t spr_bullets[5][256];
+extern const uint8_t spr_bullets[6][256];
 
 #endif

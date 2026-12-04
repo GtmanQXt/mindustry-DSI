@@ -58,6 +58,15 @@ void gfx_build_tiles(uint8_t *out) {
     for (int p = 0; p < CORE_SIZE * CORE_SIZE; p++) put(out, GFX_CORE + p, spr_core[p]);
     put(out, GFX_DUO_BASE, spr_duo_base);
     put(out, GFX_SPAWN, spr_spawn);
+    for (int p = 0; p < 4; p++) put(out, GFX_WALL_COPPER_LARGE + p, spr_wall_copper_large[p]);
+    for (int i = 0; i < 5; i++) put(out, GFX_BRIDGE + i, spr_bridge[i]);
+    put(out, GFX_OVERFLOW, spr_overflow);
+    put(out, GFX_UNDERFLOW, spr_underflow);
+    put(out, GFX_POWER_NODE, spr_power_node);
+    for (int on = 0; on < 2; on++)
+        for (int p = 0; p < 4; p++) put(out, GFX_SMELTER + on * 4 + p, spr_smelter[on][p]);
+    put(out, GFX_GENERATOR, spr_generator[0]);
+    put(out, GFX_GENERATOR + 1, spr_generator[1]);
 }
 
 /* Conveyor.draw(): frame = time * speed * 8 % 4, speed = 0.035 */
@@ -113,6 +122,28 @@ int gfx_block_at(World *w, int x, int y) {
         case BLOCK_DUO:         return GFX_DUO_BASE;
         case BLOCK_SPAWN:       return GFX_SPAWN;
         case BLOCK_WALL_COPPER: return GFX_WALL_COPPER;
+        case BLOCK_WALL_COPPER_LARGE: return GFX_WALL_COPPER_LARGE + t->part;
+        case BLOCK_OVERFLOW_GATE:  return GFX_OVERFLOW;
+        case BLOCK_UNDERFLOW_GATE: return GFX_UNDERFLOW;
+        case BLOCK_POWER_NODE:     return GFX_POWER_NODE;
+        case BLOCK_COMBUSTION_GENERATOR: return GFX_GENERATOR + world_generator_working(w, x, y);
+        case BLOCK_SILICON_SMELTER: {
+            int ox, oy;
+            world_origin(w, x, y, &ox, &oy);
+            return GFX_SMELTER + world_smelter_working(w, ox, oy) * 4 + t->part;
+        }
+        case BLOCK_BRIDGE: {
+            /* the end piece points along the link, or back at the bridge
+             * that feeds this one */
+            int lx, ly;
+            if (world_bridge_link(w, x, y, &lx, &ly)) return GFX_BRIDGE + 1 + t->rot;
+            for (int d = 0; d < 4; d++)
+                for (int k = 1; k <= BRIDGE_RANGE; k++) {
+                    int bx = x + dir_dx[d] * k, by = y + dir_dy[d] * k;
+                    if (world_bridge_link(w, bx, by, &lx, &ly) && lx == x && ly == y) return GFX_BRIDGE + 1 + d;
+                }
+            return GFX_BRIDGE;
+        }
         case BLOCK_CORE:        return GFX_CORE + t->part;
         case BLOCK_DRILL: {
             int ox, oy;
@@ -129,6 +160,8 @@ int gfx_block_at(World *w, int x, int y) {
 }
 
 const uint8_t *gfx_item_sprite(ItemId item) { return spr_items[item - 1]; }
+
+const uint8_t *gfx_bridge_segment(int vertical) { return spr_bridge_seg[vertical ? 1 : 0]; }
 
 const uint8_t *gfx_unit_sprite(int unit_type) {
     switch (unit_type) {

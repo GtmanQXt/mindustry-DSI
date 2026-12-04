@@ -27,10 +27,10 @@ OUT_DIR = os.path.join(ROOT, "dsi", "source", "nds")
 # Must match the enums in dsi/source/core/content.h
 FLOORS = ["stone", "sand-floor", "darksand"]          # FloorId
 ORES = [None, "ore-copper", "ore-lead", "ore-coal"]   # OreId
-ITEMS = ["copper", "lead", "sand", "coal", "graphite"]  # ItemId 1..5
+ITEMS = ["copper", "lead", "sand", "coal", "graphite", "silicon"]  # ItemId 1..6
 MINABLE = 4                                           # the first 4 items can be mined
 ITEM_COLORS = {"copper": "d99d73", "lead": "8c7fa9", "sand": "f7cba4",
-               "coal": "272727", "graphite": "b2c6d2"}  # Items.java
+               "coal": "272727", "graphite": "b2c6d2", "silicon": "53565c"}  # Items.java
 # Conveyor pieces (Autotiler): (sprite index, mirrored across the belt)
 CONVEYOR_SHAPES = [(0, False), (1, False), (1, True), (2, False), (2, True), (3, False), (4, False)]
 TEAM_SHARDED = "ffd37f"                               # Team.java
@@ -45,8 +45,9 @@ CRUX_SWAP = {(0xff, 0xa6, 0x65): (0xf2, 0x55, 0x55), (0xd0, 0x6b, 0x53): (0xa0, 
 BULLETS = [("eac1a8", "d39169"),   # copperAmmoFront / Back
            ("dae1ee", "7d89d8"),   # graphiteAmmoFront / Back
            ("fff8e8", "f9c27a"),   # bulletYellow / bulletYellowBack (default): dagger
-           ("fff8e8", "f9c27a")]   # flare (same look)
-BULLET_SIZES = [(7, 9), (9, 12), (7, 9), (7, 9)]   # width, height in world units (Blocks.duo, UnitTypes)
+           ("fff8e8", "f9c27a"),   # flare (same look)
+           ("999ba0", "707594")]   # siliconAmmoFront / Back (duo + silicon)
+BULLET_SIZES = [(7, 9), (9, 12), (7, 9), (7, 9), (7, 9)]   # width, height in world units (Blocks.duo, UnitTypes)
 # the alpha's LaserBoltBulletType is drawn separately (see build_combat)
 BOLT_COLOR = "ffd27e"   # Pal.yellowBoltFront
 TEAM_CRUX = "f25555"
@@ -160,6 +161,23 @@ def build_images():
     imgs["sorter"] = sorters
     imgs["press"] = split16(half(load(find("graphite-press"))))
     imgs["wall_copper"] = half(load(find("copper-wall")))
+    imgs["wall_copper_large"] = split16(half(load(find("copper-wall-large"))))
+
+    # ItemBridge.draw(): the base, plus the end piece turned towards the
+    # link (rotation 0 = right). Index 0 = unlinked, 1 + dir = end towards dir.
+    bridge = load(find("bridge-conveyor"))
+    end = load(find("bridge-conveyor-end"))
+    imgs["bridge"] = [half(bridge)] + [half(over(bridge, end.rotate(90 * d))) for d in range(4)]
+    seg = load(find("bridge-conveyor-bridge"))   # horizontal piece between two bridges
+    imgs["bridge_seg"] = [half(seg), half(seg.rotate(90))]
+    imgs["overflow"] = half(load(find("overflow-gate")))
+    imgs["underflow"] = half(load(find("underflow-gate")))
+    imgs["power_node"] = half(load(find("power-node")))
+    # GenericCrafter / ConsumeGenerator: the "-top" glow shows while working
+    smelter = load(find("silicon-smelter"))
+    imgs["smelter"] = [split16(half(smelter)), split16(half(over(smelter, load(find("silicon-smelter-top")))))]
+    gen = load(find("combustion-generator"))
+    imgs["generator"] = [half(gen), half(over(gen, load(find("combustion-generator-top"))))]
 
     drill_base = load(find("mechanical-drill"))
     rotator = load(find("mechanical-drill-rotator"))
@@ -388,6 +406,14 @@ def main():
         ("spr_sorter", [nitems + 1, 256], conv(imgs["sorter"])),
         ("spr_press", [4, 256], conv(imgs["press"])),
         ("spr_wall_copper", [256], conv(imgs["wall_copper"])),
+        ("spr_wall_copper_large", [4, 256], conv(imgs["wall_copper_large"])),
+        ("spr_bridge", [5, 256], conv(imgs["bridge"])),
+        ("spr_bridge_seg", [2, 256], conv(imgs["bridge_seg"])),
+        ("spr_overflow", [256], conv(imgs["overflow"])),
+        ("spr_underflow", [256], conv(imgs["underflow"])),
+        ("spr_power_node", [256], conv(imgs["power_node"])),
+        ("spr_smelter", [2, 4, 256], conv(imgs["smelter"])),
+        ("spr_generator", [2, 256], conv(imgs["generator"])),
         ("spr_drill", [MINABLE, DRILL_FRAMES, 4, 256], conv(imgs["drill"])),
         ("spr_core", [9, 256], conv(imgs["core"])),
         ("spr_items", [nitems, 64], conv(imgs["items"])),

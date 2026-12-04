@@ -588,6 +588,171 @@ static void test_player(void) {
     CHECK(p->alive && p->health == 150);
 }
 
+static int accept_coal_ok(Tile *gen) {
+    gen->progress = 10;
+    gen->item = ITEM_COAL;
+    return 1;
+}
+
+static void test_bridge(void) {
+    printf("el puente de cintas salta por encima de otros bloques\n");
+    flat_world();
+    w.core_items[ITEM_COPPER] = 2000;
+    w.core_items[ITEM_LEAD] = 2000;
+    /* conveyor -> bridge (20,30) ... bridge (24,30) -> conveyors -> core at (10,10)?
+     * simpler: deliver into a conveyor whose items we count */
+    world_place(&w, BLOCK_CONVEYOR, 19, 30, 0);
+    CHECK(world_place(&w, BLOCK_BRIDGE, 20, 30, 0) == BUILD_OK);
+    for (int x = 21; x <= 23; x++) world_place(&w, BLOCK_WALL_COPPER, x, 30, 0);  /* in the way */
+    CHECK(world_place(&w, BLOCK_BRIDGE, 24, 30, 0) == BUILD_OK);
+    int lx, ly;
+    CHECK(world_bridge_link(&w, 20, 30, &lx, &ly) && lx == 24 && ly == 30);
+    CHECK(!world_bridge_link(&w, 24, 30, &lx, &ly));      /* the end of the chain */
+    world_place(&w, BLOCK_CONVEYOR, 25, 30, 0);
+    world_place(&w, BLOCK_CONVEYOR, 26, 30, 0);
+
+    feed(19, 30, ITEM_COPPER);
+    int t, arrived = -1;
+    for (t = 0; t < 300 && arrived < 0; t++) {
+        world_update(&w);
+        Tile *c = world_tile(&w, 25, 30);
+        if (c->item == ITEM_COPPER) arrived = t;
+    }
+    printf("  un item cruza en %d ticks\n", arrived);
+    CHECK(arrived >= BRIDGE_TIME && arrived < BRIDGE_TIME + 20);
+    /* items do not go back out of the side they came from */
+    CHECK(world_tile(&w, 19, 30)->item == ITEM_NONE);
+
+    /* throughput: a full belt keeps flowing */
+    int got = 0;
+    for (t = 0; t < 60 * 20; t++) {
+        Tile *in = world_tile(&w, 19, 30);
+        if (in->item == ITEM_NONE) feed(19, 30, ITEM_LEAD);
+        Tile *out = world_tile(&w, 26, 30);
+        if (out->item != ITEM_NONE && out->progress >= PROGRESS_MAX) { out->item = ITEM_NONE; got++; }
+        world_update(&w);
+    }
+    printf("  %d items en 20 s\n", got);
+    CHECK(got >= 60);
+
+    /* removing the far end drops the link */
+    world_remove(&w, 24, 30);
+    run(1);
+    CHECK(!world_bridge_link(&w, 20, 30, &lx, &ly));
+    /* a bridge placed against the direction does not link backwards */
+    CHECK(world_place(&w, BLOCK_BRIDGE, 30, 30, 2) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_BRIDGE, 33, 30, 2) == BUILD_OK);
+    CHECK(world_bridge_link(&w, 33, 30, &lx, &ly) && lx == 30);
+}
+
+static void test_overflow_gates(void) {
+    printf("compuertas de desborde: frente primero / lados primero\n");
+    flat_world();
+    w.core_items[ITEM_COPPER] = 2000;
+    w.core_items[ITEM_LEAD] = 2000;
+    /* in from the left at (20,20); front (21,20), sides (20,19) and (20,21) */
+    world_place(&w, BLOCK_CONVEYOR, 19, 20, 0);
+    world_place(&w, BLOCK_OVERFLOW_GATE, 20, 20, 0);
+    world_place(&w, BLOCK_CONVEYOR, 21, 20, 0);
+    world_place(&w, BLOCK_CONVEYOR, 20, 19, 1);
+    world_place(&w, BLOCK_CONVEYOR, 20, 21, 3);
+    feed(19, 20, ITEM_COPPER);
+    run(1);
+    CHECK(world_tile(&w, 21, 20)->item == ITEM_COPPER);   /* front free: front */
+    feed(19, 20, ITEM_LEAD);                               /* front still busy */
+    run(1);
+    CHECK(world_tile(&w, 20, 19)->item == ITEM_LEAD || world_tile(&w, 20, 21)->item == ITEM_LEAD);
+
+    flat_world();
+    w.core_items[ITEM_COPPER] = 2000;
+    w.core_items[ITEM_LEAD] = 2000;
+    world_place(&w, BLOCK_CONVEYOR, 19, 20, 0);
+    world_place(&w, BLOCK_UNDERFLOW_GATE, 20, 20, 0);
+    world_place(&w, BLOCK_CONVEYOR, 21, 20, 0);
+    world_place(&w, BLOCK_CONVEYOR, 20, 19, 1);
+    world_place(&w, BLOCK_CONVEYOR, 20, 21, 3);
+    feed(19, 20, ITEM_COPPER);
+    run(1);
+    CHECK(world_tile(&w, 21, 20)->item == ITEM_NONE);      /* sides first */
+    feed(19, 20, ITEM_COPPER);
+    run(1);
+    CHECK(world_tile(&w, 20, 19)->item == ITEM_COPPER && world_tile(&w, 20, 21)->item == ITEM_COPPER);
+    feed(19, 20, ITEM_COPPER);                             /* both sides busy: front */
+    run(1);
+    CHECK(world_tile(&w, 21, 20)->item == ITEM_COPPER);
+    /* two gates in a row do not pass items instantly (instantTransfer) */
+    world_remove(&w, 21, 20);
+    world_place(&w, BLOCK_OVERFLOW_GATE, 21, 20, 0);
+    world_remove(&w, 20, 19);
+    world_remove(&w, 20, 21);
+    feed(19, 20, ITEM_COPPER);
+    run(2);
+    CHECK(world_tile(&w, 19, 20)->item == ITEM_COPPER);
+}
+
+static void test_power_smelter(void) {
+    printf("energia: generador de combustion -> fundidora de silicio\n");
+    flat_world();
+    w.core_items[ITEM_COPPER] = 2000;
+    w.core_items[ITEM_LEAD] = 2000;
+    CHECK(world_place(&w, BLOCK_SILICON_SMELTER, 30, 30, 0) == BUILD_OK);
+    Tile *sm = world_tile(&w, 30, 30);
+    sm->progress = 10; sm->aux = 10;   /* coal and sand */
+    run(120);
+    CHECK(sm->item == 0 && world_power_status(&w, 30, 30, 0, 0) >= 0); /* no power: nothing */
+    CHECK(!world_smelter_working(&w, 30, 30));
+
+    /* a generator next to it, fed with coal */
+    CHECK(world_place(&w, BLOCK_COMBUSTION_GENERATOR, 32, 30, 0) == BUILD_OK);
+    Tile *gen = world_tile(&w, 32, 30);
+    CHECK(accept_coal_ok(gen));
+    run(2);
+    int made, need;
+    CHECK(world_power_status(&w, 31, 31, &made, &need) == 100 && made == 100 && need == 50);
+    CHECK(world_smelter_working(&w, 30, 30) && world_generator_working(&w, 32, 30));
+    run(40 * 5);
+    printf("  silicio en 200 ticks: %d (+ volcado), carbon %d, arena %d\n", sm->item, sm->progress, sm->aux);
+    CHECK(sm->progress == 5 && sm->aux == 0 && sm->item == 5);   /* 1 coal + 2 sand each */
+
+    /* far away, joined by power nodes; one generator for three smelters */
+    flat_world();
+    w.core_items[ITEM_COPPER] = 2000;
+    w.core_items[ITEM_LEAD] = 2000;
+    world_place(&w, BLOCK_COMBUSTION_GENERATOR, 10, 30, 0);
+    world_tile(&w, 10, 30)->progress = 10;
+    world_tile(&w, 10, 30)->item = ITEM_COAL;
+    CHECK(world_place(&w, BLOCK_POWER_NODE, 14, 30, 0) == BUILD_OK);   /* laser 6 */
+    CHECK(world_place(&w, BLOCK_POWER_NODE, 20, 30, 0) == BUILD_OK);
+    for (int i = 0; i < 3; i++) {
+        world_place(&w, BLOCK_SILICON_SMELTER, 22 + i * 2, 32, 0);
+        Tile *t = world_tile(&w, 22 + i * 2, 32);
+        t->progress = 10; t->aux = 10;
+    }
+    run(3);
+    int sat = world_power_status(&w, 24, 32, &made, &need);
+    printf("  3 fundidoras con 1 generador: %d%% (produce %d, pide %d)\n", sat, made, need);
+    CHECK(sat == 66 && need == 150);
+    CHECK(world_power_status(&w, 14, 30, 0, 0) == sat);
+    /* out of range: a smelter 9 tiles from the last node is not powered */
+    world_place(&w, BLOCK_SILICON_SMELTER, 29, 20, 0);
+    world_tile(&w, 29, 20)->progress = 10;
+    world_tile(&w, 29, 20)->aux = 10;
+    run(2);
+    CHECK(world_power_status(&w, 29, 20, &made, &need) == 0 && made == 0 && need == 50);
+}
+
+static void test_silicon_ammo_and_large_wall(void) {
+    printf("municion de silicio en la Duo y muro grande\n");
+    flat_world();
+    w.core_items[ITEM_COPPER] = 2000;
+    world_place(&w, BLOCK_DUO, 5, 4, 0);
+    Tile *duo = world_tile(&w, 5, 4);
+    CHECK(duo_accept(duo, ITEM_SILICON, 1) && duo->slot_item[3] == 5);
+    CHECK(world_place(&w, BLOCK_WALL_COPPER_LARGE, 20, 20, 0) == BUILD_OK);
+    CHECK(world_tile(&w, 20, 20)->health == 1280 && world_tile(&w, 21, 21)->block == BLOCK_WALL_COPPER_LARGE);
+    CHECK(w.core_items[ITEM_COPPER] == 2000 - 35 - 24);
+}
+
 int main(void) {
     printf("sizeof(World) = %u bytes\n", (unsigned)sizeof(World));
     test_generate();
@@ -609,6 +774,10 @@ int main(void) {
     test_crawler();
     test_flare();
     test_player();
+    test_bridge();
+    test_overflow_gates();
+    test_power_smelter();
+    test_silicon_ammo_and_large_wall();
     test_save_load();
     if (failures) { printf("%d comprobaciones fallidas\n", failures); return 1; }
     printf("todas las pruebas pasaron\n");

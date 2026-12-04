@@ -80,6 +80,18 @@ typedef struct {
 
 #define FLOW_IMPASSABLE 0xffff
 
+/* Items in transit inside a bridge (ItemBuffer): a ring of items with the
+ * tick they entered. Bridge tiles keep their slot number in Tile.timer. */
+typedef struct {
+    uint8_t used, head, count, pad;
+    uint8_t items[BRIDGE_BUFFER];
+    uint16_t enter[BRIDGE_BUFFER];
+} BridgeBuffer;
+
+/* Power graphs (PowerGraph): buildings joined by touching each other or by
+ * power node lasers. 0 = not part of any graph. */
+#define MAX_POWER_GRAPHS 255
+
 typedef enum {
     BUILD_OK = 0,
     BUILD_OUT_OF_BOUNDS,
@@ -87,7 +99,8 @@ typedef enum {
     BUILD_NOT_BUILDABLE,
     BUILD_NO_RESOURCES,
     BUILD_NO_ORE,
-    BUILD_PROTECTED
+    BUILD_PROTECTED,
+    BUILD_LIMIT           /* no free bridge buffer */
 } BuildResult;
 
 typedef struct {
@@ -114,6 +127,12 @@ typedef struct {
     uint8_t stack_amount;
     uint16_t mine_timer;      /* x10 */
     uint16_t respawn_timer;   /* ticks until a new ship leaves the core */
+
+    /* bridges and power */
+    BridgeBuffer bridges[MAX_BRIDGES];
+    uint8_t power_graph[WORLD_W * WORLD_H];   /* graph of each building's origin tile */
+    uint8_t power_sat[MAX_POWER_GRAPHS + 1];  /* satisfaction 0..100 of each graph */
+    uint8_t power_dirty;                      /* graphs must be rebuilt */
 } World;
 
 void world_generate(World *w, uint32_t seed);
@@ -149,6 +168,19 @@ int world_conveyor_blend(World *w, int x, int y, int *flip);
 
 /* Is the graphite press with origin (x,y) crafting right now? */
 int world_press_working(const World *w, int x, int y);
+/* Is the silicon smelter / combustion generator with origin (x,y) working? */
+int world_smelter_working(const World *w, int x, int y);
+int world_generator_working(const World *w, int x, int y);
+
+/* Power satisfaction (0..100) of the building covering (x,y); -1 if it is
+ * not connected to any power graph. Also how much the graph makes and
+ * needs, in hundredths of power per tick. */
+int world_power_status(World *w, int x, int y, int *produced, int *needed);
+
+/* Bridge covering (x,y): the tile it sends to, or 0 when it has no link. */
+int world_bridge_link(const World *w, int x, int y, int *lx, int *ly);
+/* Number of items inside a bridge. */
+int world_bridge_items(const World *w, int x, int y);
 
 /* Advance the simulation by one tick (1/60 s). */
 void world_update(World *w);

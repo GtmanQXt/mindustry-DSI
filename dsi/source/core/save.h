@@ -16,7 +16,7 @@
 #include "world.h"
 
 /* Bump when World (or anything inside it) changes layout or meaning. */
-#define SAVE_VERSION 2   /* 2: unit types, player ship */
+#define SAVE_VERSION 3   /* 2: unit types, player ship; 3: bridges, power, silicon */
 
 typedef enum {
     SAVE_OK = 0,

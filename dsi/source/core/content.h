@@ -20,7 +20,8 @@ typedef enum {
     ITEM_LEAD,
     ITEM_SAND,
     ITEM_COAL,
-    ITEM_GRAPHITE,    /* crafted only; must stay last (drills never mine it) */
+    ITEM_GRAPHITE,    /* crafted only, like everything after it (drills never mine them) */
+    ITEM_SILICON,
     ITEM_COUNT
 } ItemId;
 
@@ -54,6 +55,13 @@ typedef enum {
     BLOCK_WALL_COPPER,
     BLOCK_DUO,        /* turret, shoots copper or graphite */
     BLOCK_SPAWN,      /* enemy spawn point (an overlay in the original) */
+    BLOCK_BRIDGE,     /* bridge conveyor: rot = link direction, aux = link distance */
+    BLOCK_OVERFLOW_GATE,
+    BLOCK_UNDERFLOW_GATE,
+    BLOCK_WALL_COPPER_LARGE, /* 2x2 */
+    BLOCK_COMBUSTION_GENERATOR,
+    BLOCK_POWER_NODE,
+    BLOCK_SILICON_SMELTER,   /* 2x2, coal + 2 sand + power -> silicon */
     BLOCK_COUNT
 } BlockId;
 
@@ -74,6 +82,7 @@ typedef struct {
     const char *label;
     uint32_t color;       /* 0xRRGGBB, from Items.java */
     uint8_t hardness;     /* from Items.java, slows drills down */
+    uint8_t flammability; /* x100, burned by combustion generators */
 } ItemDef;
 
 extern const BlockDef block_defs[BLOCK_COUNT];
@@ -97,6 +106,26 @@ ItemId content_drop(FloorId floor, OreId ore);
 #define CORE_SIZE            3
 #define MAX_BLOCK_SIZE       3
 
+/* Bridge conveyor (BufferedItemBridge "bridge-conveyor") */
+#define BRIDGE_RANGE         4   /* range: tiles to the linked bridge */
+#define BRIDGE_TIME         74   /* speed: ticks an item spends in the buffer */
+#define BRIDGE_BUFFER       14   /* bufferCapacity */
+#define BRIDGE_CAPACITY     10   /* itemCapacity: items waiting to enter the buffer */
+#define BRIDGE_MOVE_TIME     4   /* timerAccept: one item out every 4 ticks */
+#define MAX_BRIDGES         64   /* bridges with a buffer (DS memory) */
+
+/* Power, in hundredths of a power unit per tick (the original's units) */
+#define GENERATOR_POWER    100   /* combustion generator powerProduction = 1 */
+#define GENERATOR_ITEM_DURATION 120
+#define GENERATOR_CAPACITY  10
+#define NODE_LASER_RANGE     6   /* power node laserRange, tiles */
+#define NODE_MAX_LINKS      10   /* maxNodes */
+#define SMELTER_POWER       50   /* consumePower(0.5) */
+#define SMELTER_CRAFT_TIME  40
+#define SMELTER_COAL_USE     1
+#define SMELTER_SAND_USE     2
+#define SMELTER_CAPACITY    10
+
 /* ------------------------------------------------------------------ */
 /* Combat (UnitTypes.java, Blocks.java duo, Waves.java)                */
 /*                                                                     */
@@ -113,6 +142,7 @@ typedef enum {
     BULLET_GRAPHITE,      /* duo + graphite */
     BULLET_STANDARD,      /* dagger */
     BULLET_FLARE,         /* flare: same bullet, shorter lifetime */
+    BULLET_SILICON,       /* duo + silicon */
     BULLET_BOLT,          /* alpha: LaserBoltBulletType, no building damage */
     BULLET_TYPE_COUNT
 } BulletTypeId;

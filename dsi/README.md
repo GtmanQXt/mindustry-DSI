@@ -6,6 +6,8 @@ original, que usamos como base y referencia.
 
 ![Vista previa de la pantalla superior](docs/preview.png)
 
+![Bloques de distribución, energía y la fundidora de silicio](docs/preview_blocks.png)
+
 *Vista previa generada en PC con el mismo código del mundo y de gráficos que usa la ROM (`make -C tests preview`).*
 
 ## Estado: pre-alfa
@@ -22,9 +24,20 @@ Lo que ya funciona:
     En el centro se ve el color del item configurado, como en el original.
   - **Taladro mecánico** (2x2).
   - **Prensa de grafito** (2x2): 2 de carbón → 1 de grafito cada 90 ticks.
-  - **Muro de cobre** (320 de vida).
-  - **Torreta Duo**: se carga con cobre o grafito por cinta y dispara a los enemigos.
-- Items: cobre, plomo, arena, carbón y grafito. Ya hay una cadena de producción: carbón → prensa → grafito.
+  - **Puente de cintas**: salta hasta 4 casillas por encima de lo que haya en medio. Se enlaza solo al
+    colocar el segundo puente en la dirección elegida. Cada item tarda 74 ticks en cruzar, como el original.
+  - **Compuerta de desborde**: manda los items de frente y, si el frente está lleno, a los lados.
+    La **compuerta inversa** (`underflow-gate`) hace lo contrario.
+  - **Fundidora de silicio** (2x2): 1 carbón + 2 arena → 1 silicio cada 40 ticks, con 0,5 de energía por tick.
+  - **Generador de combustión**: quema carbón (1 cada 120 ticks) y da 1 de energía por tick, suficiente
+    para dos fundidoras.
+  - **Nodo de energía**: une todo lo que esté a 6 casillas o menos (hasta 10 enlaces). Los edificios
+    eléctricos que se tocan también quedan conectados, como en el original. Si la red pide más de lo que
+    produce, todo va más lento en proporción.
+  - **Muro de cobre** (320 de vida) y **muro de cobre grande** (2x2, 1280).
+  - **Torreta Duo**: se carga con cobre, grafito o silicio por cinta y dispara a los enemigos.
+- Items: cobre, plomo, arena, carbón, grafito y silicio. Cadenas de producción: carbón → prensa → grafito,
+  y carbón + arena + energía → fundidora → silicio.
 - **Combate**:
   - Oleadas cada 2 minutos (la primera a los 4). Qué sale, cuántos y con cuánto escudo sigue los grupos
     de `Waves.java` del original para estas tres unidades:
@@ -76,7 +89,7 @@ Lo que ya funciona:
 | X / Y | Cambiar de bloque |
 | SELECT (o tocar «Filtro») | Cambiar el item del clasificador |
 | A sobre un clasificador | Configurarlo con el filtro elegido |
-| Pantalla táctil | Elegir bloque / rotar |
+| Pantalla táctil | Elegir bloque (dos columnas), rotar, cambiar el filtro |
 | Tocar «Llamar oleada» | Adelantar la siguiente oleada |
 | A (tras perder) | Nueva partida en otro mapa |
 | START | Pausa: guardar, cargar, nueva partida, salir |
@@ -160,12 +173,17 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
   Los efectos de estado (`overdrive`) de algunos grupos tampoco.
 - El cruce guarda un item por dirección (el original, hasta 6) y tarda lo mismo que una casilla de cinta.
 - El taladro no tiene calentamiento (`warmup`): trabaja a velocidad completa desde el principio.
+- Los nodos de energía se enlazan solos con lo que tienen al alcance (no se eligen los enlaces a mano)
+  y no se dibujan los láseres; la línea de información de la pantalla inferior muestra la energía (E%)
+  del bloque bajo el cursor.
+- Puentes: como mucho 64 en el mapa, y el buffer guarda 14 items en total (en el original, 14 en tránsito
+  más 10 esperando).
+- La bala de silicio no persigue al objetivo (`homingPower`).
 - Los sprites se ven a la mitad de resolución (16 px por casilla) y con una paleta de 256 colores.
 
 ## Próximos pasos
 
-1. Más bloques: puente de cintas, compuerta de desborde, horno de silicio, muros grandes.
-2. Efectos (explosiones, destellos al recibir daño) y sonido con maxmod.
+1. Efectos (explosiones, destellos al recibir daño) y sonido con maxmod.
 
 ## Licencia y créditos
 

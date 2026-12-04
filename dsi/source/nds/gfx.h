@@ -33,7 +33,14 @@ enum {
     GFX_CORE = GFX_DRILL_SPIN + SPR_MINABLE * 4,       /* + part (9) */
     GFX_DUO_BASE = GFX_CORE + CORE_SIZE * CORE_SIZE,  /* head is a rotated sprite */
     GFX_SPAWN,
-    GFX_COUNT
+    GFX_WALL_COPPER_LARGE,             /* + part (4) */
+    GFX_BRIDGE = GFX_WALL_COPPER_LARGE + 4, /* 0 alone, 1 + dir: end piece towards dir */
+    GFX_OVERFLOW = GFX_BRIDGE + 5,
+    GFX_UNDERFLOW,
+    GFX_POWER_NODE,
+    GFX_SMELTER,                       /* + working * 4 + part */
+    GFX_GENERATOR = GFX_SMELTER + 8,   /* + working */
+    GFX_COUNT = GFX_GENERATOR + 2
 };
 
 #define GFX_TILE_BYTES 64                 /* 8x8 at 8 bits per pixel */
@@ -60,6 +67,10 @@ int gfx_block_at(World *w, int x, int y);
 
 /* Sprites: 8x8 item icons and square cursors (16 or 32 px). */
 const uint8_t *gfx_item_sprite(ItemId item);
+
+/* Piece drawn (as a 16x16 sprite) on the tiles between two linked bridges:
+ * vertical = 0 for left/right links, 1 for up/down. */
+const uint8_t *gfx_bridge_segment(int vertical);
 
 /* Rotated sprites (art faces up): SPR_UNIT_PX square for units and turret
  * heads, SPR_BULLET_PX square for bullets. */
