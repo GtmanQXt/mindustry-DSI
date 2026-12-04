@@ -128,6 +128,15 @@ static void build_toolbar(uint8_t *out) {
             *gfx_px(out, GFX_ROTATE, x, y) = spr_ui_icons[SPR_UI_ROTATE][y * 16 + x] ? SPR_PAL_WHITE : bar;
             *gfx_px(out, GFX_TREE, x, y) = spr_ui_icons[SPR_UI_TREE][y * 16 + x] ? SPR_PAL_WHITE : lit;
         }
+    static const uint8_t menu_icon[6] = {
+        SPR_UI_PLAY, SPR_UI_TERRAIN, SPR_UI_DOWNLOAD, SPR_UI_SETTINGS, SPR_UI_INFO, SPR_UI_EXIT
+    };
+    for (int i = 0; i < 6; i++)
+        for (int sel = 0; sel < 2; sel++)
+            for (int y = 0; y < 16; y++)
+                for (int x = 0; x < 16; x++)
+                    *gfx_px(out, GFX_MENU_ICON + i * 2 + sel, x, y) =
+                        spr_ui_icons[menu_icon[i]][y * 16 + x] ? (sel ? accent : SPR_PAL_WHITE) : lit;
 
     /* strip tiles */
     uint8_t *strip = out + STRIP_FIRST_TILE * GFX_TILE_BYTES;

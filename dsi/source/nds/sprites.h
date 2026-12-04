@@ -32,6 +32,12 @@
 #define SPR_UI_CRAFTING 5
 #define SPR_UI_ROTATE 6
 #define SPR_UI_TREE 7
+#define SPR_UI_PLAY 8
+#define SPR_UI_TERRAIN 9
+#define SPR_UI_DOWNLOAD 10
+#define SPR_UI_SETTINGS 11
+#define SPR_UI_INFO 12
+#define SPR_UI_EXIT 13
 
 extern const uint16_t spr_palette[256];
 extern const uint8_t spr_floor[3][3][4][256];
@@ -66,6 +72,7 @@ extern const uint8_t spr_fx_hit[4][256];
 extern const uint8_t spr_rubble1[4][256];
 extern const uint8_t spr_rubble2[4][256];
 extern const uint8_t spr_rubble3[9][256];
-extern const uint8_t spr_ui_icons[8][256];
+extern const uint8_t spr_ui_icons[14][256];
+extern const uint8_t spr_logo[4][2048];
 
 #endif

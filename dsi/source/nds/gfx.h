@@ -49,11 +49,13 @@ enum {
     GFX_TAB = GFX_ICON + BLOCK_COUNT * 3,   /* + category * 2 + selected: category button */
     GFX_ROTATE = GFX_TAB + CAT_COUNT * 2,   /* rotate button */
     GFX_TREE,                          /* tech tree icon, on the button colour */
-    GFX_STRIP,                         /* 8x8 tiles, see STRIP_* */
+    GFX_MENU_ICON,                     /* + MENU_ICON_* * 2 + selected: title menu buttons */
+    GFX_STRIP = GFX_MENU_ICON + 6 * 2, /* 8x8 tiles, see STRIP_* */
     GFX_COUNT = GFX_STRIP + 5
 };
 
 enum { ICON_NORMAL = 0, ICON_SELECTED, ICON_LOCKED };
+enum { MENU_ICON_PLAY = 0, MENU_ICON_NEW, MENU_ICON_LOAD, MENU_ICON_SETTINGS, MENU_ICON_ABOUT, MENU_ICON_EXIT };
 
 /* 8x8 tiles inside GFX_STRIP, numbered from STRIP_FIRST_TILE: the resource
  * strip of the top screen (item icons and digits) and lines and buttons of

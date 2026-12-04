@@ -41,4 +41,7 @@ void fx_draw_decals(int cam_x, int cam_y);
 /* Forget all effects (new game / loaded game). */
 void fx_clear(void);
 
+/* Volume of every sound, 0..100 % (the options' "sound effects" volume). */
+void fx_set_volume(int percent);
+
 #endif

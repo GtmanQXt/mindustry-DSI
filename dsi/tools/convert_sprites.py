@@ -500,7 +500,19 @@ def build_effects(imgs):
 # Category order (turret, production, distribution, power, defense,
 # crafting; this port has no liquid, units, effect or logic blocks), then
 # the rotate and tech tree buttons. White shapes: stored as 16x16 masks.
-UI_ICONS = ["turret", "production", "distribution", "power", "defense", "crafting", "rotate", "tree"]
+UI_ICONS = ["turret", "production", "distribution", "power", "defense", "crafting", "rotate", "tree",
+            # title menu buttons (MenuFragment): continue, new game, load, settings, about, quit
+            "play", "terrain", "download", "settings", "info", "exit"]
+
+LOGO_W, LOGO_H = 232, 32   # sprites/ui/logo.png (768x107) scaled down
+
+
+def build_logo():
+    """The title logo as four 64x32 sprites (a 256x32 strip, logo centred)."""
+    logo = load("ui/logo").resize((LOGO_W, LOGO_H), Image.LANCZOS)
+    canvas = Image.new("RGBA", (256, 32), (0, 0, 0, 0))
+    canvas.alpha_composite(logo, ((256 - LOGO_W) // 2, 0))
+    return [canvas.crop((i * 64, 0, i * 64 + 64, 32)) for i in range(4)]
 
 
 def ui_icon_masks():
@@ -520,6 +532,7 @@ def ui_icon_masks():
 
 def main():
     imgs = build_images()
+    imgs["logo"] = build_logo()
     pal, unique = build_palette(flatten(list(imgs.values())))
     cache = {}
 
@@ -561,6 +574,7 @@ def main():
         ("spr_rubble2", [4, 256], conv(imgs["rubble"][1])),
         ("spr_rubble3", [9, 256], conv(imgs["rubble"][2])),
         ("spr_ui_icons", [len(UI_ICONS), 256], ui_icon_masks()),
+        ("spr_logo", [4, 64 * 32], conv(imgs["logo"])),
     ]
 
     h = [HEADER, "#ifndef MDSI_SPRITES_H\n#define MDSI_SPRITES_H\n\n#include <stdint.h>\n\n"]

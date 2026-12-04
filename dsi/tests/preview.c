@@ -329,6 +329,87 @@ static void bottom_screen(int cam_x, int cam_y, BlockId sel, int rotation, const
     fclose(f);
 }
 
+/* A bottom screen from 8x8 cells (tile indices) to a PPM. */
+static void cells_ppm(int cells[24][32], int scroll_y, const char *path) {
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    fprintf(f, "P6\n256 192\n255\n");
+    for (int y = 0; y < 192; y++)
+        for (int x = 0; x < 256; x++) {
+            int Y = (y + scroll_y) % 192;
+            put_rgb(f, pal[tile_px(cells[Y / 8][x / 8], x % 8, Y % 8)]);
+        }
+    fclose(f);
+}
+
+static void fill_cells(int cells[24][32], int tile) {
+    for (int r = 0; r < 24; r++)
+        for (int c = 0; c < 32; c++) cells[r][c] = tile;
+}
+
+static void put_icon(int cells[24][32], int col, int row, int gfx) {
+    for (int k = 0; k < 4; k++) cells[row + k / 2][col + k % 2] = gfx * 4 + k;
+}
+
+/* The title menu (like draw_title / draw_title_layer in main.c): the
+ * world with the logo on top, the buttons below. */
+static void title_screens(int x0, int y0) {
+    FILE *f = fopen("preview_title_top.ppm", "wb");
+    if (!f) return;
+    fprintf(f, "P6\n256 192\n255\n");
+    for (int y = 0; y < 192; y++)
+        for (int x = 0; x < 256; x++) {
+            int ly = y - 28;
+            uint8_t c = 0;
+            if (ly >= 0 && ly < 32) {
+                int piece = x / 64, lx = x % 64;
+                c = spr_logo[piece][((ly / 8) * 8 + lx / 8) * 64 + (ly % 8) * 8 + lx % 8];
+            }
+            if (c) put_rgb(f, pal[c]);
+            else {
+                uint8_t rgb[3];
+                rgb_at(x0 + x, y0 + y, rgb);
+                fwrite(rgb, 1, 3, f);
+            }
+        }
+    fclose(f);
+
+    static const char *items[6] = { "Continuar", "Nueva partida", "Cargar partida", "Opciones", "Acerca de", "Salir" };
+    int cells[24][32];
+    fill_cells(cells, GFX_BAR * 4);
+    for (int i = 0; i < 6; i++) {
+        int row = 4 + i * 3;
+        for (int r = row; r < row + 2; r++)
+            for (int c = 5; c < 27; c++) cells[r][c] = STRIP_FIRST_TILE + STRIP_BUTTON;
+        put_icon(cells, 6, row, GFX_MENU_ICON + i * 2 + (i == 0));
+    }
+    cells_ppm(cells, 4, "preview_title_bottom.ppm");
+    f = fopen("preview_title_bottom.txt", "w");
+    if (!f) return;
+    fprintf(f, "1 9 MINDUSTRY DSi\n");
+    for (int i = 0; i < 6; i++) fprintf(f, "%d 8 %c%s\n", 4 + i * 3, i == 0 ? '>' : ' ', items[i]);
+    fprintf(f, "23 0  pre-alfa - port de Mindustry\n");
+    fclose(f);
+
+    /* the options (draw_options / draw_options_layer) */
+    fill_cells(cells, GFX_BAR * 4);
+    for (int c = 1; c < 31; c++) cells[3][c] = STRIP_FIRST_TILE + STRIP_BUTTON;
+    cells_ppm(cells, 0, "preview_options_bottom.ppm");
+    f = fopen("preview_options_bottom.txt", "w");
+    if (!f) return;
+    static const char *opts[7][2] = {
+        { "Volumen efectos", "80%" }, { "Autoguardado", "Si" }, { "Juego en tactil", "No" },
+        { "Mostrar FPS", "No" }, { "Velocidad cursor", "Normal" }, { "Restablecer", "" }, { "Volver", "" },
+    };
+    fprintf(f, "0 0  OPCIONES\n");
+    for (int i = 0; i < 7; i++) {
+        if (opts[i][1][0]) fprintf(f, "%d 1  %-17s< %-7s>\n", 3 + i * 2, opts[i][0], opts[i][1]);
+        else fprintf(f, "%d 1  %s\n", 3 + i * 2, opts[i][0]);
+    }
+    fprintf(f, "21 0  Se guardan en mindustry-dsi.cfg\n22 0  Arriba/abajo, izq./der. o toca\n23 0  B: volver\n");
+    fclose(f);
+}
+
 /* The blocks added later: bridge over walls, overflow gates, power and the
  * silicon smelter, large walls. Run for a while so things move. */
 static void blocks_scene(void) {
@@ -458,6 +539,7 @@ int main(void) {
 
     render((cx - 12) * 16, (cy - 11) * 16, "preview.ppm");
     top_screen(64, 56, "preview_top.ppm");
+    title_screens(64, 56);
     w.unlocked[BLOCK_JUNCTION] = w.unlocked[BLOCK_ROUTER] = 1;
     bottom_screen((cx - 12) * 16 + 64, (cy - 11) * 16 + 56, BLOCK_CONVEYOR, 0, "preview_bottom.ppm", "preview_bottom.txt");
     printf("enemigos vivos: %d, balas: ", world_unit_count(&w, TEAM_CRUX));

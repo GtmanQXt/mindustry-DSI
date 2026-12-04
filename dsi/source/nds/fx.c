@@ -78,6 +78,10 @@ void fx_clear(void) {
 
 /* Sound.at(): quieter far from the screen centre, panned left/right.
  * The same sound starts at most once every 3 frames. */
+static int master_volume = 100;   /* percent, from the options */
+
+void fx_set_volume(int percent) { master_volume = percent; }
+
 static void play(int sfx, int px, int py, int cam_x, int cam_y, int volume) {
     if (frames - last_played[sfx] < 3) return;
     int dx = px - cam_x - SCREEN_W / 2, dy = py - cam_y - SCREEN_H / 2;
@@ -90,7 +94,7 @@ static void play(int sfx, int px, int py, int cam_x, int cam_y, int volume) {
         .id = (mm_word)sfx,
         .rate = 1024,
         .handle = 0,
-        .volume = (mm_byte)(volume * (fall - dist) / fall),
+        .volume = (mm_byte)(volume * (fall - dist) / fall * master_volume / 100),
         .panning = (mm_byte)(pan < 0 ? 0 : pan > 255 ? 255 : pan),
     };
     mmEffectEx(&e);
@@ -100,7 +104,7 @@ void fx_ui_sound(int which) {
     static const int ids[] = { SFX_PLACE, SFX_REMOVE, SFX_BUTTON };
     if (frames - last_played[ids[which]] < 3) return;
     last_played[ids[which]] = frames;
-    mm_sound_effect e = { .id = (mm_word)ids[which], .rate = 1024, .handle = 0, .volume = 160, .panning = 128 };
+    mm_sound_effect e = { .id = (mm_word)ids[which], .rate = 1024, .handle = 0, .volume = (mm_byte)(160 * master_volume / 100), .panning = 128 };
     mmEffectEx(&e);
 }
 
@@ -156,7 +160,7 @@ void fx_event(const WorldEvent *e, int cam_x, int cam_y) {
             play(SFX_CORE_EXPLODE, px, py, cam_x, cam_y, 255);
             break;
         case EV_WAVE: {
-            mm_sound_effect s = { .id = SFX_WAVE, .rate = 1024, .handle = 0, .volume = 200, .panning = 128 };
+            mm_sound_effect s = { .id = SFX_WAVE, .rate = 1024, .handle = 0, .volume = (mm_byte)(200 * master_volume / 100), .panning = 128 };
             mmEffectEx(&s);
             break;
         }

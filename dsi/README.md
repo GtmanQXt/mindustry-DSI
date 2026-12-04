@@ -8,6 +8,8 @@ original, que usamos como base y referencia.
 
 ![Vista previa más amplia del mapa](docs/preview.png)
 
+![El menú de inicio y las opciones](docs/preview_menus.png)
+
 ![Bloques de distribución, energía y la fundidora de silicio](docs/preview_blocks.png)
 
 *Vista previa generada en PC con el mismo código del mundo y de gráficos que usa la ROM (`make -C tests preview`).*
@@ -79,12 +81,18 @@ Lo que ya funciona:
 - **Sprites originales de Mindustry** convertidos a la DS: suelos con 3 variantes, menas, rocas,
   cintas animadas, taladro con el rotor girando y el color del mineral, núcleo con el color del equipo e iconos de items.
 - **Guardar y cargar** en la tarjeta SD (o la flashcard), en `mindustry-dsi.sav` junto a la ROM:
-  - Menú de pausa con START: continuar, rama de tecnología, llamar oleada, guardar, cargar, nueva partida
-    y guardar y salir.
+  - Menú de pausa con START: continuar, rama de tecnología, llamar oleada, guardar, cargar, opciones y
+    guardar y salir al menú.
   - Guardado automático al llegar cada oleada, como el autoguardado del original.
   - Al encender, se carga la última partida guardada.
   - El archivo se escribe primero en uno temporal, así un apagón no deja un guardado a medias. Un
     archivo dañado o de otra versión se rechaza sin tocar la partida en curso.
+- **Menú de inicio**, como el del original: el logo de Mindustry sobre el mapa, que la cámara recorre
+  despacio, y los botones con los iconos del juego: continuar la última partida, nueva partida, cargar,
+  opciones, acerca de y salir.
+- **Opciones** (se guardan en `mindustry-dsi.cfg` en la tarjeta): volumen de los efectos, autoguardado,
+  jugar con el juego en la pantalla táctil (entonces se construye tocando el mapa y arrastrando, y el
+  panel pasa arriba), mostrar los FPS y la velocidad del cursor. Se abren desde el inicio o la pausa.
 - **Pantalla superior**: el juego, con scroll suave, y abajo una franja con la cantidad de cada material
   del núcleo.
 - **Pantalla inferior (táctil)**:
@@ -119,7 +127,9 @@ Lo que ya funciona:
 | SELECT | Cambiar el item del clasificador |
 | A sobre un clasificador | Configurarlo con el filtro elegido |
 | A (tras perder) | Nueva partida en otro mapa |
-| START | Pausa: rama de tecnología, llamar la oleada ahora, guardar, cargar, nueva partida, salir |
+| START | Pausa: rama de tecnología, llamar la oleada ahora, guardar, cargar, opciones, salir al menú |
+| Menús | Cruceta + A, o tocar; B vuelve. En las opciones, izquierda/derecha cambia el valor |
+| Tocar el mapa (opción «Juego en táctil») | Construir ahí; arrastrar sigue construyendo; con B pulsado, quitar |
 
 ## Compilar
 

@@ -1,7 +1,8 @@
 # Mindustry DSi - joins tests/preview_top.ppm and preview_bottom.ppm (plus its
 # text, drawn with the same 8x8 cells of the game's font as the ROM) into
 # docs/preview_screens.png:
-#     python3 tools/compose_preview.py tests docs/preview_screens.png
+#     python3 tools/compose_preview.py tests docs/preview_screens.png [top bottom]
+# (top / bottom: other preview names, e.g. preview_title_top preview_title_bottom)
 # This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.
 import os
 import sys
@@ -12,16 +13,18 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import convert_font  # noqa: E402
 
 d, out = sys.argv[1], sys.argv[2]
+top_name = sys.argv[3] if len(sys.argv) > 3 else "preview_top"
+bottom_name = sys.argv[4] if len(sys.argv) > 4 else "preview_bottom"
 S = 2
 font = convert_font.load_font()
 pal = []
 for v in convert_font.palette():
     pal.append(((v & 31) << 3, ((v >> 5) & 31) << 3, ((v >> 10) & 31) << 3))
 
-top = Image.open(os.path.join(d, "preview_top.ppm")).convert("RGB")
-bot = Image.open(os.path.join(d, "preview_bottom.ppm")).convert("RGB")
+top = Image.open(os.path.join(d, top_name + ".ppm")).convert("RGB")
+bot = Image.open(os.path.join(d, bottom_name + ".ppm")).convert("RGB")
 cache = {}
-with open(os.path.join(d, "preview_bottom.txt")) as f:
+with open(os.path.join(d, bottom_name + ".txt")) as f:
     for ln in f:
         r, c, t = ln.rstrip("\n").split(" ", 2)
         for i, ch in enumerate(t):

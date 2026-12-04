@@ -20,4 +20,4 @@ preview_tool: preview.c ../source/nds/gfx.c ../source/nds/sprites.c ../source/nd
 	$(CC) $(CFLAGS) -o $@ preview.c ../source/nds/gfx.c ../source/nds/sprites.c ../source/nds/font.c $(CORE)
 
 clean:
-	rm -f test_save.sav preview_blocks.ppm preview_top.ppm preview_bottom.ppm preview_bottom.txt test_core preview_tool preview.ppm
+	rm -f test_save.sav preview_blocks.ppm preview_top.ppm preview_bottom.ppm preview_bottom.txt preview_title_*.ppm preview_title_*.txt preview_options_* test_core preview_tool preview.ppm

@@ -103,15 +103,43 @@ static int storage_ok;            /* the SD/flashcard could be mounted */
 static int saved_wave = -1;       /* wave of the last autosave */
 
 /* What the bottom screen shows. */
-enum { SCREEN_GAME, SCREEN_TECH, SCREEN_PAUSE };
+enum { SCREEN_GAME, SCREEN_TECH, SCREEN_PAUSE, SCREEN_TITLE, SCREEN_OPTIONS, SCREEN_ABOUT };
+
+/* What the program is doing: the title menu (the original's MenuFragment)
+ * and its dialogs, or playing. */
+enum { ST_TITLE, ST_OPTIONS, ST_ABOUT, ST_GAME };
+static int app_state = ST_TITLE;
+static int has_game;              /* there is a game to continue */
+
+/* Options (the original's settings dialog), saved in SETTINGS_PATH */
+typedef struct {
+    int sfx_volume;               /* percent, steps of 10 */
+    int autosave;                 /* save when each wave arrives */
+    int swap_screens;             /* the game on the touch screen */
+    int show_fps;
+    int cursor_speed;             /* key repeat: 0 slow, 1 normal, 2 fast */
+} Options;
+static const Options default_options = { 100, 1, 0, 0, 1 };
+static Options opt = { 100, 1, 0, 0, 1 };
+static int fps = 60;
+
+static u16 *vram_logo[4];         /* title logo, four 64x32 sprites */
+static uint32_t menu_frames;      /* drives the title's camera */
+
+static void draw_title_layer(void);
+static void draw_options_layer(void);
+static void draw_title(void);
+static void draw_options(void);
+static void draw_about(void);
+static int screens_swapped(void);
 static int shown_screen = -1;     /* the one the console holds now */
 
 /* Pause menu (START), like the original's pause dialog. */
 static int paused, pause_sel;
-enum { PAUSE_RESUME, PAUSE_TECH, PAUSE_WAVE, PAUSE_SAVE, PAUSE_LOAD, PAUSE_NEW, PAUSE_QUIT, PAUSE_COUNT };
+enum { PAUSE_RESUME, PAUSE_TECH, PAUSE_WAVE, PAUSE_SAVE, PAUSE_LOAD, PAUSE_OPTIONS, PAUSE_QUIT, PAUSE_COUNT };
 static const char *pause_items[PAUSE_COUNT] = {
     "Continuar", "Rama de tecnologia", "Llamar oleada ahora", "Guardar partida", "Cargar partida",
-    "Nueva partida", "Guardar y salir"
+    "Opciones", "Guardar y salir al menu"
 };
 #define PAUSE_ROW 3
 
@@ -295,6 +323,10 @@ static void video_init(void) {
         vram_bridge_seg[i] = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
         vram_copy(vram_bridge_seg[i], gfx_bridge_segment(i), 16 * 16);
     }
+    for (int i = 0; i < 4; i++) {
+        vram_logo[i] = oamAllocateGfx(&oamMain, SpriteSize_64x32, SpriteColorFormat_256Color);
+        vram_copy(vram_logo[i], spr_logo[i], 64 * 32);
+    }
     for (int i = 0; i < BULLET_TYPE_COUNT; i++) {
         vram_bullet[i] = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
         vram_copy(vram_bullet[i], gfx_bullet_sprite(i), SPR_BULLET_PX * SPR_BULLET_PX);
@@ -360,6 +392,10 @@ static void draw_map(void) {
  * digits for each item. */
 static void draw_strip(void) {
     u16 *row = map_ui + STRIP_ROW * 32;
+    if (app_state != ST_GAME) {   /* the title shows the whole world */
+        for (int c = 0; c < 32; c++) row[c] = 0;
+        return;
+    }
     for (int c = 0; c < 32; c++) row[c] = STRIP_FIRST_TILE + STRIP_BLANK;
     for (int i = ITEM_COPPER; i < ITEM_COUNT; i++) {
         int col = 1 + (i - 1) * 5;
@@ -399,6 +435,14 @@ static void draw_sprites(void) {
     oamClear(&oamMain, 0, 128);
     set_rotation_matrices();
 
+    if (app_state != ST_GAME) {
+        /* the title: the Mindustry logo over the world */
+        for (int i = 0; i < 4; i++)
+            oamSet(&oamMain, i, i * 64, 28, 0, 0, SpriteSize_64x32, SpriteColorFormat_256Color,
+                   vram_logo[i], -1, false, false, false, false, false);
+        sprite_id = 4;
+        return;
+    }
     BlockId sel = build_menu[selected];
     int big = block_defs[sel].size > 1;
     int valid = world_can_place(&world, sel, cur_x, cur_y) == BUILD_OK;
@@ -523,7 +567,11 @@ static int icon_state(BlockId b, int is_selected) {
 /* The panel layer (BG1) of a screen. */
 static void draw_sub_layer(int screen) {
     for (int i = 0; i < 32 * 24; i++) map_sub[i] = SUB_TILE(GFX_BAR, 0);
-    if (screen == SCREEN_PAUSE) return;
+    /* the title's buttons are 2 rows tall: 4 px up, the label is centred */
+    bgSetScroll(bg_sub, 0, screen == SCREEN_TITLE ? 4 : 0);
+    if (screen == SCREEN_TITLE) draw_title_layer();
+    if (screen == SCREEN_OPTIONS) draw_options_layer();
+    if (screen >= SCREEN_PAUSE) return;
     for (int r = BUTTON_ROW; r < 24; r++)
         for (int c = 0; c < BUTTON_W; c++) map_sub[r * 32 + c] = SUB_STRIP(STRIP_BUTTON);
     if (screen == SCREEN_GAME) sub_icon(0, BUTTON_ROW, GFX_TREE);
@@ -571,7 +619,7 @@ static void update_minimap(void) {
 /* Units and the camera's view over the minimap. */
 static void draw_sub_sprites(void) {
     oamClear(&oamSub, 0, 128);
-    if (paused || tech_open) return;
+    if (paused || tech_open || app_state != ST_GAME) return;
     int id = 0, ox = MINI_COL * 8, oy = MINI_ROW * 8;
     oamSet(&oamSub, id++, ox + cam_x / 8, oy + cam_y / 8, 0, 0, SpriteSize_32x32, SpriteColorFormat_256Color,
            sub_frame, -1, false, false, false, false, false);
@@ -714,7 +762,9 @@ static void draw_game_text(void) {
     for (int i = 0; i < 3; i++) cell(PANEL_TEXT_ROW + 5 + i, PANEL_COL, PANEL_W, info[i]);
     cell(PANEL_TEXT_ROW + 8, PANEL_COL, PANEL_W, "");
     cell(PANEL_TEXT_ROW + 9, PANEL_COL, PANEL_W, "");
-    cell(PANEL_TEXT_ROW + 10, PANEL_COL, PANEL_W, "START: pausa");
+    if (opt.show_fps) snprintf(buf, sizeof(buf), "FPS %d", fps);
+    else snprintf(buf, sizeof(buf), "START: pausa");
+    cell(PANEL_TEXT_ROW + 10, PANEL_COL, PANEL_W, buf);
 
     /* status, under the minimap */
     int secs = world.wave_timer / 60;
@@ -749,14 +799,19 @@ static void draw_game_text(void) {
 }
 
 static void draw_ui(void) {
-    int screen = paused ? SCREEN_PAUSE : tech_open ? SCREEN_TECH : SCREEN_GAME;
+    int screen = app_state == ST_TITLE ? SCREEN_TITLE : app_state == ST_OPTIONS ? SCREEN_OPTIONS
+               : app_state == ST_ABOUT ? SCREEN_ABOUT
+               : paused ? SCREEN_PAUSE : tech_open ? SCREEN_TECH : SCREEN_GAME;
     if (screen != shown_screen) {
         consoleClear();
         shown_screen = screen;
         ui_dirty = 1;
     }
     if (ui_dirty) draw_sub_layer(screen);
-    if (screen == SCREEN_PAUSE) draw_pause();
+    if (screen == SCREEN_TITLE) draw_title();
+    else if (screen == SCREEN_OPTIONS) draw_options();
+    else if (screen == SCREEN_ABOUT) draw_about();
+    else if (screen == SCREEN_PAUSE) draw_pause();
     else if (screen == SCREEN_TECH) draw_tech();
     else draw_game_text();
     ui_dirty = 0;
@@ -915,7 +970,297 @@ static SaveResult load_game(void) {
 }
 
 
-/* returns 0 when the player wants to quit */
+
+/* ------------------------------------------------------------------ */
+/* Settings (the original's settings dialog), kept on the card         */
+/* ------------------------------------------------------------------ */
+
+#define SETTINGS_PATH "mindustry-dsi.cfg"
+
+static const char *const speed_labels[3] = { "Lenta", "Normal", "Rapida" };
+
+static void apply_settings(void) {
+    fx_set_volume(opt.sfx_volume);
+    static const u8 delay[3] = { 20, 15, 10 }, repeat[3] = { 8, 5, 3 };
+    keysSetRepeat(delay[opt.cursor_speed], repeat[opt.cursor_speed]);
+}
+
+static void load_settings(void) {
+    if (!storage_ok) return;
+    FILE *f = fopen(SETTINGS_PATH, "r");
+    if (!f) return;
+    char key[32];
+    int value;
+    while (fscanf(f, " %31[^=]=%d", key, &value) == 2) {
+        if (!strcmp(key, "sfx") && value >= 0 && value <= 100) opt.sfx_volume = value / 10 * 10;
+        else if (!strcmp(key, "autosave")) opt.autosave = value != 0;
+        else if (!strcmp(key, "swap")) opt.swap_screens = value != 0;
+        else if (!strcmp(key, "fps")) opt.show_fps = value != 0;
+        else if (!strcmp(key, "cursor") && value >= 0 && value < 3) opt.cursor_speed = value;
+    }
+    fclose(f);
+}
+
+static int save_settings(void) {
+    if (!storage_ok) return 0;
+    FILE *f = fopen(SETTINGS_PATH, "w");
+    if (!f) return 0;
+    fprintf(f, "sfx=%d\nautosave=%d\nswap=%d\nfps=%d\ncursor=%d\n", opt.sfx_volume, opt.autosave,
+            opt.swap_screens, opt.show_fps, opt.cursor_speed);
+    return fclose(f) == 0;
+}
+
+/* The world goes on the touch screen only while playing with that
+ * option on; menus always use the touch screen. */
+static int screens_swapped(void) {
+    return app_state == ST_GAME && opt.swap_screens && !paused && !tech_open;
+}
+
+static void apply_screens(void) {
+    static int swapped = -1;
+    int s = screens_swapped();
+    if (s == swapped) return;
+    swapped = s;
+    if (s) lcdMainOnBottom();
+    else lcdMainOnTop();
+}
+
+/* ------------------------------------------------------------------ */
+/* Title menu, options and about                                       */
+/* ------------------------------------------------------------------ */
+
+enum { TITLE_CONTINUE, TITLE_NEW, TITLE_LOAD, TITLE_OPTIONS, TITLE_ABOUT, TITLE_QUIT, TITLE_COUNT };
+static const char *const title_items[TITLE_COUNT] = {
+    "Continuar", "Nueva partida", "Cargar partida", "Opciones", "Acerca de", "Salir"
+};
+#define TITLE_ROW 4            /* buttons: 2 rows each, one row apart */
+#define TITLE_COL 5
+#define TITLE_W   22
+static int title_sel;
+
+enum { OPT_SFX, OPT_AUTOSAVE, OPT_SWAP, OPT_FPS, OPT_CURSOR, OPT_RESET, OPT_BACK, OPT_COUNT };
+#define OPT_ROW 3
+static int opt_sel, options_from_pause;
+static const char *options_message = "";
+
+static void draw_title_layer(void) {
+    for (int i = 0; i < TITLE_COUNT; i++) {
+        int row = TITLE_ROW + i * 3;
+        for (int r = row; r < row + 2; r++)
+            for (int c = TITLE_COL; c < TITLE_COL + TITLE_W; c++) map_sub[r * 32 + c] = SUB_STRIP(STRIP_BUTTON);
+        sub_icon(TITLE_COL + 1, row, GFX_MENU_ICON + i * 2 + (i == title_sel));
+    }
+}
+
+static void draw_title(void) {
+    char buf[40];
+    line(0, "");
+    line(1, "         MINDUSTRY DSi");
+    line(2, "");
+    for (int i = 0; i < TITLE_COUNT; i++) {
+        int row = TITLE_ROW + i * 3;
+        const char *label = title_items[i];
+        if (i == TITLE_CONTINUE && !has_game) label = "Continuar (no hay)";
+        snprintf(buf, sizeof(buf), "%c%s", i == title_sel ? '>' : ' ', label);
+        cell(row, TITLE_COL + 3, TITLE_W - 3, buf);
+        cell(row + 1, TITLE_COL + 3, TITLE_W - 3, "");
+    }
+    snprintf(buf, sizeof(buf), " %s", message);
+    line(22, buf);
+    line(23, " pre-alfa - port de Mindustry");
+}
+
+static void opt_value(int i, char *buf, int n) {
+    switch (i) {
+        case OPT_SFX:      snprintf(buf, (size_t)n, "%d%%", opt.sfx_volume); break;
+        case OPT_AUTOSAVE: snprintf(buf, (size_t)n, "%s", opt.autosave ? "Si" : "No"); break;
+        case OPT_SWAP:     snprintf(buf, (size_t)n, "%s", opt.swap_screens ? "Si" : "No"); break;
+        case OPT_FPS:      snprintf(buf, (size_t)n, "%s", opt.show_fps ? "Si" : "No"); break;
+        case OPT_CURSOR:   snprintf(buf, (size_t)n, "%s", speed_labels[opt.cursor_speed]); break;
+        default:           buf[0] = 0; break;
+    }
+}
+
+static void draw_options_layer(void) {
+    for (int i = 0; i < OPT_COUNT; i++) {
+        int row = OPT_ROW + i * 2;
+        for (int c = 1; c < 31; c++)
+            map_sub[row * 32 + c] = i == opt_sel ? SUB_STRIP(STRIP_BUTTON) : SUB_TILE(GFX_BAR, 0);
+    }
+}
+
+static void draw_options(void) {
+    static const char *const names[OPT_COUNT] = {
+        "Volumen efectos", "Autoguardado", "Juego en tactil", "Mostrar FPS", "Velocidad cursor",
+        "Restablecer", "Volver"
+    };
+    char buf[40], value[16];
+    line(0, " OPCIONES");
+    line(1, "");
+    line(2, "");
+    for (int i = 0; i < OPT_COUNT; i++) {
+        opt_value(i, value, sizeof(value));
+        if (value[0]) snprintf(buf, sizeof(buf), " %-17s< %-7s>", names[i], value);
+        else snprintf(buf, sizeof(buf), " %s", names[i]);
+        cell(OPT_ROW + i * 2, 1, 30, buf);
+        line(OPT_ROW + i * 2 + 1, "");
+    }
+    for (int r = OPT_ROW + OPT_COUNT * 2; r < 20; r++) line(r, "");
+    snprintf(buf, sizeof(buf), " %s", options_message);
+    line(20, buf);
+    line(21, storage_ok ? " Se guardan en " SETTINGS_PATH : " Sin tarjeta SD: no se guardan");
+    line(22, " Arriba/abajo, izq./der. o toca");
+    line(23, " B: volver");
+}
+
+static void draw_about(void) {
+    static const char *const text[24] = {
+        " ACERCA DE",
+        "",
+        " Mindustry DSi (pre-alfa)",
+        "",
+        " Port para Nintendo DSi y DS de",
+        " Mindustry, de Anuken y sus",
+        " colaboradores:",
+        " github.com/Anuken/Mindustry",
+        "",
+        " Reescrito en C con devkitARM,",
+        " libnds y maxmod.",
+        "",
+        " Sprites, sonidos y tipografia",
+        " son los del juego original.",
+        "",
+        " Software libre bajo la licencia",
+        " GNU GPL v3, como el original.",
+        "", "", "", "", "",
+        "",
+        " Toca o pulsa B para volver",
+    };
+    for (int r = 0; r < 24; r++) line(r, text[r]);
+}
+
+static void open_options(int from_pause) {
+    app_state = ST_OPTIONS;
+    options_from_pause = from_pause;
+    opt_sel = 0;
+    options_message = "";
+    ui_dirty = 1;
+}
+
+static void close_options(void) {
+    options_message = "";
+    if (storage_ok && !save_settings()) message = "No se pudieron guardar las opciones";
+    app_state = options_from_pause ? ST_GAME : ST_TITLE;   /* the pause menu stays open */
+    ui_dirty = 1;
+}
+
+static void change_option(int i, int step) {
+    switch (i) {
+        case OPT_SFX:
+            opt.sfx_volume += step * 10;
+            opt.sfx_volume = opt.sfx_volume < 0 ? 0 : opt.sfx_volume > 100 ? 100 : opt.sfx_volume;
+            break;
+        case OPT_AUTOSAVE: opt.autosave ^= 1; break;
+        case OPT_SWAP:     opt.swap_screens ^= 1; break;
+        case OPT_FPS:      opt.show_fps ^= 1; break;
+        case OPT_CURSOR:   opt.cursor_speed = (opt.cursor_speed + 3 + step) % 3; break;
+        case OPT_RESET:
+            opt = default_options;
+            options_message = "Valores por defecto";
+            break;
+        case OPT_BACK:
+            close_options();
+            break;
+    }
+    apply_settings();
+    fx_ui_sound(FX_SOUND_BUTTON);   /* also lets the player hear the volume */
+    ui_dirty = 1;
+}
+
+static void options_input(u32 down, u32 rep) {
+    if (down & (KEY_B | KEY_START)) { fx_ui_sound(FX_SOUND_BUTTON); close_options(); return; }
+    if (rep & KEY_UP)   { opt_sel = (opt_sel + OPT_COUNT - 1) % OPT_COUNT; ui_dirty = 1; }
+    if (rep & KEY_DOWN) { opt_sel = (opt_sel + 1) % OPT_COUNT; ui_dirty = 1; }
+    if (rep & KEY_LEFT)  change_option(opt_sel, -1);
+    if (rep & KEY_RIGHT) change_option(opt_sel, 1);
+    if (down & KEY_A) change_option(opt_sel, 1);
+    if (down & KEY_TOUCH) {
+        touchPosition touch;
+        touchRead(&touch);
+        int row = touch.py / 8, i = (row - OPT_ROW) / 2;
+        if (row < OPT_ROW || i >= OPT_COUNT || (row - OPT_ROW) % 2) return;
+        opt_sel = i;
+        /* "<" and the left of the value lower it; the rest raises it */
+        int col = touch.px / 8;
+        change_option(i, col >= 19 && col < 24 ? -1 : 1);
+    }
+}
+
+static void enter_game(void) {
+    app_state = ST_GAME;
+    has_game = 1;
+    paused = tech_open = 0;
+    ui_dirty = 1;
+}
+
+/* returns 0 to quit */
+static int title_input(u32 down, u32 rep) {
+    int choose = -1;
+    if (rep & KEY_UP)   { title_sel = (title_sel + TITLE_COUNT - 1) % TITLE_COUNT; ui_dirty = 1; }
+    if (rep & KEY_DOWN) { title_sel = (title_sel + 1) % TITLE_COUNT; ui_dirty = 1; }
+    if (down & KEY_A) choose = title_sel;
+    if (down & KEY_TOUCH) {
+        touchPosition touch;
+        touchRead(&touch);
+        int row = (touch.py + 4) / 8, col = touch.px / 8, i = (row - TITLE_ROW) / 3;   /* layer is 4 px up */
+        if (row >= TITLE_ROW && i < TITLE_COUNT && (row - TITLE_ROW) % 3 < 2 && col >= TITLE_COL &&
+            col < TITLE_COL + TITLE_W)
+            choose = title_sel = i;
+    }
+    if (choose < 0) return 1;
+    fx_ui_sound(FX_SOUND_BUTTON);
+    ui_dirty = 1;
+    switch (choose) {
+        case TITLE_CONTINUE:
+            if (has_game) enter_game();
+            else message = "No hay partida: empieza una nueva";
+            break;
+        case TITLE_NEW:
+            new_game();
+            enter_game();
+            break;
+        case TITLE_LOAD: {
+            SaveResult r = load_game();
+            message = r == SAVE_OK ? "Partida cargada" : save_result_text(r);
+            if (r == SAVE_OK) enter_game();
+            break;
+        }
+        case TITLE_OPTIONS:
+            open_options(0);
+            break;
+        case TITLE_ABOUT:
+            app_state = ST_ABOUT;
+            break;
+        case TITLE_QUIT:
+            return 0;
+    }
+    return 1;
+}
+
+/* back to the title menu, saving the game first */
+static void quit_to_title(void) {
+    if (storage_ok && !world.game_over && save_game() != SAVE_OK) {
+        message = "No se pudo guardar; no salgo";
+        return;
+    }
+    if (world.game_over) has_game = 0;
+    paused = tech_open = 0;
+    app_state = ST_TITLE;
+    title_sel = has_game ? TITLE_CONTINUE : TITLE_NEW;
+    message = storage_ok && has_game ? "Partida guardada" : "";
+    ui_dirty = 1;
+}
+
 static int pause_input(u32 down, u32 rep) {
     int choose = -1;
     if (rep & KEY_UP)   { pause_sel = (pause_sel + PAUSE_COUNT - 1) % PAUSE_COUNT; ui_dirty = 1; }
@@ -954,14 +1299,11 @@ static int pause_input(u32 down, u32 rep) {
             if (r == SAVE_OK) paused = 0;
             break;
         }
-        case PAUSE_NEW:
-            new_game();
-            paused = 0;
+        case PAUSE_OPTIONS:
+            open_options(1);
             break;
         case PAUSE_QUIT:
-            if (!storage_ok || world.game_over) return 0;
-            if (save_game() == SAVE_OK) return 0;
-            message = "No se pudo guardar; no salgo";
+            quit_to_title();
             break;
     }
     return 1;
@@ -969,11 +1311,38 @@ static int pause_input(u32 down, u32 rep) {
 
 
 static int touching_minimap;   /* the stylus went down on the minimap and is still there */
+static int touching_world;     /* the same, on the world (game on the touch screen) */
+
+/* Game on the touch screen: tap to build there (with B held, to remove),
+ * drag to keep going; belts follow the stylus. */
+static void world_touch(u32 down, u32 held) {
+    if (!(held & KEY_TOUCH)) { touching_world = 0; return; }
+    touchPosition touch;
+    touchRead(&touch);
+    if (touch.py >= MAP_H) return;
+    int tx = (cam_x + touch.px) / TILE_PX, ty = (cam_y + touch.py) / TILE_PX;
+    if (down & KEY_TOUCH) {
+        touching_world = 1;
+        cur_x = tx;
+        cur_y = ty;
+        if (held & KEY_B) remove_at_cursor();
+        else try_place(cur_x, cur_y, 0);
+        return;
+    }
+    if (!touching_world) return;
+    /* walk to the stylus one tile at a time, so belts stay connected */
+    for (int n = 0; n < 4 && (tx != cur_x || ty != cur_y); n++) {
+        int dx = tx - cur_x, dy = ty - cur_y;
+        int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+        step_cursor(ax >= ay ? (dx > 0 ? 0 : 2) : (dy > 0 ? 3 : 1), !(held & KEY_B), held & KEY_B);
+    }
+}
 
 /* Stylus on the bottom screen: the minimap moves the cursor (and the ship
  * and the camera) there; the panel chooses a block or rotates; the button
  * opens the tech tree. */
 static void handle_touch(u32 down, u32 held) {
+    if (screens_swapped()) { world_touch(down, held); return; }
     if (!(held & KEY_TOUCH)) { touching_minimap = 0; return; }
     touchPosition touch;
     touchRead(&touch);
@@ -1018,6 +1387,16 @@ static int handle_input(void) {
     scanKeys();
     u32 down = keysDown(), held = keysHeld(), rep = keysDownRepeat();
 
+    if (app_state == ST_TITLE) return title_input(down, rep);
+    if (app_state == ST_OPTIONS) { options_input(down, rep); return 1; }
+    if (app_state == ST_ABOUT) {
+        if (down & (KEY_A | KEY_B | KEY_START | KEY_TOUCH)) {
+            app_state = ST_TITLE;
+            fx_ui_sound(FX_SOUND_BUTTON);
+            ui_dirty = 1;
+        }
+        return 1;
+    }
     if (paused) return pause_input(down, rep);
     if (tech_open) { tech_input(down, rep); return 1; }
     if (down & KEY_START) {
@@ -1053,7 +1432,23 @@ static int handle_input(void) {
 /* The camera follows the cursor when it gets near an edge of the view. */
 #define CAM_MARGIN_X (3 * TILE_PX)
 #define CAM_MARGIN_Y (2 * TILE_PX)
+static void clamp_camera(void) {
+    if (cam_x < 0) cam_x = 0;
+    if (cam_y < 0) cam_y = 0;
+    if (cam_x > WORLD_W * TILE_PX - SCREEN_W) cam_x = WORLD_W * TILE_PX - SCREEN_W;
+    if (cam_y > WORLD_H * TILE_PX - MAP_H) cam_y = WORLD_H * TILE_PX - MAP_H;
+}
+
 static void update_camera(void) {
+    if (app_state != ST_GAME) {
+        /* the title: a slow loop around the core, like the menu's background */
+        int a = (int)(menu_frames++ / 6) & 255;
+        cam_x = world.core_x * TILE_PX + 8 - SCREEN_W / 2 + trig_cos(a) * 9 * TILE_PX / 4096;
+        cam_y = world.core_y * TILE_PX + 8 - MAP_H / 2 + trig_sin(a) * 6 * TILE_PX / 4096;
+        clamp_camera();
+        return;
+    }
+    if (touching_world) { clamp_camera(); return; }   /* the world stays under the stylus */
     int px = cur_x * TILE_PX, py = cur_y * TILE_PX;
     int tx = cam_x, ty = cam_y;
     if (px < cam_x + CAM_MARGIN_X) tx = px - CAM_MARGIN_X;
@@ -1064,10 +1459,7 @@ static void update_camera(void) {
     int sx = (tx - cam_x) / 4, sy = (ty - cam_y) / 4;
     cam_x += sx ? sx : (tx > cam_x) - (tx < cam_x);
     cam_y += sy ? sy : (ty > cam_y) - (ty < cam_y);
-    if (cam_x < 0) cam_x = 0;
-    if (cam_y < 0) cam_y = 0;
-    if (cam_x > WORLD_W * TILE_PX - SCREEN_W) cam_x = WORLD_W * TILE_PX - SCREEN_W;
-    if (cam_y > WORLD_H * TILE_PX - MAP_H) cam_y = WORLD_H * TILE_PX - MAP_H;
+    clamp_camera();
 }
 
 /* ------------------------------------------------------------------ */
@@ -1078,20 +1470,29 @@ int main(int argc, char *argv[]) {
     video_init();
     select_category(CAT_DISTRIBUTION);   /* start with the conveyor */
     storage_ok = fatInitDefault();
+    load_settings();
+    apply_settings();
+    /* the last game, ready to continue from the title menu; without one, a
+     * new map for the background */
     SaveResult loaded = load_game();
-    if (loaded != SAVE_OK) {
+    has_game = loaded == SAVE_OK;
+    if (!has_game) {
         world_generate(&world, seed);
         saved_wave = world.wave;
         center_cursor();
     }
+    title_sel = has_game ? TITLE_CONTINUE : TITLE_NEW;
     if (!storage_ok) message = "Sin tarjeta SD: no se guardara";
-    else if (loaded == SAVE_OK) message = "Partida cargada";
-    else if (loaded != SAVE_NO_FILE) message = save_result_text(loaded);
+    else if (loaded != SAVE_OK && loaded != SAVE_NO_FILE) message = save_result_text(loaded);
+    else message = "";
     update_camera();
-    keysSetRepeat(15, 5);
+    /* frames per second, counted with a hardware timer */
+    timerStart(2, ClockDivider_1024, 0, NULL);
+    u32 fps_ticks = 0, fps_frames = 0;
 
     while (pmMainLoop()) {
         swiWaitForVBlank();
+        apply_screens();
         /* VRAM/OAM writes right after vblank to avoid tearing */
         animate_tiles();
         draw_map();
@@ -1102,7 +1503,7 @@ int main(int argc, char *argv[]) {
         update_minimap();
 
         if (!handle_input()) break;
-        if (!paused && !tech_open) {
+        if (app_state == ST_GAME && !paused && !tech_open) {
             /* the ship follows the cursor and mines the ore under it */
             world_player_goal(&world, cur_x, cur_y);
             world_update(&world);
@@ -1112,7 +1513,7 @@ int main(int argc, char *argv[]) {
         while (world_poll_event(&ev)) fx_event(&ev, cam_x, cam_y);
 
         /* autosave when each wave arrives, like the original's autosave */
-        if (storage_ok && world.wave != saved_wave && !world.game_over) {
+        if (opt.autosave && storage_ok && app_state == ST_GAME && world.wave != saved_wave && !world.game_over) {
             if (save_game() == SAVE_OK) message = "Guardado automatico";
             else { saved_wave = world.wave; message = "Error al autoguardar"; }
             ui_dirty = 1;
@@ -1122,6 +1523,14 @@ int main(int argc, char *argv[]) {
         draw_sub_sprites();
 
         if (ui_dirty || (++frame % 15) == 0) draw_ui();
+
+        fps_frames++;
+        fps_ticks += timerElapsed(2);
+        if (fps_ticks >= (BUS_CLOCK >> 10)) {
+            fps = (int)fps_frames;
+            fps_frames = 0;
+            fps_ticks -= BUS_CLOCK >> 10;
+        }
     }
     return 0;
 }

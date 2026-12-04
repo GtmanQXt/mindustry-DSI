@@ -10,3 +10,5 @@ tests/preview_top.ppm
 tests/preview_bottom.ppm
 tests/preview_bottom.txt
 __pycache__/
+tests/preview_title_*
+tests/preview_options_*
