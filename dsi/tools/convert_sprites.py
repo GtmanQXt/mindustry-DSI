@@ -49,6 +49,10 @@ BULLETS = [("eac1a8", "d39169"),   # copperAmmoFront / Back
            ("fff8e8", "f9c27a"),   # flare (same look)
            ("999ba0", "707594")]   # siliconAmmoFront / Back (duo + silicon)
 BULLET_SIZES = [(7, 9), (9, 12), (7, 9), (7, 9), (7, 9)]   # width, height in world units (Blocks.duo, UnitTypes)
+# after the bolt: scatter's lead flak (default colours), hail's graphite and
+# silicon shells (graphiteAmmo / siliconAmmo)
+SHELLS = [("fff8e8", "f9c27a"), ("dae1ee", "7d89d8"), ("999ba0", "707594")]
+SHELL_SIZES = [(6, 8), (11, 11), (11, 11)]
 # the alpha's LaserBoltBulletType is drawn separately (see build_combat)
 BOLT_COLOR = "ffd27e"   # Pal.yellowBoltFront
 TEAM_CRUX = "f25555"
@@ -234,6 +238,12 @@ def build_combat(imgs):
     # Duo head: barrels under the head (DrawTurret parts with under = true)
     head = over(over(load(find("duo-barrel-l")), load(find("duo-barrel-r"))), load(find("duo")))
     imgs["duo_head"] = centered(half(head), UNIT_PX)
+    # Scatter (2x2): block-2 base, the head with its "-mid" part on top
+    # (RegionPart, under = false); Hail: block-1 and its head
+    imgs["scatter_base"] = split16(half(load(find("block-2"))))
+    imgs["scatter_head"] = centered(half(over(load(find("scatter")), load(find("scatter-mid")))), UNIT_PX)
+    imgs["hail_base"] = half(load(find("block-1")))
+    imgs["hail_head"] = centered(half(load(find("hail"))), UNIT_PX)
     imgs["spawn"] = half(load(find("spawn")))
 
     # Dagger (MechUnit) at rest: both legs, base, weapons (top = false, so
@@ -291,6 +301,12 @@ def build_combat(imgs):
             core = abs(x - c + 0.5) < 1 and c - 3 <= y < c + 3
             bp[x, y] = (255, 255, 255, 255) if core else hex_rgb(BOLT_COLOR) + (255,)
     bullets.append(bolt)
+    # flak and artillery shells use the "shell" sprites (BulletType sprite)
+    sback, sfront = load(find("shell-back")), load(find("shell"))
+    for (fc, bc), (wu, hu) in zip(SHELLS, SHELL_SIZES):
+        w, h = round(wu * 1.3), round(hu * 1.3)
+        b = over(tint(sback, bc), tint(sfront, fc)).resize((w, h), Image.BOX)
+        bullets.append(centered(b, BULLET_PX))
     imgs["bullets"] = bullets
 
 
@@ -608,6 +624,10 @@ def main():
         ("spr_duo_base", [256], conv(imgs["duo_base"])),
         ("spr_spawn", [256], conv(imgs["spawn"])),
         ("spr_duo_head", [UNIT_PX * UNIT_PX], conv(imgs["duo_head"])),
+        ("spr_scatter_base", [4, 256], conv(imgs["scatter_base"])),
+        ("spr_scatter_head", [UNIT_PX * UNIT_PX], conv(imgs["scatter_head"])),
+        ("spr_hail_base", [256], conv(imgs["hail_base"])),
+        ("spr_hail_head", [UNIT_PX * UNIT_PX], conv(imgs["hail_head"])),
         ("spr_dagger", [UNIT_PX * UNIT_PX], conv(imgs["dagger"])),
         ("spr_crawler", [UNIT_PX * UNIT_PX], conv(imgs["crawler"])),
         ("spr_flare", [UNIT_PX * UNIT_PX], conv(imgs["flare"])),

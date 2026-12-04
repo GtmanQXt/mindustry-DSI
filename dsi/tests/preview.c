@@ -148,11 +148,12 @@ static void render(int ox, int oy, const char *path) {
         }
 
     /* turret heads, units, bullets (sub units -> 16 px per tile) */
-    for (int ty = 0; ty < VIEW_H / 16; ty++)
-        for (int tx = 0; tx < VIEW_W / 16; tx++) {
+    for (int ty = -1; ty < VIEW_H / 16; ty++)
+        for (int tx = -1; tx < VIEW_W / 16; tx++) {
             Tile *t = world_tile(&w, ox / 16 + tx, oy / 16 + ty);
-            if (t && t->block == BLOCK_DUO)
-                blit_affine(gfx_duo_head_sprite(), SPR_UNIT_PX, t->rot, tx * 16 + 8, ty * 16 + 8);
+            if (!t || t->part || !gfx_turret_head_sprite(t->block)) continue;
+            int half = block_defs[t->block].size * 8;
+            blit_affine(gfx_turret_head_sprite(t->block), SPR_UNIT_PX, t->rot, tx * 16 + half, ty * 16 + half);
         }
     for (int air = 0; air <= 1; air++)
         for (int i = MAX_UNITS - 1; i >= 0; i--) {
@@ -269,7 +270,7 @@ static void bottom_screen(int cam_x, int cam_y, BlockId sel, int rotation, const
     }
     /* the panel's blocks: same order as build_menu in main.c */
     static const BlockId menu[] = {
-        BLOCK_DUO, BLOCK_DRILL, BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_SORTER,
+        BLOCK_DUO, BLOCK_SCATTER, BLOCK_HAIL, BLOCK_DRILL, BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_SORTER,
         BLOCK_BRIDGE, BLOCK_OVERFLOW_GATE, BLOCK_UNDERFLOW_GATE, BLOCK_COMBUSTION_GENERATOR,
         BLOCK_POWER_NODE, BLOCK_WALL_COPPER, BLOCK_WALL_COPPER_LARGE, BLOCK_GRAPHITE_PRESS,
         BLOCK_SILICON_SMELTER,
@@ -279,7 +280,7 @@ static void bottom_screen(int cam_x, int cam_y, BlockId sel, int rotation, const
         BlockId b = menu[i];
         if (block_category[b] != cat) continue;
         int col = 18 + (sl % 4) * 3, row = 3 + (sl / 4) * 3;
-        int g = GFX_ICON + b * 3 + (b == sel ? ICON_SELECTED : w.unlocked[b] ? ICON_NORMAL : ICON_LOCKED);
+        int g = gfx_icon(b, b == sel ? ICON_SELECTED : w.unlocked[b] ? ICON_NORMAL : ICON_LOCKED);
         for (int k = 0; k < 4; k++) cells[row + k / 2][col + k % 2] = g * 4 + k;
         sl++;
     }
@@ -555,6 +556,9 @@ static void blocks_scene(void) {
     /* large walls and a Duo */
     for (int i = 0; i < 4; i++) world_place(&w, BLOCK_WALL_COPPER_LARGE, cx - 10 + i * 2, cy + 6, 0);
     world_place(&w, BLOCK_DUO, cx - 2, cy + 6, 0);
+    w.core_items[ITEM_GRAPHITE] += 100;
+    world_place(&w, BLOCK_SCATTER, cx, cy + 6, 0);
+    world_place(&w, BLOCK_HAIL, cx - 1, cy + 7, 0);
     for (int i = 0; i < 300; i++) {
         if ((i % 20) == 0) {
             Tile *a = world_tile(&w, cx - 11, cy - 6), *b = world_tile(&w, cx + 3, cy - 6);

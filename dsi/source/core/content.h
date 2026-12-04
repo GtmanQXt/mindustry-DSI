@@ -62,6 +62,8 @@ typedef enum {
     BLOCK_COMBUSTION_GENERATOR,
     BLOCK_POWER_NODE,
     BLOCK_SILICON_SMELTER,   /* 2x2, coal + 2 sand + power -> silicon */
+    BLOCK_SCATTER,    /* 2x2 turret, air only: flak from lead */
+    BLOCK_HAIL,       /* artillery turret, ground only: graphite or silicon shells */
     BLOCK_COUNT
 } BlockId;
 
@@ -86,6 +88,8 @@ typedef struct {
 } ItemDef;
 
 extern const BlockDef block_defs[BLOCK_COUNT];
+/* blocks with buildable = 1 (all but air, rock, the core and the spawn) */
+#define BUILDABLE_COUNT (BLOCK_COUNT - 4)
 extern const ItemDef item_defs[ITEM_COUNT];
 
 /* Category of the placement menu (Category.java), in the original's order;
@@ -125,7 +129,7 @@ extern const uint8_t item_tech_parent[ITEM_COUNT];   /* TechContent; 0 = not in 
 TechContent tech_parent(TechContent c);
 /* The tree's nodes in the original's order (the core first): children are
  * laid out in this order. */
-#define TECH_NODE_COUNT 22
+#define TECH_NODE_COUNT 24
 extern const TechContent tech_order[TECH_NODE_COUNT];
 /* Item.cost x10 (copper 0.5, lead 0.7...): weighs each item in the
  * research progress percentage */
@@ -187,8 +191,15 @@ typedef enum {
     BULLET_FLARE,         /* flare: same bullet, shorter lifetime */
     BULLET_SILICON,       /* duo + silicon */
     BULLET_BOLT,          /* alpha: LaserBoltBulletType, no building damage */
+    BULLET_FLAK_LEAD,     /* scatter + lead: FlakBulletType */
+    BULLET_SHELL_GRAPHITE,/* hail + graphite: ArtilleryBulletType */
+    BULLET_SHELL_SILICON, /* hail + silicon */
     BULLET_TYPE_COUNT
 } BulletTypeId;
+
+/* what a bullet hits (collidesGround / collidesAir) */
+#define HITS_GROUND 1
+#define HITS_AIR    2
 
 typedef struct {
     int speed;            /* sub per tick */
@@ -197,18 +208,48 @@ typedef struct {
     int ammo_multiplier;  /* shots per item (turret ammo) */
     int reload_percent;   /* reloadMultiplier * 100 */
     int range_change;     /* extra turret range, sub */
+    uint8_t hits;         /* HITS_*: units it collides with (0: flies over everything) */
+    uint8_t splash_hits;  /* HITS_*: units its splash damage reaches */
+    int splash_damage;
+    int splash_radius;    /* sub */
+    uint8_t flak;         /* FlakBulletType: explodes near air units */
+    uint8_t scale_life;   /* ArtilleryBulletType: lands where it was aimed */
 } BulletType;
 
 extern const BulletType bullet_types[BULLET_TYPE_COUNT];
 
-/* Duo (ItemTurret) */
-#define DUO_RANGE       WU(160)
-#define DUO_RELOAD      20
-#define DUO_MAX_AMMO    30
-#define DUO_ROTATE_SPEED 4      /* binary degrees per tick (~5.6 deg, Turret.rotateSpeed 5) */
-#define DUO_SHOOT_CONE  11      /* binary degrees (~15 deg) */
-#define DUO_SHOOT_Y     WU(3)
-#define DUO_ALTERNATE   WU(3.5f / 2)
+/* FlakBulletType: every flakInterval ticks it looks for air units within
+ * explodeRange, then explodes explodeDelay ticks later */
+#define FLAK_EXPLODE_RANGE WU(30)
+#define FLAK_INTERVAL      6
+#define FLAK_DELAY         5
+
+/* Item turrets (ItemTurret): duo, scatter, hail. Ammo is kept in
+ * Tile.slot_item[slot] of the origin tile (slots 0, 1 and 3: [2] is the
+ * target), the strongest ammo first. */
+typedef struct {
+    uint8_t item;         /* ItemId, ITEM_NONE = unused entry */
+    uint8_t bullet;       /* BulletTypeId */
+    uint8_t slot;
+} TurretAmmo;
+
+typedef struct {
+    int range;            /* sub */
+    int reload;           /* ticks */
+    int max_ammo;
+    uint8_t rotate_speed; /* binary degrees per tick */
+    uint8_t shoot_cone;   /* binary degrees */
+    uint8_t inaccuracy;   /* binary degrees, either side */
+    uint8_t shots;        /* shoot.shots, shoot.shotDelay ticks apart */
+    uint8_t shot_delay;
+    uint8_t targets;      /* HITS_*: targetGround / targetAir */
+    int shoot_y;          /* sub, from the centre along the barrel */
+    int alternate;        /* ShootAlternate: barrels this far to each side, 0 = one barrel */
+    TurretAmmo ammo[3];   /* by preference */
+} TurretDef;
+
+/* NULL for blocks that are not turrets */
+const TurretDef *turret_def(int block);
 
 /* Units (UnitTypes.java). Speeds are per tick, sizes and ranges in sub. */
 typedef enum {

@@ -14,9 +14,9 @@ void combat_init(World *w, uint32_t seed);
 /* Units (enemies and the player's ship), bullets, waves and the path field: once per tick. */
 void combat_update(World *w);
 
-/* Duo turret (ItemTurret) */
-void duo_update(World *w, Tile *t, int x, int y);
-int duo_accept(Tile *t, ItemId item, int commit);
+/* Item turrets (duo, scatter, hail): `t` is the origin tile at (x, y) */
+void turret_update(World *w, Tile *t, int x, int y);
+int turret_accept(Tile *t, ItemId item, int commit);
 
 /* Remove the block covering (x,y) without refund (it was destroyed). */
 void world_destroy_block(World *w, int x, int y);

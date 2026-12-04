@@ -40,13 +40,15 @@ enum {
     GFX_POWER_NODE,
     GFX_SMELTER,                       /* + working * 4 + part */
     GFX_GENERATOR = GFX_SMELTER + 8,   /* + working */
-    GFX_RUBBLE1 = GFX_GENERATOR + 2,   /* 2x2 pieces of 16 px (32x32 decal) */
+    GFX_SCATTER_BASE = GFX_GENERATOR + 2, /* + part (4); head is a rotated sprite */
+    GFX_HAIL_BASE = GFX_SCATTER_BASE + 4,
+    GFX_RUBBLE1,                       /* 2x2 pieces of 16 px (32x32 decal) */
     GFX_RUBBLE2 = GFX_RUBBLE1 + 4,     /* 2x2 */
     GFX_RUBBLE3 = GFX_RUBBLE2 + 4,     /* 3x3 */
     /* interface, opaque: */
     GFX_BAR = GFX_RUBBLE3 + 9,         /* panel background */
-    GFX_ICON,                          /* + block * 3 + ICON_*: block icon */
-    GFX_TAB = GFX_ICON + BLOCK_COUNT * 3,   /* + category * 2 + selected: category button */
+    GFX_ICON,                          /* gfx_icon(): buildable block icons, 3 each */
+    GFX_TAB = GFX_ICON + BUILDABLE_COUNT * 3,   /* + category * 2 + selected: category button */
     GFX_ROTATE = GFX_TAB + CAT_COUNT * 2,   /* rotate button */
     GFX_TREE,                          /* tech tree icon, on the button colour */
     GFX_MENU_ICON,                     /* + MENU_ICON_* * 2 + selected: title menu buttons */
@@ -55,6 +57,8 @@ enum {
 };
 
 enum { ICON_NORMAL = 0, ICON_SELECTED, ICON_LOCKED };
+/* gfx of a buildable block's toolbar icon in a state (ICON_*) */
+int gfx_icon(BlockId b, int state);
 enum { MENU_ICON_PLAY = 0, MENU_ICON_NEW, MENU_ICON_LOAD, MENU_ICON_SETTINGS, MENU_ICON_ABOUT, MENU_ICON_EXIT };
 
 /* 8x8 tiles inside GFX_STRIP, numbered from STRIP_FIRST_TILE: the resource
@@ -107,7 +111,8 @@ const uint8_t *gfx_bridge_segment(int vertical);
 /* Rotated sprites (art faces up): SPR_UNIT_PX square for units and turret
  * heads, SPR_BULLET_PX square for bullets. */
 const uint8_t *gfx_unit_sprite(int unit_type);
-const uint8_t *gfx_duo_head_sprite(void);
+/* the rotating head of a turret block (art faces up), NULL for others */
+const uint8_t *gfx_turret_head_sprite(int block);
 const uint8_t *gfx_bullet_sprite(int bullet_type);
 
 /* Tech tree (the original's ResearchDialog), as 8x8 tiles at 8 bits per

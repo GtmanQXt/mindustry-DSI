@@ -265,7 +265,7 @@ BuildResult world_place(World *w, BlockId block, int x, int y, int rot) {
     Tile *o = world_tile(w, x, y);
     o->health = block_defs[block].health;
     if (block_defs[block].rotatable) o->rot = (uint8_t)(rot & 3);
-    if (block == BLOCK_DUO) o->rot = 64;   /* head points up */
+    if (turret_def(block)) o->rot = 64;   /* head points up */
     w->flow_dirty = 1;
     if (is_power_block(block)) w->power_dirty = 1;
     if (block == BLOCK_BRIDGE) {
@@ -694,7 +694,12 @@ static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit,
             return 1;
         }
         case BLOCK_DUO:
-            return duo_accept(t, item, commit);
+        case BLOCK_SCATTER:
+        case BLOCK_HAIL: {
+            int ox, oy;
+            world_origin(w, x, y, &ox, &oy);
+            return turret_accept(world_tile(w, ox, oy), item, commit);
+        }
         case BLOCK_GRAPHITE_PRESS: {
             int ox, oy;
             world_origin(w, x, y, &ox, &oy);
@@ -1022,7 +1027,9 @@ void world_update(World *w) {
                 case BLOCK_JUNCTION: junction_update(w, t, x, y); break;
                 case BLOCK_DRILL:    if (t->part == 0) drill_update(w, t, x, y); break;
                 case BLOCK_GRAPHITE_PRESS: if (t->part == 0) press_update(w, t, x, y); break;
-                case BLOCK_DUO:      duo_update(w, t, x, y); break;
+                case BLOCK_DUO:
+                case BLOCK_SCATTER:
+                case BLOCK_HAIL:     if (t->part == 0) turret_update(w, t, x, y); break;
                 case BLOCK_BRIDGE:   bridge_update(w, t, x, y); break;
                 case BLOCK_COMBUSTION_GENERATOR: generator_update(w, t, x, y); break;
                 case BLOCK_SILICON_SMELTER: if (t->part == 0) smelter_update(w, t, x, y); break;

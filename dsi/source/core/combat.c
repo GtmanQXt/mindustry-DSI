@@ -1,5 +1,5 @@
 /*
- * Mindustry DSi - combat: enemy waves, units, bullets, Duo turrets.
+ * Mindustry DSi - combat: enemy waves, units, bullets, item turrets.
  *
  * Port (simplified, integer-only) of these parts of the original
  * https://github.com/Anuken/Mindustry (GPLv3):
@@ -11,7 +11,8 @@
  *   entities/Damage.java (damage, tileDamage)    -> explode()
  *   content/UnitTypes.java                       -> unit_defs in content.c
  *   entities/bullet/BasicBulletType.java         -> bullet_update()
- *   world/blocks/defense/turrets/ItemTurret.java -> duo_update(), duo_accept()
+ *   world/blocks/defense/turrets/ItemTurret.java -> turret_update(), turret_accept()
+ *   entities/bullet/FlakBulletType.java, ArtilleryBulletType.java -> bullet_update()
  *   game/Waves.java, ai/WaveSpawner.java         -> spawn_wave()
  *
  * Simplifications: no target leading or homing, no unit legs or knockback,
@@ -333,8 +334,8 @@ static void target_core(World *w, Unit *u) {
 /* Bullets and damage                                                  */
 /* ------------------------------------------------------------------ */
 
-static void spawn_bullet(World *w, int32_t x, int32_t y, int angle, BulletTypeId type,
-                         TeamId team, int aim_x, int aim_y) {
+static int spawn_bullet(World *w, int32_t x, int32_t y, int angle, BulletTypeId type,
+                        TeamId team, int aim_x, int aim_y) {
     for (int i = 0; i < MAX_BULLETS; i++) {
         Bullet *b = &w->bullets[i];
         if (b->alive) continue;
@@ -349,8 +350,9 @@ static void spawn_bullet(World *w, int32_t x, int32_t y, int angle, BulletTypeId
         b->vy = -trig_sin(angle) * bt->speed / TRIG_ONE;
         b->aim_x = (int8_t)aim_x;
         b->aim_y = (int8_t)aim_y;
-        return;
+        return i;
     }
+    return -1;
 }
 
 static void explode(World *w, Unit *u);
@@ -455,22 +457,62 @@ static void explode(World *w, Unit *u) {
 
 static int hit_radius(const Unit *u) { return unit_defs[u->type].hit_size / 2 + WU(2); }
 
+/* Damage.damage(): splash on the units of other teams within the radius,
+ * damage * (1 - 0.6 * dist / radius), only those on the ground or in the
+ * air as the bullet says */
+static void splash_units(World *w, int32_t x, int32_t y, int team, int32_t r, int damage, int hits) {
+    for (int i = 0; i < MAX_UNITS; i++) {
+        Unit *o = &w->units[i];
+        if (!o->alive || o->team == team) continue;
+        if (!(hits & (unit_defs[o->type].flying ? HITS_AIR : HITS_GROUND))) continue;
+        int32_t d = isqrt((uint32_t)dist2(x, y, o->x, o->y));
+        if (d >= r) continue;
+        damage_unit(w, o, damage * (1000 - 600 * d / r) / 1000);
+    }
+}
+
+/* Bullet.hit(): the hit effect and the splash damage */
+static void bullet_hit(World *w, Bullet *b) {
+    const BulletType *bt = &bullet_types[b->type];
+    world_emit(EV_HIT, b->x, b->y, bt->splash_damage ? 1 : 0, 0);
+    if (bt->splash_damage)
+        splash_units(w, b->x, b->y, b->team, bt->splash_radius, bt->splash_damage, bt->splash_hits);
+}
+
 static void bullet_update(World *w, Bullet *b) {
+    const BulletType *bt = &bullet_types[b->type];
     b->x += b->vx;
     b->y += b->vy;
-    if (--b->life == 0 || b->x < 0 || b->y < 0 || b->x >= MAP_W_SUB || b->y >= MAP_H_SUB) {
+    if (b->x < 0 || b->y < 0 || b->x >= MAP_W_SUB || b->y >= MAP_H_SUB) {
         b->alive = 0;
         return;
     }
-    int damage = bullet_types[b->type].damage;
-    for (int i = 0; i < MAX_UNITS; i++) {
+    if (--b->life == 0) {
+        /* despawnHit: bullets with splash damage explode where they end */
+        b->alive = 0;
+        if (bt->splash_damage) bullet_hit(w, b);
+        return;
+    }
+    if (bt->flak && b->life > FLAK_DELAY && b->life % FLAK_INTERVAL == 0) {
+        for (int i = 0; i < MAX_UNITS; i++) {
+            Unit *u = &w->units[i];
+            if (!u->alive || u->team == b->team || !unit_defs[u->type].flying) continue;
+            int32_t r = FLAK_EXPLODE_RANGE + unit_defs[u->type].hit_size / 2;
+            if (dist2(u->x, u->y, b->x, b->y) < r * r) {
+                b->life = FLAK_DELAY;   /* primed */
+                break;
+            }
+        }
+    }
+    for (int i = 0; bt->hits && i < MAX_UNITS; i++) {
         Unit *u = &w->units[i];
         if (!u->alive || u->team == b->team) continue;
+        if (!(bt->hits & (unit_defs[u->type].flying ? HITS_AIR : HITS_GROUND))) continue;
         int r = hit_radius(u);
         if (dist2(u->x, u->y, b->x, b->y) < r * r) {
             b->alive = 0;
-            world_emit(EV_HIT, b->x, b->y, 0, 0);
-            damage_unit(w, u, damage);
+            damage_unit(w, u, bt->damage);
+            bullet_hit(w, b);
             return;
         }
     }
@@ -480,7 +522,7 @@ static void bullet_update(World *w, Bullet *b) {
         if (is_building(t) &&
             (!block_defs[t->block].under_bullets || (tx == b->aim_x && ty == b->aim_y))) {
             world_emit(EV_HIT, b->x, b->y, 0, 0);
-            world_damage_building(w, tx, ty, damage);
+            world_damage_building(w, tx, ty, bt->damage);
             b->alive = 0;
         }
     }
@@ -925,41 +967,84 @@ int world_unit_count(const World *w, TeamId team) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Duo turret (ItemTurret)                                             */
+/* Item turrets (ItemTurret): duo, scatter, hail                       */
 /* ------------------------------------------------------------------ */
 
-/* ammo slots of a Duo tile: slot_item[0] copper, [1] graphite, [3] silicon
- * ([2] is the target) */
-int duo_accept(Tile *t, ItemId item, int commit) {
-    int total = t->slot_item[0] + t->slot_item[1] + t->slot_item[3];
-    int slot, mult;
-    if (item == ITEM_COPPER) { slot = 0; mult = bullet_types[BULLET_COPPER].ammo_multiplier; }
-    else if (item == ITEM_GRAPHITE) { slot = 1; mult = bullet_types[BULLET_GRAPHITE].ammo_multiplier; }
-    else if (item == ITEM_SILICON) { slot = 3; mult = bullet_types[BULLET_SILICON].ammo_multiplier; }
-    else return 0;
-    if (total + mult > DUO_MAX_AMMO) return 0;
-    if (commit) t->slot_item[slot] = (uint8_t)(t->slot_item[slot] + mult);
-    return 1;
+/* Tile state of a turret (origin tile): slot_item[0], [1], [3] ammo (see
+ * TurretDef), [2] target unit + 1; slot_time[0] retarget timer, [1] next
+ * barrel, [2] ticks to the next shot of a salvo, [3] shots left in it. */
+static int total_ammo(const Tile *t) { return t->slot_item[0] + t->slot_item[1] + t->slot_item[3]; }
+
+int turret_accept(Tile *t, ItemId item, int commit) {
+    const TurretDef *def = turret_def(t->block);
+    if (!def || item == ITEM_NONE) return 0;
+    for (int i = 0; i < 3; i++) {
+        const TurretAmmo *a = &def->ammo[i];
+        if (a->item != item) continue;
+        int mult = bullet_types[a->bullet].ammo_multiplier;
+        if (total_ammo(t) + mult > def->max_ammo) return 0;
+        if (commit) t->slot_item[a->slot] = (uint8_t)(t->slot_item[a->slot] + mult);
+        return 1;
+    }
+    return 0;
 }
 
-void duo_update(World *w, Tile *t, int x, int y) {
-    int copper = t->slot_item[0], graphite = t->slot_item[1], silicon = t->slot_item[3];
-    if (!copper && !graphite && !silicon) return;
-    /* the strongest ammo first: graphite, silicon, copper */
-    int slot = graphite ? 1 : silicon ? 3 : 0;
-    BulletTypeId type = graphite ? BULLET_GRAPHITE : silicon ? BULLET_SILICON : BULLET_COPPER;
-    const BulletType *bt = &bullet_types[type];
-    int32_t range = DUO_RANGE + bt->range_change;
-    int32_t cx = x * SUB_PER_TILE + HALF_TILE, cy = y * SUB_PER_TILE + HALF_TILE;
+/* the ammo a turret shoots now: the first kind it has, by preference */
+static const TurretAmmo *peek_ammo(const TurretDef *def, const Tile *t) {
+    for (int i = 0; i < 3; i++)
+        if (def->ammo[i].item && t->slot_item[def->ammo[i].slot]) return &def->ammo[i];
+    return 0;
+}
+
+static int can_target(const TurretDef *def, const Unit *u) {
+    return def->targets & (unit_defs[u->type].flying ? HITS_AIR : HITS_GROUND);
+}
+
+/* one bullet from the barrel; uses one ammo */
+static void turret_fire(World *w, Tile *t, const TurretDef *def, const TurretAmmo *ammo,
+                        int32_t cx, int32_t cy, int32_t ax, int32_t ay) {
+    int32_t bx = cx + trig_cos(t->rot) * def->shoot_y / TRIG_ONE;
+    int32_t by = cy - trig_sin(t->rot) * def->shoot_y / TRIG_ONE;
+    if (def->alternate) {
+        /* ShootAlternate: barrels to the left and right of the head */
+        int side = t->slot_time[1] ? 1 : -1;
+        int perp = t->rot - 64;
+        bx += side * trig_cos(perp) * def->alternate / TRIG_ONE;
+        by -= side * trig_sin(perp) * def->alternate / TRIG_ONE;
+        t->slot_time[1] ^= 1;
+    }
+    int angle = t->rot;
+    if (def->inaccuracy) angle += rnd(w, 2 * def->inaccuracy + 1) - def->inaccuracy;
+    int bi = spawn_bullet(w, bx, by, angle & 255, (BulletTypeId)ammo->bullet, TEAM_SHARDED, -1, -1);
+    const BulletType *bt = &bullet_types[ammo->bullet];
+    if (bi >= 0 && bt->scale_life) {
+        /* scaleLife: the shell comes down where the turret aimed */
+        int32_t d = isqrt((uint32_t)dist2(bx, by, ax, ay));
+        int life = d / bt->speed;
+        if (life < 1) life = 1;
+        if (life < w->bullets[bi].life) w->bullets[bi].life = (uint8_t)life;
+    }
+    world_emit(EV_SHOOT, bx, by, UNIT_TYPE_COUNT, t->block);
+    t->slot_item[ammo->slot]--;
+}
+
+void turret_update(World *w, Tile *t, int x, int y) {
+    const TurretDef *def = turret_def(t->block);
+    const TurretAmmo *ammo = peek_ammo(def, t);
+    if (!ammo) { t->slot_time[3] = 0; return; }
+    const BulletType *bt = &bullet_types[ammo->bullet];
+    int32_t range = def->range + bt->range_change;
+    int32_t half = block_defs[t->block].size * HALF_TILE;
+    int32_t cx = x * SUB_PER_TILE + half, cy = y * SUB_PER_TILE + half;
 
     /* reload builds up while there is ammo */
-    int full = DUO_RELOAD * 100;
+    int full = def->reload * 100;
     t->timer = (uint16_t)(t->timer + bt->reload_percent > full ? full : t->timer + bt->reload_percent);
 
-    /* target: the closest enemy unit in range (ground or air), searched
-     * every 20 ticks */
+    /* target: the closest enemy unit in range that it can shoot at,
+     * searched every 20 ticks */
     Unit *target = t->slot_item[2] ? &w->units[t->slot_item[2] - 1] : 0;
-    if (target && (!target->alive || target->team == TEAM_SHARDED ||
+    if (target && (!target->alive || target->team == TEAM_SHARDED || !can_target(def, target) ||
                    dist2(cx, cy, target->x, target->y) > range * range)) {
         target = 0;
         t->slot_item[2] = 0;
@@ -969,29 +1054,34 @@ void duo_update(World *w, Tile *t, int x, int y) {
         int32_t best = range * range;
         for (int i = 0; i < MAX_UNITS; i++) {
             Unit *u = &w->units[i];
-            if (!u->alive || u->team == TEAM_SHARDED) continue;
+            if (!u->alive || u->team == TEAM_SHARDED || !can_target(def, u)) continue;
             int32_t d = dist2(cx, cy, u->x, u->y);
             if (d <= best) { best = d; target = u; t->slot_item[2] = (uint8_t)(i + 1); }
         }
     }
+    int32_t ax = cx, ay = cy;
+    if (target) lead(cx, cy, target, bt->speed, &ax, &ay);
+
+    /* the rest of a salvo (shoot.shots, shotDelay apart) */
+    if (t->slot_time[3]) {
+        if (--t->slot_time[2] == 0) {
+            turret_fire(w, t, def, ammo, cx, cy, ax, ay);
+            if (--t->slot_time[3]) t->slot_time[2] = def->shot_delay;
+        }
+        return;
+    }
     if (!target) return;
 
-    int32_t ax, ay;
-    lead(cx, cy, target, bt->speed, &ax, &ay);
     int aim = angle_to(cx, cy, ax, ay);
-    t->rot = turn_towards(t->rot, aim, DUO_ROTATE_SPEED);
-    if (t->timer < full || angle_diff(t->rot, aim) > DUO_SHOOT_CONE) return;
+    t->rot = turn_towards(t->rot, aim, def->rotate_speed);
+    if (t->timer < full || angle_diff(t->rot, aim) > def->shoot_cone) return;
 
-    /* ShootAlternate: barrels to the left and right of the head */
-    int side = t->slot_time[1] ? 1 : -1;
-    int perp = t->rot - 64;
-    int32_t bx = cx + trig_cos(t->rot) * DUO_SHOOT_Y / TRIG_ONE + side * trig_cos(perp) * DUO_ALTERNATE / TRIG_ONE;
-    int32_t by = cy - trig_sin(t->rot) * DUO_SHOOT_Y / TRIG_ONE - side * trig_sin(perp) * DUO_ALTERNATE / TRIG_ONE;
-    spawn_bullet(w, bx, by, t->rot, type, TEAM_SHARDED, -1, -1);
-    world_emit(EV_SHOOT, bx, by, UNIT_TYPE_COUNT, 0);
-    t->slot_time[1] ^= 1;
+    turret_fire(w, t, def, ammo, cx, cy, ax, ay);
     t->timer = 0;
-    t->slot_item[slot]--;
+    if (def->shots > 1) {
+        t->slot_time[3] = (uint8_t)(def->shots - 1);
+        t->slot_time[2] = def->shot_delay;
+    }
 }
 
 /* ------------------------------------------------------------------ */

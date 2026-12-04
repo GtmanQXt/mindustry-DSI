@@ -38,10 +38,13 @@ const BlockDef block_defs[BLOCK_COUNT] = {
     [BLOCK_COMBUSTION_GENERATOR] = { "combustion-generator", "Generador", 1, 0, 1, 1, 0, 40, { [ITEM_COPPER] = 25, [ITEM_LEAD] = 15 } },
     [BLOCK_POWER_NODE]  = { "power-node",      "Nodo energia",  1, 0, 1, 1, 1,   40, { [ITEM_COPPER] = 2, [ITEM_LEAD] = 6 } },
     [BLOCK_SILICON_SMELTER] = { "silicon-smelter", "Fundidora Si", 1, 0, 2, 1, 0, 160, { [ITEM_COPPER] = 30, [ITEM_LEAD] = 25 } },
+    /* scaledHealth 200 * size^2 */
+    [BLOCK_SCATTER]     = { "scatter",         "Scatter",       1, 0, 2, 1, 0, 800, { [ITEM_COPPER] = 85, [ITEM_LEAD] = 45 } },
+    [BLOCK_HAIL]        = { "hail",            "Hail",          1, 0, 1, 1, 0,  260, { [ITEM_COPPER] = 40, [ITEM_GRAPHITE] = 17 } },
 };
 
 const uint8_t block_category[BLOCK_COUNT] = {
-    [BLOCK_DUO] = CAT_TURRET,
+    [BLOCK_DUO] = CAT_TURRET, [BLOCK_SCATTER] = CAT_TURRET, [BLOCK_HAIL] = CAT_TURRET,
     [BLOCK_DRILL] = CAT_PRODUCTION,
     [BLOCK_CONVEYOR] = CAT_DISTRIBUTION, [BLOCK_JUNCTION] = CAT_DISTRIBUTION, [BLOCK_ROUTER] = CAT_DISTRIBUTION,
     [BLOCK_SORTER] = CAT_DISTRIBUTION, [BLOCK_BRIDGE] = CAT_DISTRIBUTION,
@@ -73,6 +76,10 @@ const TechNode tech_tree[BLOCK_COUNT] = {
     [BLOCK_POWER_NODE]    = { BLOCK_COMBUSTION_GENERATOR, { [ITEM_COPPER] = 100, [ITEM_LEAD] = 200 } },
     [BLOCK_WALL_COPPER]   = { BLOCK_DUO, { [ITEM_COPPER] = 20 } },   /* researchCostMultiplier 0.1 */
     [BLOCK_WALL_COPPER_LARGE] = { BLOCK_WALL_COPPER, { [ITEM_COPPER] = 700 } },
+    [BLOCK_SCATTER]       = { BLOCK_DUO, { [ITEM_COPPER] = 100, [ITEM_LEAD] = 70 } },   /* researchCostMultiplier 0.05 */
+    /* the original also asks for the Craters sector to be complete: this
+     * port has no sectors */
+    [BLOCK_HAIL]          = { BLOCK_SCATTER, { [ITEM_COPPER] = 1300, [ITEM_GRAPHITE] = 500 } },
 };
 
 /* nodeProduce(Items.copper, ...) at the end of SerpuloTechTree: copper ->
@@ -97,7 +104,7 @@ const TechContent tech_order[TECH_NODE_COUNT] = {
     BLOCK_UNDERFLOW_GATE, BLOCK_BRIDGE,
     BLOCK_DRILL, BLOCK_GRAPHITE_PRESS, BLOCK_SILICON_SMELTER, BLOCK_COMBUSTION_GENERATOR,
     BLOCK_POWER_NODE,
-    BLOCK_DUO, BLOCK_WALL_COPPER, BLOCK_WALL_COPPER_LARGE,
+    BLOCK_DUO, BLOCK_WALL_COPPER, BLOCK_WALL_COPPER_LARGE, BLOCK_SCATTER, BLOCK_HAIL,
     TECH_ITEM + ITEM_COPPER, TECH_ITEM + ITEM_LEAD, TECH_ITEM + ITEM_SAND, TECH_ITEM + ITEM_COAL,
     TECH_ITEM + ITEM_GRAPHITE, TECH_ITEM + ITEM_SILICON,
 };
@@ -107,17 +114,61 @@ const uint8_t item_research_weight[ITEM_COUNT] = {
     [ITEM_GRAPHITE] = 10, [ITEM_SILICON] = 8,
 };
 
-/*                                   speed       dmg life ammo reload range */
+#define BOTH (HITS_GROUND | HITS_AIR)
 const BulletType bullet_types[BULLET_TYPE_COUNT] = {
-    [BULLET_COPPER]   = { WU(2.5f), 9,  60, 2, 100, 0 },
-    [BULLET_GRAPHITE] = { WU(3.5f), 18, 60, 4,  80, WU(16) },
-    [BULLET_STANDARD] = { WU(2.5f), 9,  60, 1, 100, 0 },
-    [BULLET_FLARE]    = { WU(2.5f), 9,  32, 2, 100, 0 },
+    [BULLET_COPPER]   = { .speed = WU(2.5f), .damage = 9,  .lifetime = 60, .ammo_multiplier = 2, .reload_percent = 100, .hits = BOTH },
+    [BULLET_GRAPHITE] = { .speed = WU(3.5f), .damage = 18, .lifetime = 60, .ammo_multiplier = 4, .reload_percent = 80,
+                          .range_change = WU(16), .hits = BOTH },
+    [BULLET_STANDARD] = { .speed = WU(2.5f), .damage = 9,  .lifetime = 60, .ammo_multiplier = 1, .reload_percent = 100, .hits = BOTH },
+    [BULLET_FLARE]    = { .speed = WU(2.5f), .damage = 9,  .lifetime = 32, .ammo_multiplier = 2, .reload_percent = 100, .hits = BOTH },
     /* homingPower 0.2 is not ported */
-    [BULLET_SILICON]  = { WU(3),    12, 60, 5, 150, 0 },
+    [BULLET_SILICON]  = { .speed = WU(3),    .damage = 12, .lifetime = 60, .ammo_multiplier = 5, .reload_percent = 150, .hits = BOTH },
     /* buildingDamageMultiplier = 0: player bullets never hit buildings here */
-    [BULLET_BOLT]     = { WU(2.5f), 11, 60, 1, 100, 0 },
+    [BULLET_BOLT]     = { .speed = WU(2.5f), .damage = 11, .lifetime = 60, .ammo_multiplier = 1, .reload_percent = 100, .hits = BOTH },
+    /* FlakBulletType(4.2, 3): collidesGround = false; lifetime from
+     * limitRange(2): (220 + 2 + 10) / 4.2 */
+    [BULLET_FLAK_LEAD] = { .speed = WU(4.2f), .damage = 3, .lifetime = 55, .ammo_multiplier = 4, .reload_percent = 100,
+                           .hits = HITS_AIR, .splash_hits = HITS_AIR, .splash_damage = 40, .splash_radius = WU(15),
+                           .flak = 1 },
+    /* ArtilleryBulletType(3, 20): collides = false, only the splash hurts,
+     * and only on the ground; lifetime from limitRange(0): (235 + 10) / 3 */
+    [BULLET_SHELL_GRAPHITE] = { .speed = WU(3), .damage = 20, .lifetime = 81, .ammo_multiplier = 2, .reload_percent = 100,
+                                .splash_hits = HITS_GROUND, .splash_damage = 33, .splash_radius = WU(25 * 0.75f),
+                                .scale_life = 1 },
+    /* homingPower 0.08 is not ported */
+    [BULLET_SHELL_SILICON]  = { .speed = WU(3), .damage = 20, .lifetime = 81, .ammo_multiplier = 3, .reload_percent = 120,
+                                .splash_hits = HITS_GROUND, .splash_damage = 33, .splash_radius = WU(25 * 0.75f),
+                                .scale_life = 1 },
 };
+
+/* degrees -> binary degrees (256 per turn) */
+#define BDEG(d) ((int)((d) * 256 / 360.0f + 0.5f))
+
+/* Blocks.java duo, scatter, hail */
+static const TurretDef duo_def = {
+    .range = WU(160), .reload = 20, .max_ammo = 30, .rotate_speed = 4, .shoot_cone = 11, .inaccuracy = 0,
+    .shots = 1, .targets = BOTH, .shoot_y = WU(3), .alternate = WU(3.5f / 2),
+    .ammo = { { ITEM_GRAPHITE, BULLET_GRAPHITE, 1 }, { ITEM_SILICON, BULLET_SILICON, 3 }, { ITEM_COPPER, BULLET_COPPER, 0 } },
+};
+static const TurretDef scatter_def = {
+    .range = WU(220), .reload = 18, .max_ammo = 30, .rotate_speed = BDEG(15), .shoot_cone = BDEG(35),
+    .inaccuracy = BDEG(17), .shots = 2, .shot_delay = 5, .targets = HITS_AIR, .shoot_y = WU(8),
+    .ammo = { { ITEM_LEAD, BULLET_FLAK_LEAD, 0 } },
+};
+static const TurretDef hail_def = {
+    .range = WU(235), .reload = 60, .max_ammo = 30, .rotate_speed = BDEG(5), .shoot_cone = BDEG(10),
+    .inaccuracy = BDEG(1), .shots = 1, .targets = HITS_GROUND, .shoot_y = WU(4),
+    .ammo = { { ITEM_GRAPHITE, BULLET_SHELL_GRAPHITE, 1 }, { ITEM_SILICON, BULLET_SHELL_SILICON, 3 } },
+};
+
+const TurretDef *turret_def(int block) {
+    switch (block) {
+        case BLOCK_DUO:     return &duo_def;
+        case BLOCK_SCATTER: return &scatter_def;
+        case BLOCK_HAIL:    return &hail_def;
+        default:            return 0;
+    }
+}
 
 /* UnitTypes.java: dagger, crawler, flare, alpha. range = bullet speed *
  * lifetime, or the unit's own `range` (crawler). */

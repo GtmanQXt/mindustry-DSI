@@ -63,6 +63,8 @@ static int icon_source(BlockId b) {
         case BLOCK_WALL_COPPER:    return GFX_WALL_COPPER;
         case BLOCK_WALL_COPPER_LARGE: return GFX_WALL_COPPER_LARGE;
         case BLOCK_DUO:            return GFX_DUO_BASE;
+        case BLOCK_SCATTER:        return GFX_SCATTER_BASE;
+        case BLOCK_HAIL:           return GFX_HAIL_BASE;
         default:                   return GFX_EMPTY;
     }
 }
@@ -85,13 +87,25 @@ static uint8_t icon_px(const uint8_t *out, BlockId b, int x, int y) {
     } else {
         c = *gfx_px((uint8_t *)out, src, x, y);
     }
-    if (b == BLOCK_DUO) {
-        /* the turret head (a 32x32 sprite in 8x8 tiles) over the base */
-        int X = x + 8, Y = y + 8;
-        uint8_t h = spr_duo_head[((Y / 8) * 4 + X / 8) * 64 + (Y % 8) * 8 + X % 8];
+    const uint8_t *head = gfx_turret_head_sprite(b);
+    if (head) {
+        /* the turret head (a 32x32 sprite in 8x8 tiles) over the base: at
+         * full size on a 1x1 block, halved on a 2x2 one */
+        static const int8_t pick[4][2] = { {0, 0}, {1, 1}, {1, 0}, {0, 1} };
+        uint8_t h = 0;
+        for (int k = 0; k < (size >= 2 ? 4 : 1) && !h; k++) {
+            int X = size >= 2 ? x * 2 + pick[k][0] : x + 8, Y = size >= 2 ? y * 2 + pick[k][1] : y + 8;
+            h = head[((Y / 8) * 4 + X / 8) * 64 + (Y % 8) * 8 + X % 8];
+        }
         if (h) c = h;
     }
     return c;
+}
+
+int gfx_icon(BlockId b, int state) {
+    int n = 0;
+    for (int i = 0; i < (int)b; i++) n += block_defs[i].buildable;
+    return GFX_ICON + n * 3 + state;
 }
 
 static uint8_t dim_color(uint8_t c) {
@@ -109,9 +123,9 @@ static void build_toolbar(uint8_t *out) {
     static uint8_t dim[256];
     for (int i = 0; i < 256; i++) dim[i] = dim_color((uint8_t)i);
     for (int b = 0; b < BLOCK_COUNT; b++)
-        for (int state = 0; state < 3; state++) {
+        for (int state = 0; state < 3 && block_defs[b].buildable; state++) {
             int sel = state == ICON_SELECTED;
-            int g = GFX_ICON + b * 3 + state;
+            int g = gfx_icon((BlockId)b, state);
             for (int y = 0; y < 16; y++)
                 for (int x = 0; x < 16; x++) {
                     uint8_t c = icon_px(out, (BlockId)b, x, y);
@@ -256,6 +270,8 @@ void gfx_build_tiles(uint8_t *out) {
         }
     for (int p = 0; p < CORE_SIZE * CORE_SIZE; p++) put(out, GFX_CORE + p, spr_core[p]);
     put(out, GFX_DUO_BASE, spr_duo_base);
+    for (int p = 0; p < 4; p++) put(out, GFX_SCATTER_BASE + p, spr_scatter_base[p]);
+    put(out, GFX_HAIL_BASE, spr_hail_base);
     put(out, GFX_SPAWN, spr_spawn);
     for (int p = 0; p < 4; p++) put(out, GFX_WALL_COPPER_LARGE + p, spr_wall_copper_large[p]);
     for (int i = 0; i < 5; i++) put(out, GFX_BRIDGE + i, spr_bridge[i]);
@@ -323,6 +339,8 @@ int gfx_block_at(World *w, int x, int y) {
         case BLOCK_SORTER:      return GFX_SORTER + t->aux;
         case BLOCK_GRAPHITE_PRESS: return GFX_PRESS + t->part;
         case BLOCK_DUO:         return GFX_DUO_BASE;
+        case BLOCK_SCATTER:     return GFX_SCATTER_BASE + t->part;
+        case BLOCK_HAIL:        return GFX_HAIL_BASE;
         case BLOCK_SPAWN:       return GFX_SPAWN;
         case BLOCK_WALL_COPPER: return GFX_WALL_COPPER;
         case BLOCK_WALL_COPPER_LARGE: return GFX_WALL_COPPER_LARGE + t->part;
@@ -374,7 +392,14 @@ const uint8_t *gfx_unit_sprite(int unit_type) {
         default:           return spr_dagger;
     }
 }
-const uint8_t *gfx_duo_head_sprite(void) { return spr_duo_head; }
+const uint8_t *gfx_turret_head_sprite(int block) {
+    switch (block) {
+        case BLOCK_DUO:     return spr_duo_head;
+        case BLOCK_SCATTER: return spr_scatter_head;
+        case BLOCK_HAIL:    return spr_hail_head;
+        default:            return 0;
+    }
+}
 const uint8_t *gfx_bullet_sprite(int bullet_type) { return spr_bullets[bullet_type]; }
 
 int gfx_rotation_index(int angle) {

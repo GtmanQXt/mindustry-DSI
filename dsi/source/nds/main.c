@@ -94,7 +94,7 @@ static int minimap_row;               /* next world row to refresh */
 /* Sprite graphics in VRAM. */
 static u16 *spr_item[ITEM_COUNT];
 static u16 *spr_cursor[2][2];     /* [size 1 or 2 tiles][valid] */
-static u16 *vram_unit[UNIT_TYPE_COUNT], *vram_duo_head, *vram_bullet[BULLET_TYPE_COUNT];
+static u16 *vram_unit[UNIT_TYPE_COUNT], *vram_head[BLOCK_COUNT], *vram_bullet[BULLET_TYPE_COUNT];
 static u16 *vram_bridge_seg[2];
 static uint32_t seed = 0x4d494e44u;  /* "MIND" */
 static uint32_t frame;
@@ -178,7 +178,7 @@ static ItemId sorter_filter = ITEM_COPPER; /* item for new/configured sorters */
 /* every buildable block, by category in the original's order (X/Y go
  * through this list); the panel shows the blocks of one category */
 static const BlockId build_menu[] = {
-    BLOCK_DUO,
+    BLOCK_DUO, BLOCK_SCATTER, BLOCK_HAIL,
     BLOCK_DRILL,
     BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_SORTER,
     BLOCK_BRIDGE, BLOCK_OVERFLOW_GATE, BLOCK_UNDERFLOW_GATE,
@@ -367,8 +367,11 @@ static void video_init(void) {
         vram_unit[i] = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
         vram_copy(vram_unit[i], gfx_unit_sprite(i), SPR_UNIT_PX * SPR_UNIT_PX);
     }
-    vram_duo_head = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
-    vram_copy(vram_duo_head, gfx_duo_head_sprite(), SPR_UNIT_PX * SPR_UNIT_PX);
+    for (int b = 0; b < BLOCK_COUNT; b++) {
+        if (!gfx_turret_head_sprite(b)) continue;
+        vram_head[b] = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
+        vram_copy(vram_head[b], gfx_turret_head_sprite(b), SPR_UNIT_PX * SPR_UNIT_PX);
+    }
     for (int i = 0; i < 2; i++) {
         vram_bridge_seg[i] = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
         vram_copy(vram_bridge_seg[i], gfx_bridge_segment(i), 16 * 16);
@@ -518,11 +521,13 @@ static void draw_sprites(void) {
                             u->angle, 1);
         }
     int tx0 = cam_x / TILE_PX, ty0 = cam_y / TILE_PX;
-    for (int ty = ty0; ty < ty0 + VIEW_TH; ty++)
-        for (int tx = tx0; tx < tx0 + VIEW_TW; tx++) {
+    /* turret heads, from the origin tile (2x2 turrets start off screen) */
+    for (int ty = ty0 - 1; ty < ty0 + VIEW_TH; ty++)
+        for (int tx = tx0 - 1; tx < tx0 + VIEW_TW; tx++) {
             Tile *t = world_tile(&world, tx, ty);
-            if (t && t->block == BLOCK_DUO)
-                put_rotated(vram_duo_head, SPR_UNIT_PX, tx * TILE_PX + 8, ty * TILE_PX + 8, t->rot, 1);
+            if (!t || t->part || !vram_head[t->block]) continue;
+            int half = block_defs[t->block].size * TILE_PX / 2;
+            put_rotated(vram_head[t->block], SPR_UNIT_PX, tx * TILE_PX + half, ty * TILE_PX + half, t->rot, 1);
         }
 
     /* the bridge between two linked bridge conveyors (over other blocks);
@@ -648,7 +653,7 @@ static void draw_sub_layer(int screen) {
         if (i < 0) break;
         int col = ICON_COL + (s % ICON_COLS) * ICON_PITCH, row = ICON_ROW + (s / ICON_COLS) * ICON_PITCH;
         BlockId b = build_menu[i];
-        sub_icon(col, row, GFX_ICON + b * 3 + icon_state(b, i == selected));
+        sub_icon(col, row, gfx_icon(b, icon_state(b, i == selected)));
     }
 }
 
@@ -708,6 +713,12 @@ static void block_info(char lines[3][24]) {
             break;
         case BLOCK_DUO:
             snprintf(lines[1], 24, "Cu%d Gr%d Si%d", o->slot_item[0], o->slot_item[1], o->slot_item[3]);
+            break;
+        case BLOCK_SCATTER:
+            snprintf(lines[1], 24, "Plomo %d", o->slot_item[0]);
+            break;
+        case BLOCK_HAIL:
+            snprintf(lines[1], 24, "Gr%d Si%d", o->slot_item[1], o->slot_item[3]);
             break;
         default:
             break;

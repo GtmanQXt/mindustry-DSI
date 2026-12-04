@@ -342,10 +342,10 @@ static void test_duo_defends(void) {
     CHECK(world_place(&w, BLOCK_DUO, 10, 5, 0) == BUILD_OK);
     Tile *duo = world_tile(&w, 10, 5);
     CHECK(duo->health == 250);
-    CHECK(duo_accept(duo, ITEM_COPPER, 1) && duo->slot_item[0] == 2);
-    duo->slot_item[0] = DUO_MAX_AMMO;
-    CHECK(!duo_accept(duo, ITEM_COPPER, 0));   /* full */
-    CHECK(!duo_accept(duo, ITEM_LEAD, 0));     /* not ammo */
+    CHECK(turret_accept(duo, ITEM_COPPER, 1) && duo->slot_item[0] == 2);
+    duo->slot_item[0] = turret_def(BLOCK_DUO)->max_ammo;
+    CHECK(!turret_accept(duo, ITEM_COPPER, 0));   /* full */
+    CHECK(!turret_accept(duo, ITEM_LEAD, 0));     /* not ammo */
 
     Unit *u = add_dagger(30, 5);               /* 20 tiles away, walking to the core */
     int t;
@@ -354,7 +354,7 @@ static void test_duo_defends(void) {
            duo->slot_item[0]);
     CHECK(!u->alive);
     /* 150 health / 9 damage = 17 hits */
-    CHECK(duo->slot_item[0] <= DUO_MAX_AMMO - 17);
+    CHECK(duo->slot_item[0] <= turret_def(BLOCK_DUO)->max_ammo - 17);
 }
 
 static void test_duo_ammo_from_belt(void) {
@@ -443,25 +443,39 @@ static void test_save_load(void) {
     CHECK(r == SAVE_CORRUPT);
     CHECK(memcmp(&loaded, &saved, sizeof(World)) == 0);
 
-    /* a version 4 file (no research paid in parts) still loads */
-    {
-        size_t v4 = (offsetof(World, unlocked) + BLOCK_COUNT + _Alignof(World) - 1) / _Alignof(World) *
-                    _Alignof(World);
+    /* files of versions 4 to 6 (19 blocks; 4: no research paid in parts,
+     * 4 and 5: no item nodes) still load */
+    for (int version = 4; version <= 6; version++) {
+        enum { OLD_BLOCKS = 19 };
+        static uint8_t raw[sizeof(World)];
         memcpy(&saved, &w, sizeof(World));
-        memset(saved.research_done, 0, sizeof(saved.research_done));
+        memset(saved.unlocked + OLD_BLOCKS, 0, BLOCK_COUNT - OLD_BLOCKS);
+        memset(saved.research_done[OLD_BLOCKS], 0, (BLOCK_COUNT - OLD_BLOCKS) * sizeof(saved.research_done[0]));
+        saved.research_done[BLOCK_ROUTER][ITEM_COPPER] = 7;
+        saved.items_unlocked[ITEM_GRAPHITE] = 1;
+        memset(raw, 0, sizeof(raw));
+        size_t off = offsetof(World, unlocked);
+        memcpy(raw, &saved, off + OLD_BLOCKS);
+        size_t done = (off + OLD_BLOCKS + 1) & ~(size_t)1, done_size = OLD_BLOCKS * ITEM_COUNT * 2;
+        memcpy(raw + done, saved.research_done, done_size);
+        memcpy(raw + done + done_size, saved.items_unlocked, ITEM_COUNT);
+        size_t end = version == 4 ? off + OLD_BLOCKS : version == 5 ? done + done_size : done + done_size + ITEM_COUNT;
+        size_t size = (end + _Alignof(World) - 1) / _Alignof(World) * _Alignof(World);
         uint32_t h = 2166136261u;
-        for (size_t i = 0; i < v4; i++) { h ^= ((const uint8_t *)&saved)[i]; h *= 16777619u; }
-        uint32_t head[3] = { 4, (uint32_t)v4, h };
+        for (size_t i = 0; i < size; i++) { h ^= raw[i]; h *= 16777619u; }
+        uint32_t head[3] = { (uint32_t)version, (uint32_t)size, h };
         f = fopen(path, "wb");
         fwrite("MDSI", 1, 4, f);
         fwrite(head, sizeof(head), 1, f);
-        fwrite(&saved, v4, 1, f);
+        fwrite(raw, size, 1, f);
         fclose(f);
-        w.research_done[BLOCK_ROUTER][ITEM_COPPER] = 7;
-        memset(saved.items_unlocked, 0, sizeof(saved.items_unlocked));
-        world_sync_unlocks(&saved);
-        CHECK(save_read(&w, path) == SAVE_OK);
-        CHECK(memcmp(&w, &saved, sizeof(World)) == 0);
+        if (version == 4) memset(saved.research_done, 0, sizeof(saved.research_done));
+        if (version < 6) {
+            memset(saved.items_unlocked, 0, sizeof(saved.items_unlocked));
+            world_sync_unlocks(&saved);
+        }
+        CHECK(save_read(&loaded, path) == SAVE_OK);
+        CHECK(memcmp(&loaded, &saved, sizeof(World)) == 0);
     }
 
     f = fopen(path, "wb");
@@ -525,7 +539,7 @@ static void test_crawler(void) {
     flat_world();
     w.core_items[ITEM_COPPER] = 1000;
     world_place(&w, BLOCK_DUO, 30, 30, 0);
-    world_tile(&w, 30, 30)->slot_item[1] = DUO_MAX_AMMO;
+    world_tile(&w, 30, 30)->slot_item[1] = turret_def(BLOCK_DUO)->max_ammo;
     world_place(&w, BLOCK_WALL_COPPER, 34, 30, 0);
     u = add_unit(UNIT_CRAWLER, 36, 31);
     u->health = 1;
@@ -552,10 +566,74 @@ static void test_flare(void) {
     /* a Duo shoots it down (turrets target air) */
     w.core_items[ITEM_COPPER] = 1000;
     world_place(&w, BLOCK_DUO, 14, 10, 0);
-    world_tile(&w, 14, 10)->slot_item[0] = DUO_MAX_AMMO;
+    world_tile(&w, 14, 10)->slot_item[0] = turret_def(BLOCK_DUO)->max_ammo;
     for (t = 0; t < 60 * 30 && u->alive; t++) world_update(&w);
     printf("  derribado por una Duo en %d.%d s\n", t / 60, t % 60 * 10 / 60);
     CHECK(!u->alive);
+}
+
+static void test_buildable_count(void) {
+    int n = 0;
+    for (int b = 0; b < BLOCK_COUNT; b++) n += block_defs[b].buildable;
+    CHECK(n == BUILDABLE_COUNT);
+}
+
+static void test_scatter_hail(void) {
+    printf("Scatter (antiaerea, flak de plomo) y Hail (artilleria, solo suelo)\n");
+    flat_world();
+    w.core_items[ITEM_COPPER] = 1000;
+    w.core_items[ITEM_LEAD] = 1000;
+    w.core_items[ITEM_GRAPHITE] = 1000;
+    CHECK(world_place(&w, BLOCK_SCATTER, 14, 6, 0) == BUILD_OK);
+    Tile *sc = world_tile(&w, 14, 6);
+    CHECK(sc->health == 800 && world_tile(&w, 15, 7)->block == BLOCK_SCATTER);
+    CHECK(!turret_accept(sc, ITEM_COPPER, 0));
+    /* lead comes in through any of its tiles */
+    world_place(&w, BLOCK_CONVEYOR, 13, 7, 0);
+    feed(13, 7, ITEM_LEAD);
+    run(20);
+    CHECK(sc->slot_item[0] == 4);
+    sc->slot_item[0] = 30;
+
+    /* it does not shoot at ground units */
+    Unit *d = add_dagger(20, 7);
+    d->health = 30000;
+    run(60);
+    CHECK(sc->slot_item[0] == 30);
+    d->alive = 0;
+
+    /* flak shoots down a flare (two shots per salvo, splash in the air) */
+    Unit *f = add_unit(UNIT_FLARE, 30, 6);
+    int t;
+    for (t = 0; t < 60 * 20 && f->alive; t++) world_update(&w);
+    printf("  flare derribado por la Scatter en %d.%d s, municion %d\n", t / 60, t % 60 * 10 / 60,
+           sc->slot_item[0]);
+    CHECK(!f->alive);
+    CHECK(sc->slot_item[0] < 30);
+
+    /* Hail: graphite or silicon, no air targets */
+    flat_world();
+    w.core_items[ITEM_COPPER] = 1000;
+    w.core_items[ITEM_GRAPHITE] = 1000;
+    CHECK(world_place(&w, BLOCK_HAIL, 14, 14, 0) == BUILD_OK);
+    Tile *h = world_tile(&w, 14, 14);
+    CHECK(h->health == 260);
+    CHECK(!turret_accept(h, ITEM_COPPER, 0) && turret_accept(h, ITEM_SILICON, 0));
+    CHECK(turret_accept(h, ITEM_GRAPHITE, 1) && h->slot_item[1] == 2);
+    h->slot_item[1] = 30;
+    f = add_unit(UNIT_FLARE, 20, 14);
+    f->health = 30000;
+    run(90);
+    CHECK(h->slot_item[1] == 30);
+    f->alive = 0;
+    /* a dagger 20 tiles away (in range: 235 / 8 = 29 tiles) */
+    d = add_dagger(34, 14);
+    int start = d->health;
+    for (t = 0; t < 60 * 30 && d->alive; t++) world_update(&w);
+    printf("  dagger destruido por la Hail en %d.%d s, municion %d\n", t / 60, t % 60 * 10 / 60,
+           h->slot_item[1]);
+    CHECK(!d->alive && start > 0);
+    CHECK(h->slot_item[1] < 30);
 }
 
 static void test_player(void) {
@@ -770,7 +848,7 @@ static void test_silicon_ammo_and_large_wall(void) {
     w.core_items[ITEM_COPPER] = 2000;
     world_place(&w, BLOCK_DUO, 5, 4, 0);
     Tile *duo = world_tile(&w, 5, 4);
-    CHECK(duo_accept(duo, ITEM_SILICON, 1) && duo->slot_item[3] == 5);
+    CHECK(turret_accept(duo, ITEM_SILICON, 1) && duo->slot_item[3] == 5);
     CHECK(world_place(&w, BLOCK_WALL_COPPER_LARGE, 20, 20, 0) == BUILD_OK);
     CHECK(world_tile(&w, 20, 20)->health == 1280 && world_tile(&w, 21, 21)->block == BLOCK_WALL_COPPER_LARGE);
     CHECK(w.core_items[ITEM_COPPER] == 2000 - 35 - 24);
@@ -783,7 +861,7 @@ static void test_events(void) {
     flat_world();
     w.core_items[ITEM_COPPER] = 1000;
     world_place(&w, BLOCK_DUO, 10, 5, 0);
-    world_tile(&w, 10, 5)->slot_item[0] = DUO_MAX_AMMO;
+    world_tile(&w, 10, 5)->slot_item[0] = turret_def(BLOCK_DUO)->max_ammo;
     world_place(&w, BLOCK_WALL_COPPER, 20, 20, 0);
     Unit *u = add_dagger(16, 5);
     int shots = 0, hits = 0, unit_hits = 0, died = 0, destroyed = 0;
@@ -913,6 +991,8 @@ int main(void) {
     test_destroy_and_path();
     test_crawler();
     test_flare();
+    test_buildable_count();
+    test_scatter_hail();
     test_player();
     test_bridge();
     test_overflow_gates();

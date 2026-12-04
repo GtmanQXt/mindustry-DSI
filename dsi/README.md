@@ -44,6 +44,10 @@ Lo que ya funciona:
     produce, todo va más lento en proporción.
   - **Muro de cobre** (320 de vida) y **muro de cobre grande** (2x2, 1280).
   - **Torreta Duo**: se carga con cobre, grafito o silicio por cinta y dispara a los enemigos.
+  - **Scatter** (2x2, antiaérea): dispara flak de plomo solo a unidades aéreas; la bala explota al pasar
+    cerca de una (`FlakBulletType`) y hace daño de área en el aire.
+  - **Hail** (artillería): dispara proyectiles de grafito o silicio solo a unidades de tierra; caen donde
+    apuntó (`scaleLife`) y hacen daño de área al tocar el suelo.
 - Items: cobre, plomo, arena, carbón, grafito y silicio. Cadenas de producción: carbón → prensa → grafito,
   y carbón + arena + energía → fundidora → silicio.
 - **Combate**:
@@ -75,6 +79,10 @@ Lo que ya funciona:
     derecha según su posición.
   - La **Duo** usa los valores del original: alcance 160, recarga 20, dos cañones alternos, 2 disparos
     por cobre (daño 9) o 4 por grafito (daño 18, más alcance). Gira la cabeza hacia el objetivo.
+  - **Scatter**: alcance 220, recarga 18, ráfagas de 2 disparos (5 ticks entre ellos), imprecisión 17°,
+    4 disparos por plomo, 40 de daño de área en radio 15. **Hail**: alcance 235, recarga 60, 2 disparos
+    por grafito o 3 por silicio (recarga ×1,2), 33 de daño de área en radio 18,75. No se portan el
+    *homing* del silicio ni el piratita ni el metavidrio y la chatarra (aún no existen esos items).
   - Cada bloque tiene la vida del original (cinta 45, cruce 30, taladro 160, Duo 250, núcleo 1100...).
     Si destruyen el núcleo, se acaba la partida.
   - Las unidades, las cabezas de las torretas y las balas giran con la **rotación por hardware** de la DS
@@ -181,7 +189,7 @@ dsi/
   source/core/          lógica del juego en C puro, sin dependencias de la DS
     content.[ch]        items, bloques, balas, oleadas   <- content/Items.java, Blocks.java, Waves.java
     world.[ch]          mapa, construcción y simulación  <- core/World.java, Conveyor, Router, Drill, CoreBlock
-    combat.[ch]         oleadas, unidades, balas, Duo    <- Pathfinder, GroundAI, SuicideAI, FlyingAI,
+    combat.[ch]         oleadas, unidades, balas, torretas <- Pathfinder, GroundAI, SuicideAI, FlyingAI,
                                                             MinerComp, Damage, Predict, ItemTurret
     save.[ch]           guardar y cargar la partida      <- io/SaveIO.java
     techtree.[ch]       posición de cada nodo del árbol  <- ResearchDialog.treeLayout, BranchTreeLayout
@@ -247,7 +255,7 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 - Puentes: como mucho 64 en el mapa, y el buffer guarda 14 items en total (en el original, 14 en tránsito
   más 10 esperando).
 - La bala de silicio no persigue al objetivo (`homingPower`).
-- Los requisitos de sector del árbol (p. ej. la fundidora de silicio pide completar Frozen Forest) no
+- Los requisitos de sector del árbol (p. ej. la fundidora de silicio pide completar Frozen Forest, y la Hail, Craters) no
   están, porque no hay sectores.
 - La investigación es por partida (se guarda con ella) y no hay campaña: en el original lo investigado
   vale para todos los sectores. La cinta, el taladro y la Duo empiezan investigados.
@@ -259,7 +267,7 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 ## Próximos pasos
 
 1. Probar la ROM en hardware real (DSi con TWiLight Menu++) y en melonDS.
-2. Más unidades de las oleadas (mace, horizon) y más bloques (Scatter, Hail).
+2. Más unidades de las oleadas (mace, horizon) y más bloques (mender, muros de titanio, contenedor...).
 3. Música.
 
 ## Licencia y créditos
