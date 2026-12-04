@@ -24,12 +24,17 @@ static void flat_world(void) {
         for (int dx = -1; dx <= 1; dx++) {
             Tile *t = world_tile(&w, 10 + dx, 10 + dy);
             t->block = BLOCK_CORE;
-            t->aux = (uint8_t)((dy + 1) * 3 + dx + 1);
+            t->part = (uint8_t)((dy + 1) * 3 + dx + 1);
         }
     w.core_items[ITEM_COPPER] = 200;
 }
 
 static void run(int ticks) { while (ticks--) world_update(&w); }
+
+static void set_ore(int x, int y, int size, OreId ore) {
+    for (int dy = 0; dy < size; dy++)
+        for (int dx = 0; dx < size; dx++) world_tile(&w, x + dx, y + dy)->ore = (uint8_t)ore;
+}
 
 static void test_generate(void) {
     printf("generacion del mapa\n");
@@ -57,40 +62,60 @@ static void test_build_rules(void) {
     CHECK(world_place(&w, BLOCK_CONVEYOR, -1, 0, 0) == BUILD_OUT_OF_BOUNDS);
     CHECK(world_remove(&w, 10, 10) == BUILD_PROTECTED);
 
-    world_tile(&w, 4, 4)->ore = ORE_COPPER;
+    world_tile(&w, 4, 4)->ore = ORE_COPPER;   /* one ore tile is enough */
     CHECK(world_place(&w, BLOCK_DRILL, 4, 4, 0) == BUILD_OK);
     CHECK(w.core_items[ITEM_COPPER] == 187);
-    CHECK(world_remove(&w, 4, 4) == BUILD_OK);
+    /* the drill is 2x2: all four tiles are taken */
+    CHECK(world_tile(&w, 5, 5)->block == BLOCK_DRILL && world_tile(&w, 5, 5)->part == 3);
+    CHECK(world_place(&w, BLOCK_CONVEYOR, 5, 5, 0) == BUILD_OCCUPIED);
+    CHECK(world_place(&w, BLOCK_ROUTER, 3, 3, 0) == BUILD_OCCUPIED); /* conveyor from before */
+    CHECK(world_place(&w, BLOCK_DRILL, 3, 5, 0) == BUILD_OCCUPIED);  /* overlaps */
+    /* removing any part removes the whole drill */
+    CHECK(world_remove(&w, 5, 5) == BUILD_OK);
     CHECK(w.core_items[ITEM_COPPER] == 193); /* 50% refund */
+    CHECK(world_tile(&w, 4, 4)->block == BLOCK_AIR && world_tile(&w, 4, 5)->block == BLOCK_AIR);
+    CHECK(world_place(&w, BLOCK_DRILL, WORLD_W - 1, 0, 0) == BUILD_OUT_OF_BOUNDS);
 
     w.core_items[ITEM_COPPER] = 2;
     CHECK(world_place(&w, BLOCK_ROUTER, 6, 6, 0) == BUILD_NO_RESOURCES);
 }
 
-/* drill -> 3 conveyors -> core */
+static void test_dominant_item(void) {
+    printf("el taladro extrae el mineral mayoritario\n");
+    flat_world();
+    set_ore(2, 2, 2, ORE_COPPER);
+    world_tile(&w, 3, 3)->ore = ORE_LEAD;
+    int count;
+    CHECK(world_drill_ore(&w, 2, 2, 2, &count) == ITEM_COPPER && count == 3);
+    world_tile(&w, 2, 2)->floor = FLOOR_SAND;  /* ores win over the floor */
+    CHECK(world_drill_ore(&w, 2, 2, 2, &count) == ITEM_COPPER && count == 3);
+    CHECK(drill_delay(ITEM_COPPER) == 650 && drill_delay(ITEM_SAND) == 600);
+}
+
+/* 2x2 drill -> 4 conveyors -> core */
 static void test_mining_chain(void) {
     printf("taladro + cintas -> nucleo\n");
     flat_world();
-    world_tile(&w, 4, 10)->ore = ORE_COPPER;
-    CHECK(world_place(&w, BLOCK_DRILL, 4, 10, 0) == BUILD_OK);
+    set_ore(3, 10, 2, ORE_COPPER);
+    CHECK(world_place(&w, BLOCK_DRILL, 3, 10, 0) == BUILD_OK);
     for (int x = 5; x <= 8; x++) CHECK(world_place(&w, BLOCK_CONVEYOR, x, 10, 0) == BUILD_OK);
     uint32_t start = w.core_items[ITEM_COPPER];
     run(60 * 30); /* 30 seconds */
     uint32_t got = w.core_items[ITEM_COPPER] - start;
     printf("  cobre entregado en 30 s: %u\n", (unsigned)got);
-    /* 1800 ticks / 150 per item = 12 items, minus the transit time */
-    CHECK(got >= 10 && got <= 12);
+    /* original rate: 60 / 650 * 4 tiles = 0.37 items/s -> 11 in 30 s, minus transit */
+    CHECK(got >= 10 && got <= 11);
 }
 
 static void test_conveyor_direction(void) {
     printf("una cinta no acepta items desde su frente\n");
     flat_world();
-    world_tile(&w, 4, 4)->ore = ORE_COPPER;
-    world_place(&w, BLOCK_DRILL, 4, 4, 0);
+    set_ore(3, 4, 2, ORE_COPPER);
+    world_place(&w, BLOCK_DRILL, 3, 4, 0);
     world_place(&w, BLOCK_CONVEYOR, 5, 4, 2); /* points back at the drill */
-    run(DRILL_TIME * 2);
+    run(650 / 4 * 2 + 5);
     CHECK(world_tile(&w, 5, 4)->item == ITEM_NONE);
-    CHECK(world_tile(&w, 4, 4)->progress == 2); /* stays buffered in drill */
+    CHECK(world_tile(&w, 3, 4)->progress == 2); /* stays buffered in drill */
 }
 
 static void test_router_split(void) {
@@ -133,6 +158,7 @@ int main(void) {
     printf("sizeof(World) = %u bytes\n", (unsigned)sizeof(World));
     test_generate();
     test_build_rules();
+    test_dominant_item();
     test_mining_chain();
     test_conveyor_direction();
     test_router_split();

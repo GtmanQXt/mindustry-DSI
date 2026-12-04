@@ -8,20 +8,20 @@
 #include "content.h"
 
 const ItemDef item_defs[ITEM_COUNT] = {
-    [ITEM_NONE]   = { "none",   "-",     0x000000 },
-    [ITEM_COPPER] = { "copper", "Cobre", 0xd99d73 },
-    [ITEM_LEAD]   = { "lead",   "Plomo", 0x8c7fa9 },
-    [ITEM_SAND]   = { "sand",   "Arena", 0xf7cba4 },
+    [ITEM_NONE]   = { "none",   "-",     0x000000, 0 },
+    [ITEM_COPPER] = { "copper", "Cobre", 0xd99d73, 1 },
+    [ITEM_LEAD]   = { "lead",   "Plomo", 0x8c7fa9, 1 },
+    [ITEM_SAND]   = { "sand",   "Arena", 0xf7cba4, 0 },
 };
 
 const BlockDef block_defs[BLOCK_COUNT] = {
-    [BLOCK_AIR]         = { "air",             "Vacio",          0, 0, {0} },
-    [BLOCK_ROCK]        = { "stone-wall",      "Roca",           0, 0, {0} },
-    [BLOCK_CORE]        = { "core-shard",      "Nucleo",         0, 0, {0} },
-    [BLOCK_CONVEYOR]    = { "conveyor",        "Cinta",          1, 1, { [ITEM_COPPER] = 1 } },
-    [BLOCK_ROUTER]      = { "router",          "Enrutador",      1, 0, { [ITEM_COPPER] = 3 } },
-    [BLOCK_DRILL]       = { "mechanical-drill","Taladro",        1, 0, { [ITEM_COPPER] = 12 } },
-    [BLOCK_WALL_COPPER] = { "copper-wall",     "Muro de cobre",  1, 0, { [ITEM_COPPER] = 6 } },
+    [BLOCK_AIR]         = { "air",             "Vacio",         0, 0, 1, {0} },
+    [BLOCK_ROCK]        = { "stone-wall",      "Roca",          0, 0, 1, {0} },
+    [BLOCK_CORE]        = { "core-shard",      "Nucleo",        0, 0, 3, {0} },
+    [BLOCK_CONVEYOR]    = { "conveyor",        "Cinta",         1, 1, 1, { [ITEM_COPPER] = 1 } },
+    [BLOCK_ROUTER]      = { "router",          "Enrutador",     1, 0, 1, { [ITEM_COPPER] = 3 } },
+    [BLOCK_DRILL]       = { "mechanical-drill","Taladro",       1, 0, 2, { [ITEM_COPPER] = 12 } },
+    [BLOCK_WALL_COPPER] = { "copper-wall",     "Muro de cobre", 1, 0, 1, { [ITEM_COPPER] = 6 } },
 };
 
 ItemId content_drop(FloorId floor, OreId ore) {

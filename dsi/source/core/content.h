@@ -42,7 +42,7 @@ typedef enum {
     BLOCK_CORE,       /* core shard, 3x3; every tile of it is BLOCK_CORE */
     BLOCK_CONVEYOR,
     BLOCK_ROUTER,
-    BLOCK_DRILL,      /* mechanical drill (1x1 in this port, 2x2 in the original) */
+    BLOCK_DRILL,      /* mechanical drill, 2x2 */
     BLOCK_WALL_COPPER,
     BLOCK_COUNT
 } BlockId;
@@ -52,6 +52,7 @@ typedef struct {
     const char *label;    /* name shown in the UI (Spanish) */
     uint8_t buildable;    /* can the player place it */
     uint8_t rotatable;
+    uint8_t size;         /* width/height in tiles (multiblocks: 2, 3) */
     uint16_t cost[ITEM_COUNT];
 } BlockDef;
 
@@ -59,6 +60,7 @@ typedef struct {
     const char *name;
     const char *label;
     uint32_t color;       /* 0xRRGGBB, from Items.java */
+    uint8_t hardness;     /* from Items.java, slows drills down */
 } ItemDef;
 
 extern const BlockDef block_defs[BLOCK_COUNT];
@@ -70,10 +72,12 @@ ItemId content_drop(FloorId floor, OreId ore);
 /* Simulation constants (ticks are 1/60 s, like the original). */
 #define PROGRESS_MAX        64   /* conveyor progress units per tile */
 #define CONVEYOR_SPEED       4   /* progress per tick -> 16 ticks per tile */
-#define DRILL_TIME         150   /* ticks per item: drillTime 600 / 4 tiles */
+#define DRILL_TIME         600   /* Drill.drillTime of the mechanical drill */
+#define DRILL_HARDNESS_MUL  50   /* Drill.hardnessDrillMultiplier */
 #define DRILL_CAPACITY      10   /* itemCapacity of the mechanical drill */
 #define ROUTER_DELAY         8   /* ticks an item waits inside a router */
 #define CORE_CAPACITY     4000   /* itemCapacity of core shard */
 #define CORE_SIZE            3
+#define MAX_BLOCK_SIZE       3
 
 #endif

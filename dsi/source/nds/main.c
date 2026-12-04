@@ -29,7 +29,11 @@ static u16 *map_floor, *map_block;
 
 /* Sprite graphics in VRAM. */
 static u16 *spr_item[ITEM_COUNT];
-static u16 *spr_cursor_ok, *spr_cursor_bad;
+static u16 *spr_cursor[2][2];     /* [size 1 or 2 tiles][valid] */
+
+/* Background tile set in VRAM and the animation frames currently shown. */
+static u16 *bg_tiles;
+static int conveyor_frame = -1, drill_frame = -1;
 
 /* Player state. */
 static int cur_x, cur_y;          /* cursor, in tiles */
@@ -76,21 +80,23 @@ static void video_init(void) {
 
     static u8 tiles[GFX_COUNT * GFX_BYTES];
     gfx_build_tiles(tiles);
-    vram_copy(bgGetGfxPtr(bg_floor), tiles, sizeof(tiles));
+    bg_tiles = bgGetGfxPtr(bg_floor);
+    vram_copy(bg_tiles, tiles, sizeof(tiles));
 
     oamInit(&oamMain, SpriteMapping_1D_32, false);
-    u8 buf[256];
     for (int i = ITEM_COPPER; i < ITEM_COUNT; i++) {
         spr_item[i] = oamAllocateGfx(&oamMain, SpriteSize_8x8, SpriteColorFormat_256Color);
-        gfx_build_item_sprite(buf, (ItemId)i);
-        vram_copy(spr_item[i], buf, 64);
+        vram_copy(spr_item[i], gfx_item_sprite((ItemId)i), 64);
     }
-    spr_cursor_ok = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
-    gfx_build_cursor(buf, 1);
-    vram_copy(spr_cursor_ok, buf, 256);
-    spr_cursor_bad = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
-    gfx_build_cursor(buf, 0);
-    vram_copy(spr_cursor_bad, buf, 256);
+    static u8 buf[32 * 32];
+    for (int valid = 0; valid < 2; valid++) {
+        spr_cursor[0][valid] = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
+        gfx_build_cursor(buf, 16, valid);
+        vram_copy(spr_cursor[0][valid], buf, 16 * 16);
+        spr_cursor[1][valid] = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
+        gfx_build_cursor(buf, 32, valid);
+        vram_copy(spr_cursor[1][valid], buf, 32 * 32);
+    }
 
     consoleDemoInit(); /* bottom screen text console */
 }
@@ -113,15 +119,20 @@ static void put_gfx(u16 *map, int tx, int ty, int gfx) {
     map[map_index(hx + 1, hy + 1)] = base + 3;
 }
 
-static int block_gfx(const Tile *t) {
-    switch (t->block) {
-        case BLOCK_ROCK:        return GFX_ROCK;
-        case BLOCK_CONVEYOR:    return GFX_CONVEYOR + t->rot;
-        case BLOCK_ROUTER:      return GFX_ROUTER;
-        case BLOCK_DRILL:       return GFX_DRILL;
-        case BLOCK_WALL_COPPER: return GFX_WALL_COPPER;
-        case BLOCK_CORE:        return GFX_CORE + t->aux;
-        default:                return GFX_EMPTY;
+/* Swap the animated tiles (conveyor belts, drill rotators) when their
+ * frame changes: every map entry using them animates at once. */
+static void animate_tiles(void) {
+    int f = gfx_conveyor_frame(world.tick);
+    if (f != conveyor_frame) {
+        conveyor_frame = f;
+        vram_copy(bg_tiles + GFX_CONVEYOR * GFX_BYTES / 2, gfx_conveyor_data(f), 4 * GFX_BYTES);
+    }
+    f = gfx_drill_frame(world.tick);
+    if (f != drill_frame) {
+        static u8 buf[SPR_ITEMS * 4 * GFX_BYTES];
+        drill_frame = f;
+        gfx_drill_spin_data(f, buf);
+        vram_copy(bg_tiles + GFX_DRILL_SPIN * GFX_BYTES / 2, buf, sizeof(buf));
     }
 }
 
@@ -130,10 +141,8 @@ static void draw_map(void) {
     int tx0 = cam_x / TILE_PX, ty0 = cam_y / TILE_PX;
     for (int ty = ty0; ty < ty0 + VIEW_TH; ty++)
         for (int tx = tx0; tx < tx0 + VIEW_TW; tx++) {
-            Tile *t = world_tile(&world, tx, ty);
-            if (!t) { put_gfx(map_floor, tx, ty, GFX_ROCK); put_gfx(map_block, tx, ty, GFX_EMPTY); continue; }
-            put_gfx(map_floor, tx, ty, GFX_FLOOR + t->floor * ORE_COUNT + t->ore);
-            put_gfx(map_block, tx, ty, block_gfx(t));
+            put_gfx(map_floor, tx, ty, gfx_floor_at(&world, tx, ty));
+            put_gfx(map_block, tx, ty, gfx_block_at(&world, tx, ty));
         }
     bgSetScroll(bg_floor, cam_x, cam_y);
     bgSetScroll(bg_block, cam_x, cam_y);
@@ -142,11 +151,12 @@ static void draw_map(void) {
 static void draw_sprites(void) {
     oamClear(&oamMain, 0, 128);
 
-    BuildResult ok = world_can_place(&world, build_menu[selected], cur_x, cur_y);
+    BlockId sel = build_menu[selected];
+    int big = block_defs[sel].size > 1;
+    int valid = world_can_place(&world, sel, cur_x, cur_y) == BUILD_OK;
     oamSet(&oamMain, 0, cur_x * TILE_PX - cam_x, cur_y * TILE_PX - cam_y, 0, 0,
-           SpriteSize_16x16, SpriteColorFormat_256Color,
-           ok == BUILD_OK ? spr_cursor_ok : spr_cursor_bad,
-           -1, false, false, false, false, false);
+           big ? SpriteSize_32x32 : SpriteSize_16x16, SpriteColorFormat_256Color,
+           spr_cursor[big][valid], -1, false, false, false, false, false);
 
     int id = 1;
     int tx0 = cam_x / TILE_PX, ty0 = cam_y / TILE_PX;
@@ -160,8 +170,8 @@ static void draw_sprites(void) {
                 int off = t->progress * TILE_PX / PROGRESS_MAX - 8;
                 px += dir_dx[t->rot] * off;
                 py += dir_dy[t->rot] * off;
-            } else if (t->block != BLOCK_ROUTER && t->block != BLOCK_DRILL) {
-                continue;
+            } else if (t->block != BLOCK_ROUTER) {
+                continue;   /* drills show their ore tint in the block sprite */
             }
             oamSet(&oamMain, id++, px - 4 - cam_x, py - 4 - cam_y, 1, 0,
                    SpriteSize_8x8, SpriteColorFormat_256Color, spr_item[t->item],
@@ -316,6 +326,7 @@ int main(int argc, char *argv[]) {
     while (pmMainLoop()) {
         swiWaitForVBlank();
         /* VRAM/OAM writes right after vblank to avoid tearing */
+        animate_tiles();
         draw_map();
         bgUpdate();
         oamUpdate(&oamMain);

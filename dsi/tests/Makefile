@@ -2,7 +2,7 @@
 #   make -C dsi/tests            build and run the core tests
 #   make -C dsi/tests preview    render a top-screen preview to preview.ppm
 CC      ?= cc
-CFLAGS  := -std=c99 -Wall -Wextra -Werror -O2 -g -I../source/core -I../source/nds
+CFLAGS  := -std=c11 -Wall -Wextra -Werror -O2 -g -I../source/core -I../source/nds
 CORE    := ../source/core/world.c ../source/core/content.c
 HEADERS := $(wildcard ../source/core/*.h ../source/nds/*.h)
 
@@ -16,8 +16,8 @@ preview: preview_tool
 test_core: test_core.c $(CORE) $(HEADERS)
 	$(CC) $(CFLAGS) -o $@ test_core.c $(CORE)
 
-preview_tool: preview.c ../source/nds/gfx.c $(CORE) $(HEADERS)
-	$(CC) $(CFLAGS) -o $@ preview.c ../source/nds/gfx.c $(CORE)
+preview_tool: preview.c ../source/nds/gfx.c ../source/nds/sprites.c $(CORE) $(HEADERS)
+	$(CC) $(CFLAGS) -o $@ preview.c ../source/nds/gfx.c ../source/nds/sprites.c $(CORE)
 
 clean:
 	rm -f test_core preview_tool preview.ppm

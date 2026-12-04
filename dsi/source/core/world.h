@@ -23,15 +23,19 @@ extern const int8_t dir_dx[4];
 extern const int8_t dir_dy[4];
 #define DIR_OPPOSITE(d) (((d) + 2) & 3)
 
+/* Multi-tile blocks (drill 2x2, core 3x3) store the block id in every tile
+ * they cover; `part` is the tile's index inside the block (dy*size + dx), so
+ * part 0 is the top-left "origin" tile, which holds the block's state. */
 typedef struct {
     uint8_t floor;    /* FloorId */
     uint8_t ore;      /* OreId */
     uint8_t block;    /* BlockId */
+    uint8_t part;     /* index inside a multi-tile block, 0 = origin */
     uint8_t rot;      /* rotation; round-robin index for router/drill */
-    uint8_t item;     /* ItemId carried (conveyor/router) or produced (drill) */
+    uint8_t item;     /* ItemId carried (conveyor/router) or mined (drill) */
     uint8_t progress; /* conveyor: 0..PROGRESS_MAX; drill: items buffered */
-    uint8_t timer;    /* drill/router timer */
-    uint8_t aux;      /* router: direction the item came from; core: part index */
+    uint8_t aux;      /* router: side the item came from; drill: ore tiles */
+    uint16_t timer;   /* drill progress / router delay */
 } Tile;
 
 typedef enum {
@@ -55,6 +59,19 @@ void world_generate(World *w, uint32_t seed);
 
 Tile *world_tile(World *w, int x, int y);   /* NULL when out of bounds */
 
+/* Origin (top-left) tile of the block covering (x,y). */
+void world_origin(const World *w, int x, int y, int *ox, int *oy);
+
+/* Item a drill placed with its origin at (x,y) would mine, and on how many
+ * of its tiles (the "dominant item" of Drill.java). */
+ItemId world_drill_ore(const World *w, int x, int y, int size, int *count);
+
+/* Drill.getDrillTime(): progress needed per item. Each tick a drill adds one
+ * unit of progress per ore tile it covers. */
+uint32_t drill_delay(ItemId item);
+
+/* (x,y) is the origin (top-left) of the block for multi-tile blocks;
+ * world_remove and world_rotate accept any tile of the block. */
 BuildResult world_can_place(const World *w, BlockId block, int x, int y);
 BuildResult world_place(World *w, BlockId block, int x, int y, int rot);
 BuildResult world_remove(World *w, int x, int y);

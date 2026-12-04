@@ -14,8 +14,12 @@ Lo que ya funciona:
 
 - Mapa de 64x64 casillas generado por semilla: piedra, arena, arena oscura, rocas, vetas de cobre y plomo.
 - Núcleo (core shard) de 3x3 que recibe los recursos.
-- Bloques: **cinta transportadora**, **taladro mecánico**, **enrutador** y **muro de cobre**, con los costos del original.
+- Bloques: **cinta transportadora**, **taladro mecánico** (2x2), **enrutador** y **muro de cobre**, con los costos del original.
 - Simulación a 60 ticks/s: los taladros extraen, las cintas mueven los items y el enrutador los reparte.
+  El taladro usa la fórmula de `Drill.java`: extrae el mineral mayoritario bajo él a
+  `(600 + 50 × dureza)` ticks por item, divididos entre las casillas de mineral que cubre.
+- **Sprites originales de Mindustry** convertidos a la DS: suelos con 3 variantes, menas, rocas,
+  cintas animadas, taladro con el rotor girando y el color del mineral, núcleo con el color del equipo e iconos de items.
 - Pantalla superior: mundo con scroll suave (dos fondos de tiles + sprites para los items).
 - Pantalla inferior: recursos, menú de construcción táctil y ayuda.
 
@@ -24,7 +28,7 @@ Lo que ya funciona:
 | Botón | Acción |
 |---|---|
 | Cruceta | Mover el cursor |
-| A | Construir el bloque elegido |
+| A | Construir el bloque elegido (el taladro 2x2 se coloca desde la esquina superior izquierda) |
 | Mantener A + cruceta | Tender cintas siguiendo el cursor |
 | B (o mantener B + cruceta) | Quitar bloques (devuelve el 50 %) |
 | L / R | Rotar |
@@ -60,12 +64,36 @@ dsi/
     content.[ch]        items, suelos, menas y bloques   <- content/Items.java, content/Blocks.java
     world.[ch]          mapa, construcción y simulación  <- core/World.java, Conveyor, Router, Drill, CoreBlock
   source/nds/           capa específica de la DS
-    gfx.[ch]            gráficos generados por código (provisionales)
+    gfx.[ch]            organización de los tiles en VRAM, animaciones y qué sprite va en cada casilla
+    sprites.[ch]        GENERADO: paleta y píxeles de los sprites originales convertidos
     main.c              vídeo, entrada, cámara, interfaz de la pantalla inferior
+  tools/
+    convert_sprites.py  convierte core/assets-raw/sprites a sprites.c
   tests/                pruebas y vista previa que se compilan en PC
 ```
 
 La lógica (`source/core`) no incluye `nds.h`, así que se prueba en PC y se puede reutilizar en otras plataformas.
+
+## Sprites
+
+Los gráficos salen de los sprites originales en `core/assets-raw/sprites`. `tools/convert_sprites.py`:
+
+1. Combina las capas igual que el juego: taladro = base + rotor girado + tapa + `drill-item-2` teñido
+   con el color del mineral; núcleo = `core-shard` + `core-shard-team` con el color del equipo
+   (`ffd37f`); suelo + mena.
+2. Reduce de 32 a 16 píxeles por casilla. El arte de Mindustry está dibujado a escala 2x,
+   así que casi no se pierde detalle.
+3. Crea una paleta común de 256 colores (el original tiene 570 distintos en estos sprites) y la
+   escribe en `source/nds/sprites.c` como tiles de 8x8 a 8 bits.
+
+`sprites.c` se incluye en el repositorio para compilar sin Python. Para regenerarlo (necesita Pillow):
+
+```bash
+python3 dsi/tools/convert_sprites.py
+```
+
+Las animaciones (cintas y rotor del taladro) se hacen cambiando los tiles en VRAM, así que no
+cuestan nada por cada bloque en pantalla.
 
 ## Diferencias con el original (por las limitaciones de la DSi)
 
@@ -74,12 +102,13 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 - Todo es aritmética entera, sin `float`.
 - Sin memoria dinámica: el mundo es una estructura fija de unos 32 KB.
 - Cada casilla de cinta lleva un solo item, no una cola de hasta 4.
-- El taladro mecánico ocupa 1x1, no 2x2, y tarda 150 ticks por item (600 / 4 casillas).
-- Los gráficos se generan por código; más adelante se convertirán los sprites originales con `grit`.
+- El taladro no tiene calentamiento (`warmup`): trabaja a velocidad completa desde el principio.
+- Los sprites se ven a la mitad de resolución (16 px por casilla) y con una paleta de 256 colores.
+- Las cintas todavía no tienen las piezas curvas (`conveyor-1-*`…); todas se dibujan rectas.
 
 ## Próximos pasos
 
-1. Convertir los sprites originales de `core/assets-raw/sprites` con grit y meterlos en NitroFS.
+1. Cintas curvas y uniones, como el autotiling del original.
 2. Añadir más bloques: unión, clasificador, puente, horno de grafito y silicio.
 3. Oleadas de enemigos, unidades y torretas (dúo).
 4. Guardado en la SD / NitroFS.
@@ -90,3 +119,7 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 Mindustry DSi es una obra derivada de **Mindustry**, de Anuken y sus colaboradores:
 https://github.com/Anuken/Mindustry. Se distribuye bajo la **GNU GPL v3.0**, como el original
 (ver `LICENSE` en la raíz del repositorio).
+
+Los sprites (`source/nds/sprites.c`) son el arte original de Mindustry (de Anuken y los artistas del
+proyecto), convertido por `tools/convert_sprites.py`. Están en el mismo repositorio GPLv3 y se
+redistribuyen bajo esa licencia.

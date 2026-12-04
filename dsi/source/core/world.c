@@ -10,7 +10,7 @@
  *
  * Simplifications for the DSi (documented in dsi/README.md):
  *   - one item per conveyor tile instead of a queue of up to 4
- *   - 1x1 drills instead of 2x2
+ *   - drills have no warm-up and always run at full speed
  *   - integer math only (the DSi has no FPU)
  *
  * This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.
@@ -134,7 +134,7 @@ void world_generate(World *w, uint32_t seed) {
             Tile *t = world_tile(w, w->core_x + dx, w->core_y + dy);
             t->block = BLOCK_CORE;
             t->ore = ORE_NONE;
-            t->aux = (uint8_t)((dy + 1) * CORE_SIZE + (dx + 1));
+            t->part = (uint8_t)((dy + 1) * CORE_SIZE + (dx + 1));
         }
 
     w->core_items[ITEM_COPPER] = 200;
@@ -144,29 +144,77 @@ void world_generate(World *w, uint32_t seed) {
 /* Building                                                            */
 /* ------------------------------------------------------------------ */
 
-BuildResult world_can_place(const World *w, BlockId block, int x, int y) {
+void world_origin(const World *w, int x, int y, int *ox, int *oy) {
     const Tile *t = world_tile_c(w, x, y);
-    if (!t) return BUILD_OUT_OF_BOUNDS;
+    int size = t ? block_defs[t->block].size : 1;
+    *ox = x;
+    *oy = y;
+    if (t && size > 1) {
+        *ox = x - t->part % size;
+        *oy = y - t->part / size;
+    }
+}
+
+ItemId world_drill_ore(const World *w, int x, int y, int size, int *count) {
+    int counts[ITEM_COUNT] = {0};
+    for (int dy = 0; dy < size; dy++)
+        for (int dx = 0; dx < size; dx++) {
+            const Tile *t = world_tile_c(w, x + dx, y + dy);
+            if (t) counts[content_drop((FloorId)t->floor, (OreId)t->ore)]++;
+        }
+    int best = ITEM_NONE, best_count = 0;
+    for (int i = ITEM_COPPER; i < ITEM_COUNT; i++)
+        if (counts[i] > best_count) { best = i; best_count = counts[i]; }
+    *count = best_count;
+    return (ItemId)best;
+}
+
+uint32_t drill_delay(ItemId item) {
+    return DRILL_TIME + DRILL_HARDNESS_MUL * item_defs[item].hardness;
+}
+
+BuildResult world_can_place(const World *w, BlockId block, int x, int y) {
     if (block >= BLOCK_COUNT || !block_defs[block].buildable) return BUILD_NOT_BUILDABLE;
-    if (t->block != BLOCK_AIR) return BUILD_OCCUPIED;
-    if (block == BLOCK_DRILL && content_drop((FloorId)t->floor, (OreId)t->ore) == ITEM_NONE)
-        return BUILD_NO_ORE;
+    int size = block_defs[block].size;
+    for (int dy = 0; dy < size; dy++)
+        for (int dx = 0; dx < size; dx++) {
+            const Tile *t = world_tile_c(w, x + dx, y + dy);
+            if (!t) return BUILD_OUT_OF_BOUNDS;
+            if (t->block != BLOCK_AIR) return BUILD_OCCUPIED;
+        }
+    if (block == BLOCK_DRILL) {
+        int count;
+        if (world_drill_ore(w, x, y, size, &count) == ITEM_NONE) return BUILD_NO_ORE;
+    }
     for (int i = 0; i < ITEM_COUNT; i++)
         if (w->core_items[i] < block_defs[block].cost[i]) return BUILD_NO_RESOURCES;
     return BUILD_OK;
+}
+
+static void clear_state(Tile *t) {
+    t->rot = t->item = t->progress = t->aux = 0;
+    t->timer = 0;
 }
 
 BuildResult world_place(World *w, BlockId block, int x, int y, int rot) {
     BuildResult r = world_can_place(w, block, x, y);
     if (r != BUILD_OK) return r;
     for (int i = 0; i < ITEM_COUNT; i++) w->core_items[i] -= block_defs[block].cost[i];
-    Tile *t = world_tile(w, x, y);
-    t->block = (uint8_t)block;
-    t->rot = block_defs[block].rotatable ? (uint8_t)(rot & 3) : 0;
-    t->item = ITEM_NONE;
-    t->progress = 0;
-    t->timer = 0;
-    t->aux = 0;
+    int size = block_defs[block].size;
+    for (int dy = 0; dy < size; dy++)
+        for (int dx = 0; dx < size; dx++) {
+            Tile *t = world_tile(w, x + dx, y + dy);
+            clear_state(t);
+            t->block = (uint8_t)block;
+            t->part = (uint8_t)(dy * size + dx);
+        }
+    Tile *o = world_tile(w, x, y);
+    if (block_defs[block].rotatable) o->rot = (uint8_t)(rot & 3);
+    if (block == BLOCK_DRILL) {
+        int count;
+        o->item = (uint8_t)world_drill_ore(w, x, y, size, &count);
+        o->aux = (uint8_t)count;
+    }
     return BUILD_OK;
 }
 
@@ -175,13 +223,21 @@ BuildResult world_remove(World *w, int x, int y) {
     if (!t) return BUILD_OUT_OF_BOUNDS;
     if (t->block == BLOCK_CORE) return BUILD_PROTECTED;
     if (!block_defs[t->block].buildable) return BUILD_NOT_BUILDABLE;
+    BlockId block = (BlockId)t->block;
+    int ox, oy, size = block_defs[block].size;
+    world_origin(w, x, y, &ox, &oy);
     /* deconstructRefundMultiplier = 0.5 in the original */
     for (int i = 0; i < ITEM_COUNT; i++) {
-        uint32_t v = w->core_items[i] + block_defs[t->block].cost[i] / 2;
+        uint32_t v = w->core_items[i] + block_defs[block].cost[i] / 2;
         w->core_items[i] = v > CORE_CAPACITY ? CORE_CAPACITY : v;
     }
-    t->block = BLOCK_AIR;
-    t->rot = t->item = t->progress = t->timer = t->aux = 0;
+    for (int dy = 0; dy < size; dy++)
+        for (int dx = 0; dx < size; dx++) {
+            Tile *p = world_tile(w, ox + dx, oy + dy);
+            clear_state(p);
+            p->block = BLOCK_AIR;
+            p->part = 0;
+        }
     return BUILD_OK;
 }
 
@@ -261,23 +317,36 @@ static void router_update(World *w, Tile *t, int x, int y) {
     }
 }
 
+/* Drill.updateTile(): progress grows by the number of ore tiles under the
+ * drill; every getDrillTime() units one item is mined, up to itemCapacity.
+ * Items are offloaded round-robin to the tiles around the drill. */
 static void drill_update(World *w, Tile *t, int x, int y) {
-    ItemId drop = content_drop((FloorId)t->floor, (OreId)t->ore);
+    ItemId drop = (ItemId)t->item;
     if (drop == ITEM_NONE) return;
-    t->item = (uint8_t)drop;
+    uint32_t delay = drill_delay(drop);
     if (t->progress < DRILL_CAPACITY) {
-        if (++t->timer >= DRILL_TIME) {
-            t->timer = 0;
+        t->timer = (uint16_t)(t->timer + t->aux);
+        if (t->timer >= delay) {
+            t->timer = (uint16_t)(t->timer - delay);
             t->progress++;
         }
     }
     if (t->progress == 0) return;
-    /* offload(): round-robin over the four sides */
-    for (int i = 0; i < 4; i++) {
-        int d = (t->rot + i) & 3;
-        if (accept_item(w, x + dir_dx[d], y + dir_dy[d], d, drop)) {
+
+    int size = block_defs[BLOCK_DRILL].size;
+    int sides = 4 * size;
+    for (int i = 0; i < sides; i++) {
+        int k = (t->rot + i) % sides;
+        int d = k / size, j = k % size, nx, ny;
+        switch (d) {
+            case 0:  nx = x + size; ny = y + j;    break; /* right */
+            case 1:  nx = x + j;    ny = y - 1;    break; /* up */
+            case 2:  nx = x - 1;    ny = y + j;    break; /* left */
+            default: nx = x + j;    ny = y + size; break; /* down */
+        }
+        if (accept_item(w, nx, ny, d, drop)) {
             t->progress--;
-            t->rot = (uint8_t)((d + 1) & 3);
+            t->rot = (uint8_t)((k + 1) % sides);
             return;
         }
     }
@@ -290,7 +359,7 @@ void world_update(World *w) {
             switch (t->block) {
                 case BLOCK_CONVEYOR: conveyor_update(w, t, x, y); break;
                 case BLOCK_ROUTER:   router_update(w, t, x, y); break;
-                case BLOCK_DRILL:    drill_update(w, t, x, y); break;
+                case BLOCK_DRILL:    if (t->part == 0) drill_update(w, t, x, y); break;
                 default: break;
             }
         }

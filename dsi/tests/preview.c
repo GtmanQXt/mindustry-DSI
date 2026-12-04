@@ -17,7 +17,6 @@
 
 static World w;
 static uint8_t tiles[GFX_COUNT * GFX_BYTES];
-static uint8_t items[ITEM_COUNT][64];
 static uint16_t pal[256];
 static uint8_t fb[VIEW_H][VIEW_W]; /* palette indices */
 
@@ -34,7 +33,7 @@ static void blit_gfx(int gfx, int px, int py) {
 static void blit_item(int item, int px, int py) {
     for (int y = 0; y < 8; y++)
         for (int x = 0; x < 8; x++) {
-            uint8_t c = items[item][y * 8 + x];
+            uint8_t c = gfx_item_sprite((ItemId)item)[y * 8 + x];
             if (c) fb[py + y][px + x] = c;
         }
 }
@@ -43,35 +42,25 @@ int main(void) {
     world_generate(&w, 0x4d494e44u);
     gfx_palette(pal);
     gfx_build_tiles(tiles);
-    for (int i = ITEM_COPPER; i < ITEM_COUNT; i++) gfx_build_item_sprite(items[i], (ItemId)i);
 
-    /* A small factory: drills on the copper patch east of the core feeding a belt. */
+    /* A small factory: 2x2 drills on the copper patch east of the core,
+     * feeding a belt into the core, plus a router and some walls. */
     int cx = w.core_x, cy = w.core_y;
-    world_place(&w, BLOCK_DRILL, cx + 6, cy - 1, 0);
-    world_place(&w, BLOCK_DRILL, cx + 6, cy, 0);
-    world_place(&w, BLOCK_DRILL, cx + 7, cy - 1, 0);
-    world_place(&w, BLOCK_CONVEYOR, cx + 7, cy, 2);
-    for (int x = cx + 5; x >= cx + 2; x--) world_place(&w, BLOCK_CONVEYOR, x, cy, 2);
-    world_place(&w, BLOCK_ROUTER, cx + 5, cy + 2, 0);
-    world_place(&w, BLOCK_WALL_COPPER, cx - 3, cy - 3, 0);
-    world_place(&w, BLOCK_WALL_COPPER, cx - 2, cy - 3, 0);
+    world_place(&w, BLOCK_DRILL, cx + 5, cy - 3, 0);
+    world_place(&w, BLOCK_DRILL, cx + 7, cy - 3, 0);
+    for (int x = cx + 8; x >= cx + 2; x--) world_place(&w, BLOCK_CONVEYOR, x, cy - 1, 2);
+    world_place(&w, BLOCK_DRILL, cx + 5, cy, 0);
+    world_place(&w, BLOCK_ROUTER, cx + 4, cy + 2, 0);
+    world_place(&w, BLOCK_CONVEYOR, cx + 4, cy + 1, 1);
+    for (int x = cx - 3; x <= cx + 1; x++) world_place(&w, BLOCK_WALL_COPPER, x, cy - 4, 0);
     for (int i = 0; i < 60 * 20; i++) world_update(&w);
 
     int ox = (cx - 12) * 16, oy = (cy - 9) * 16;
     for (int ty = 0; ty < VIEW_H / 16; ty++)
         for (int tx = 0; tx < VIEW_W / 16; tx++) {
-            Tile *t = world_tile(&w, ox / 16 + tx, oy / 16 + ty);
-            if (!t) continue;
-            blit_gfx(GFX_FLOOR + t->floor * ORE_COUNT + t->ore, tx * 16, ty * 16);
-            int g = GFX_EMPTY;
-            switch (t->block) {
-                case BLOCK_ROCK: g = GFX_ROCK; break;
-                case BLOCK_CONVEYOR: g = GFX_CONVEYOR + t->rot; break;
-                case BLOCK_ROUTER: g = GFX_ROUTER; break;
-                case BLOCK_DRILL: g = GFX_DRILL; break;
-                case BLOCK_WALL_COPPER: g = GFX_WALL_COPPER; break;
-                case BLOCK_CORE: g = GFX_CORE + t->aux; break;
-            }
+            int wx = ox / 16 + tx, wy = oy / 16 + ty;
+            blit_gfx(gfx_floor_at(&w, wx, wy), tx * 16, ty * 16);
+            int g = gfx_block_at(&w, wx, wy);
             if (g) blit_gfx(g, tx * 16, ty * 16);
         }
     for (int ty = 0; ty < VIEW_H / 16; ty++)
@@ -83,7 +72,7 @@ int main(void) {
                 int off = t->progress * 16 / PROGRESS_MAX - 8;
                 px += dir_dx[t->rot] * off;
                 py += dir_dy[t->rot] * off;
-            } else if (t->block != BLOCK_DRILL && t->block != BLOCK_ROUTER) continue;
+            } else if (t->block != BLOCK_ROUTER) continue;
             blit_item(t->item, px - 4, py - 4);
         }
 

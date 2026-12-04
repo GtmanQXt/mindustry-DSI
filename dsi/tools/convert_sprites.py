@@ -1,0 +1,302 @@
+#!/usr/bin/env python3
+"""
+Mindustry DSi - convert the original Mindustry sprites to DS tile data.
+
+Reads the PNGs from core/assets-raw/sprites (art from the original Mindustry
+project, https://github.com/Anuken/Mindustry, GPLv3), composes them the way
+the game draws them, scales them from 32 px per tile to the DS's 16 px per
+tile, builds one shared 256-colour palette and writes:
+
+    dsi/source/nds/sprites.c
+    dsi/source/nds/sprites.h
+
+Usage (from the repository root, needs Pillow):
+    python3 dsi/tools/convert_sprites.py
+
+This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.
+"""
+import os
+import sys
+
+from PIL import Image
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+SPRITES = os.path.join(ROOT, "core", "assets-raw", "sprites")
+OUT_DIR = os.path.join(ROOT, "dsi", "source", "nds")
+
+# Must match the enums in dsi/source/core/content.h
+FLOORS = ["stone", "sand-floor", "darksand"]          # FloorId
+ORES = [None, "ore-copper", "ore-lead"]               # OreId
+ITEMS = ["copper", "lead", "sand"]                    # ItemId 1..3
+ITEM_COLORS = {"copper": "d99d73", "lead": "8c7fa9", "sand": "f7cba4"}  # Items.java
+TEAM_SHARDED = "ffd37f"                               # Team.java
+FLOOR_VARIANTS = 3
+CONVEYOR_FRAMES = 4
+DRILL_FRAMES = 8                                      # rotator: 8 steps over 90 degrees
+
+# Reserved palette entries used by code-drawn graphics (cursor).
+RESERVED = [
+    (0, 0, 0),          # 0 transparent
+    (124, 242, 124),    # 1 cursor ok
+    (255, 85, 85),      # 2 cursor bad
+    (255, 255, 255),    # 3 white
+]
+MAX_COLORS = 256 - len(RESERVED)
+
+
+def load(path):
+    full = os.path.join(SPRITES, path + ".png")
+    if not os.path.exists(full):
+        sys.exit("falta el sprite: " + full)
+    return Image.open(full).convert("RGBA")
+
+
+def find(name):
+    for dirpath, _, files in os.walk(SPRITES):
+        if name + ".png" in files:
+            return os.path.relpath(os.path.join(dirpath, name), SPRITES)
+    sys.exit("no se encontro el sprite " + name)
+
+
+def hex_rgb(h):
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def tint(img, color):
+    """Multiply RGB by a colour, like Draw.color() in the original."""
+    r, g, b = hex_rgb(color)
+    px = img.load()
+    out = img.copy()
+    po = out.load()
+    for y in range(img.size[1]):
+        for x in range(img.size[0]):
+            pr, pg, pb, pa = px[x, y]
+            po[x, y] = (pr * r // 255, pg * g // 255, pb * b // 255, pa)
+    return out
+
+
+def over(base, top):
+    out = base.copy()
+    out.alpha_composite(top)
+    return out
+
+
+def half(img):
+    """32 px per tile -> 16 px per tile."""
+    return img.resize((img.size[0] // 2, img.size[1] // 2), Image.BOX)
+
+
+def split16(img):
+    """Split an image into 16x16 pieces, row by row."""
+    parts = []
+    for ty in range(img.size[1] // 16):
+        for tx in range(img.size[0] // 16):
+            parts.append(img.crop((tx * 16, ty * 16, tx * 16 + 16, ty * 16 + 16)))
+    return parts
+
+
+# --------------------------------------------------------------------------
+# Compose every picture (RGBA, 16x16 or 8x8)
+# --------------------------------------------------------------------------
+
+def build_images():
+    imgs = {}
+
+    floors = []
+    for f in FLOORS:
+        per_variant = []
+        for v in range(1, FLOOR_VARIANTS + 1):
+            base = load(find(f"{f}{v}"))
+            per_ore = []
+            for o in ORES:
+                img = base if o is None else over(base, load(find(f"{o}{v}")))
+                per_ore.append(half(img))
+            per_variant.append(per_ore)
+        floors.append(per_variant)
+    imgs["floor"] = floors
+
+    imgs["rock"] = [half(load(find(f"stone-wall{v}"))) for v in (1, 2)]
+
+    conv = []
+    for fr in range(CONVEYOR_FRAMES):
+        base = half(load(find(f"conveyor-0-{fr}")))
+        # rotation 0 = right; each step is 90 degrees counter-clockwise
+        conv.append([base.rotate(90 * r) for r in range(4)])
+    imgs["conveyor"] = conv
+
+    imgs["router"] = half(load(find("router")))
+    imgs["wall_copper"] = half(load(find("copper-wall")))
+
+    drill_base = load(find("mechanical-drill"))
+    rotator = load(find("mechanical-drill-rotator"))
+    top = load(find("mechanical-drill-top"))
+    item_region = load(find("drill-item-2"))
+    drills = []
+    for item in ITEMS:
+        frames = []
+        for fr in range(DRILL_FRAMES):
+            angle = fr * 90.0 / DRILL_FRAMES
+            img = over(drill_base, rotator.rotate(angle, Image.BICUBIC))
+            img = over(img, top)
+            img = over(img, tint(item_region, ITEM_COLORS[item]))
+            frames.append(split16(half(img)))
+        drills.append(frames)
+    imgs["drill"] = drills
+
+    core = over(load(find("core-shard")), tint(load(find("core-shard-team")), TEAM_SHARDED))
+    imgs["core"] = split16(half(core))
+
+    imgs["items"] = [load(find(f"item-{i}")).resize((8, 8), Image.BOX) for i in ITEMS]
+    return imgs
+
+
+def flatten(obj):
+    if isinstance(obj, Image.Image):
+        return [obj]
+    out = []
+    for o in obj:
+        out += flatten(o)
+    return out
+
+
+# --------------------------------------------------------------------------
+# Palette and conversion
+# --------------------------------------------------------------------------
+
+def build_palette(images):
+    colors = []
+    for im in images:
+        raw = im.tobytes()
+        for i in range(0, len(raw), 4):
+            if raw[i + 3] >= 128:
+                colors.append((raw[i], raw[i + 1], raw[i + 2]))
+    unique = sorted(set(colors))
+    if len(unique) <= MAX_COLORS:
+        pal = unique
+    else:
+        strip = Image.new("RGB", (len(colors), 1))
+        strip.putdata(colors)
+        q = strip.quantize(colors=MAX_COLORS, method=Image.Quantize.MEDIANCUT)
+        raw = q.getpalette()[:MAX_COLORS * 3]
+        pal = sorted(set(tuple(raw[i:i + 3]) for i in range(0, len(raw), 3)))
+    return RESERVED + pal, len(unique)
+
+
+def nearest(pal, cache, rgb):
+    if rgb in cache:
+        return cache[rgb]
+    r, g, b = rgb
+    best, bi = None, 0
+    for i in range(len(RESERVED), len(pal)):
+        pr, pg, pb = pal[i]
+        d = (pr - r) ** 2 * 3 + (pg - g) ** 2 * 4 + (pb - b) ** 2 * 2
+        if best is None or d < best:
+            best, bi = d, i
+    cache[rgb] = bi
+    return bi
+
+
+def to_indices(im, pal, cache):
+    w, h = im.size
+    px = im.load()
+    out = []
+    # 8x8 hardware tiles: TL, TR, BL, BR for 16x16; a single tile for 8x8
+    for ty in range(0, h, 8):
+        for tx in range(0, w, 8):
+            for y in range(8):
+                for x in range(8):
+                    r, g, b, a = px[tx + x, ty + y]
+                    out.append(0 if a < 128 else nearest(pal, cache, (r, g, b)))
+    return out
+
+
+def bgr15(rgb):
+    r, g, b = rgb
+    return (r >> 3) | ((g >> 3) << 5) | ((b >> 3) << 10)
+
+
+# --------------------------------------------------------------------------
+# C output
+# --------------------------------------------------------------------------
+
+HEADER = """/*
+ * GENERATED by dsi/tools/convert_sprites.py - do not edit by hand.
+ *
+ * Pixel data converted from the original Mindustry sprites
+ * (core/assets-raw/sprites, https://github.com/Anuken/Mindustry, GPLv3).
+ * This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.
+ */
+"""
+
+
+def c_init(dims, data, indent=1):
+    """Nested brace initializer, so compilers do not warn about flat data."""
+    pad = "    " * indent
+    if len(dims) == 1:
+        rows = [",".join(str(v) for v in data[i:i + 32]) for i in range(0, len(data), 32)]
+        return "{\n" + ",\n".join(pad + r for r in rows) + "\n" + "    " * (indent - 1) + "}"
+    step = len(data) // dims[0]
+    inner = [c_init(dims[1:], data[i:i + step], indent + 1) for i in range(0, len(data), step)]
+    return "{\n" + ",\n".join(pad + x for x in inner) + "\n" + "    " * (indent - 1) + "}"
+
+
+def c_array(name, dims, data):
+    d = "".join(f"[{x}]" for x in dims)
+    return f"const uint8_t {name}{d} = " + c_init(dims, data) + ";\n\n"
+
+
+def main():
+    imgs = build_images()
+    pal, unique = build_palette(flatten(list(imgs.values())))
+    cache = {}
+
+    def conv(obj):
+        return [v for im in flatten(obj) for v in to_indices(im, pal, cache)]
+
+    nitems = len(ITEMS)
+    arrays = [
+        ("spr_floor", [len(FLOORS), FLOOR_VARIANTS, len(ORES), 256], conv(imgs["floor"])),
+        ("spr_rock", [2, 256], conv(imgs["rock"])),
+        ("spr_conveyor", [CONVEYOR_FRAMES, 4, 256], conv(imgs["conveyor"])),
+        ("spr_router", [256], conv(imgs["router"])),
+        ("spr_wall_copper", [256], conv(imgs["wall_copper"])),
+        ("spr_drill", [nitems, DRILL_FRAMES, 4, 256], conv(imgs["drill"])),
+        ("spr_core", [9, 256], conv(imgs["core"])),
+        ("spr_items", [nitems, 64], conv(imgs["items"])),
+    ]
+
+    h = [HEADER, "#ifndef MDSI_SPRITES_H\n#define MDSI_SPRITES_H\n\n#include <stdint.h>\n\n"]
+    h.append(f"#define SPR_FLOOR_VARIANTS {FLOOR_VARIANTS}\n")
+    h.append(f"#define SPR_CONVEYOR_FRAMES {CONVEYOR_FRAMES}\n")
+    h.append(f"#define SPR_DRILL_FRAMES {DRILL_FRAMES}\n")
+    h.append(f"#define SPR_ITEMS {nitems}\n")
+    h.append("#define SPR_PAL_CURSOR_OK 1\n#define SPR_PAL_CURSOR_BAD 2\n#define SPR_PAL_WHITE 3\n\n")
+    h.append("extern const uint16_t spr_palette[256];\n")
+    for name, dims, _ in arrays:
+        d = "".join(f"[{x}]" for x in dims)
+        h.append(f"extern const uint8_t {name}{d};\n")
+    h.append("\n#endif\n")
+
+    c = [HEADER, '#include "sprites.h"\n\n']
+    pal16 = [bgr15(p) for p in pal] + [0] * (256 - len(pal))
+    c.append("const uint16_t spr_palette[256] = {\n")
+    for i in range(0, 256, 16):
+        c.append("    " + ",".join(f"0x{v:04x}" for v in pal16[i:i + 16]) + ",\n")
+    c.append("};\n\n")
+    for name, dims, data in arrays:
+        expected = 1
+        for x in dims:
+            expected *= x
+        assert len(data) == expected, (name, len(data), expected)
+        c.append(c_array(name, dims, data))
+
+    with open(os.path.join(OUT_DIR, "sprites.h"), "w") as f:
+        f.write("".join(h))
+    with open(os.path.join(OUT_DIR, "sprites.c"), "w") as f:
+        f.write("".join(c))
+    total = sum(len(d) for _, _, d in arrays)
+    print(f"{unique} colores distintos -> paleta de {len(pal)}; {total} bytes de pixeles")
+
+
+if __name__ == "__main__":
+    main()
