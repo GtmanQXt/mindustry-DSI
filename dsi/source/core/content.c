@@ -68,19 +68,38 @@ const TechNode tech_tree[BLOCK_COUNT] = {
     [BLOCK_BRIDGE]        = { BLOCK_ROUTER, { [ITEM_COPPER] = 200, [ITEM_LEAD] = 200 } },
     [BLOCK_GRAPHITE_PRESS] = { BLOCK_DRILL, { [ITEM_COPPER] = 2500, [ITEM_LEAD] = 900 } },
     [BLOCK_SILICON_SMELTER] = { BLOCK_GRAPHITE_PRESS, { [ITEM_COPPER] = 900, [ITEM_LEAD] = 800 } },
-    [BLOCK_COMBUSTION_GENERATOR] = { BLOCK_DRILL, { [ITEM_COPPER] = 800, [ITEM_LEAD] = 500 } },
+    /* node(combustionGenerator, Seq.with(new Research(Items.coal))) */
+    [BLOCK_COMBUSTION_GENERATOR] = { BLOCK_DRILL, { [ITEM_COPPER] = 800, [ITEM_LEAD] = 500 }, TECH_ITEM + ITEM_COAL },
     [BLOCK_POWER_NODE]    = { BLOCK_COMBUSTION_GENERATOR, { [ITEM_COPPER] = 100, [ITEM_LEAD] = 200 } },
     [BLOCK_WALL_COPPER]   = { BLOCK_DUO, { [ITEM_COPPER] = 20 } },   /* researchCostMultiplier 0.1 */
     [BLOCK_WALL_COPPER_LARGE] = { BLOCK_WALL_COPPER, { [ITEM_COPPER] = 700 } },
 };
 
-const uint8_t tech_order[TECH_NODE_COUNT] = {
+/* nodeProduce(Items.copper, ...) at the end of SerpuloTechTree: copper ->
+ * lead, sand -> coal -> graphite -> silicon */
+const uint8_t item_tech_parent[ITEM_COUNT] = {
+    [ITEM_COPPER] = BLOCK_CORE,
+    [ITEM_LEAD] = TECH_ITEM + ITEM_COPPER,
+    [ITEM_SAND] = TECH_ITEM + ITEM_COPPER,
+    [ITEM_COAL] = TECH_ITEM + ITEM_SAND,
+    [ITEM_GRAPHITE] = TECH_ITEM + ITEM_COAL,
+    [ITEM_SILICON] = TECH_ITEM + ITEM_GRAPHITE,
+};
+
+TechContent tech_parent(TechContent c) {
+    if (TECH_IS_ITEM(c)) return c - TECH_ITEM < ITEM_COUNT ? item_tech_parent[c - TECH_ITEM] : 0;
+    return c < BLOCK_COUNT ? tech_tree[c].parent : 0;
+}
+
+const TechContent tech_order[TECH_NODE_COUNT] = {
     BLOCK_CORE,
     BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_SORTER, BLOCK_OVERFLOW_GATE,
     BLOCK_UNDERFLOW_GATE, BLOCK_BRIDGE,
     BLOCK_DRILL, BLOCK_GRAPHITE_PRESS, BLOCK_SILICON_SMELTER, BLOCK_COMBUSTION_GENERATOR,
     BLOCK_POWER_NODE,
     BLOCK_DUO, BLOCK_WALL_COPPER, BLOCK_WALL_COPPER_LARGE,
+    TECH_ITEM + ITEM_COPPER, TECH_ITEM + ITEM_LEAD, TECH_ITEM + ITEM_SAND, TECH_ITEM + ITEM_COAL,
+    TECH_ITEM + ITEM_GRAPHITE, TECH_ITEM + ITEM_SILICON,
 };
 
 const uint8_t item_research_weight[ITEM_COUNT] = {

@@ -458,6 +458,8 @@ static void test_save_load(void) {
         fwrite(&saved, v4, 1, f);
         fclose(f);
         w.research_done[BLOCK_ROUTER][ITEM_COPPER] = 7;
+        memset(saved.items_unlocked, 0, sizeof(saved.items_unlocked));
+        world_sync_unlocks(&saved);
         CHECK(save_read(&w, path) == SAVE_OK);
         CHECK(memcmp(&w, &saved, sizeof(World)) == 0);
     }
@@ -842,6 +844,25 @@ static void test_tech_tree(void) {
     CHECK(world_research(&w, BLOCK_SORTER) == RESEARCH_PROGRESS && w.core_items[ITEM_COPPER] == 0);
     CHECK(world_research_percent(&w, BLOCK_SORTER) == 30 * 5 * 100 / (100 * 5 + 100 * 7));
     CHECK(world_research(&w, BLOCK_ROCK) == RESEARCH_NONE && world_research(&w, BLOCK_CORE) == RESEARCH_NONE);
+
+    /* items are nodes too (nodeProduce): unlocked when they reach the core */
+    world_generate(&w, 42);
+    CHECK(world_tech_unlocked(&w, TECH_ITEM + ITEM_COPPER) && !world_tech_unlocked(&w, TECH_ITEM + ITEM_COAL));
+    CHECK(world_research_visible(&w, TECH_ITEM + ITEM_SAND) && !world_research_visible(&w, TECH_ITEM + ITEM_COAL));
+    CHECK(!world_tech_selectable(&w, TECH_ITEM + ITEM_SAND));
+    /* the combustion generator asks for coal first (Research objective) */
+    w.unlocked[BLOCK_COMBUSTION_GENERATOR] = 0;
+    w.core_items[ITEM_COPPER] = 900;
+    w.core_items[ITEM_LEAD] = 600;
+    CHECK(!world_tech_selectable(&w, BLOCK_COMBUSTION_GENERATOR));
+    CHECK(world_research(&w, BLOCK_COMBUSTION_GENERATOR) == RESEARCH_OBJECTIVE && w.core_items[ITEM_COPPER] == 900);
+    w.core_items[ITEM_COAL] = 1;
+    world_update(&w);
+    CHECK(world_tech_unlocked(&w, TECH_ITEM + ITEM_COAL) && world_tech_selectable(&w, BLOCK_COMBUSTION_GENERATOR));
+    CHECK(world_research(&w, BLOCK_COMBUSTION_GENERATOR) == RESEARCH_OK);
+    w.core_items[ITEM_COAL] = 0;
+    world_update(&w);
+    CHECK(world_tech_unlocked(&w, TECH_ITEM + ITEM_COAL));   /* stays unlocked */
 }
 
 /* the layout of ResearchDialog: core in the middle, conveyor and drill
@@ -850,12 +871,14 @@ static void test_tech_layout(void) {
     printf("disposicion del arbol\n");
     TechLayoutNode n[TECH_NODE_COUNT];
     tech_layout(n);
-    CHECK(n[0].block == BLOCK_CORE && n[0].x == 0 && n[0].y == 0 && n[0].parent == -1);
+    CHECK(n[0].content == BLOCK_CORE && n[0].x == 0 && n[0].y == 0 && n[0].parent == -1);
     int pitch = TECH_NODE_CELLS + TECH_GAP_CELLS;
     for (int i = 0; i < TECH_NODE_COUNT; i++) {
-        printf("  %-16s x %3d y %3d\n", block_defs[n[i].block].label, n[i].x, n[i].y);
+        TechContent c = n[i].content;
+        printf("  %-16s x %3d y %3d\n", TECH_IS_ITEM(c) ? item_defs[c - TECH_ITEM].label : block_defs[c].label,
+               n[i].x, n[i].y);
         if (i) {
-            CHECK(n[i].parent >= 0 && n[n[i].parent].block == tech_tree[n[i].block].parent);
+            CHECK(n[i].parent >= 0 && n[n[i].parent].content == tech_parent(c));
             int dy = n[i].y - n[n[i].parent].y;
             CHECK(dy == pitch || dy == -pitch);
         }
@@ -865,8 +888,8 @@ static void test_tech_layout(void) {
             if (dy < 0) dy = -dy;
             CHECK(dx >= pitch || dy >= pitch);
         }
-        if (n[i].block == BLOCK_CONVEYOR || n[i].block == BLOCK_DRILL) CHECK(n[i].y < 0);
-        if (n[i].block == BLOCK_DUO) CHECK(n[i].y > 0);
+        if (c == BLOCK_CONVEYOR || c == BLOCK_DRILL) CHECK(n[i].y < 0);
+        if (c == BLOCK_DUO || c == TECH_ITEM + ITEM_COPPER) CHECK(n[i].y > 0);
     }
 }
 

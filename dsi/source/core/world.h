@@ -137,6 +137,9 @@ typedef struct {
     /* items already paid towards each block's research (the original's
      * TechNode.finishedRequirements); added in save version 5, keep last */
     uint16_t research_done[BLOCK_COUNT][ITEM_COUNT];
+    /* items that have reached the core (unlocked, the item nodes of the
+     * tree); added in save version 6, keep last */
+    uint8_t items_unlocked[ITEM_COUNT];
 } World;
 
 void world_generate(World *w, uint32_t seed);
@@ -197,6 +200,7 @@ typedef enum {
     RESEARCH_PROGRESS,    /* part paid with what the core had */
     RESEARCH_DONE,        /* already researched */
     RESEARCH_PARENT,      /* research the block before it first */
+    RESEARCH_OBJECTIVE,   /* something else must be researched first (Research objective) */
     RESEARCH_ITEMS,       /* the core has none of the items still needed */
     RESEARCH_NONE         /* not in the tree */
 } ResearchResult;
@@ -211,8 +215,14 @@ int world_research_can_spend(const World *w, BlockId b);
 int world_research_left(const World *w, BlockId b, ItemId item);
 /* paid so far, 0..99 % weighted by item cost, or -1 if nothing yet */
 int world_research_percent(const World *w, BlockId b);
-/* shown in the tree: the core, and anything whose parent is researched */
-int world_research_visible(const World *w, BlockId b);
+/* Nodes of any kind (TechContent): researched / unlocked; selectable (its
+ * objectives are complete: otherwise the original shows a lock and "???");
+ * shown in the tree (the core, and anything whose parent is researched). */
+int world_tech_unlocked(const World *w, TechContent c);
+int world_tech_selectable(const World *w, TechContent c);
+int world_research_visible(const World *w, TechContent c);
+/* items that reached the core unlock their node (CoreBuild.handleItem) */
+void world_sync_unlocks(World *w);
 const char *research_result_text(ResearchResult r);
 
 /* ---- events, for effects and sounds ----

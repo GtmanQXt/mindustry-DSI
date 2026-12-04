@@ -414,7 +414,8 @@ static void title_screens(int x0, int y0) {
 
 /* The tech tree screen as main.c draws it (draw_tech_plane, draw_tech_layer,
  * draw_tech): the tree scrolled by (scx, scy) cells, node `sel` chosen. */
-static void tech_screen(int scx, int scy, int sel, int collapsed) {
+static void tech_screen(int scx, int scy, int sel, int collapsed, const char *name) {
+    char path[64];
     static TechView v;
     static uint8_t frames[FRAME_KINDS][9 * 64], icon[4 * 64], line[64];
     for (int k = 0; k < FRAME_KINDS; k++) gfx_build_frame(frames[k], k);
@@ -428,10 +429,10 @@ static void tech_screen(int scx, int scy, int sel, int collapsed) {
             int part, node = techview_node_at(&v, cx, cy, &part);
             uint8_t c;
             if (node >= 0) {
-                BlockId b = (BlockId)v.nodes[node].block;
+                TechContent b = v.nodes[node].content;
                 int kx = part % 4, ky = part / 4;
                 if (kx >= 1 && kx <= 2 && ky >= 1 && ky <= 2) {
-                    gfx_build_node_icon(icon, tiles, b, b != BLOCK_CORE && !world_unlocked(&w, b));
+                    gfx_build_node_icon(icon, tiles, b, techview_node_icon(&w, b));
                     c = icon[((ky - 1) * 2 + kx - 1) * 64 + iy * 8 + ix];
                 } else {
                     int kind = node == sel ? FRAME_DOWN : techview_node_kind(&w, b);
@@ -452,7 +453,8 @@ static void tech_screen(int scx, int scy, int sel, int collapsed) {
         for (int r = 0; r < (ht); r++) for (int c = 0; c < (wd); c++) \
             over[(row) + r][(col) + c] = -2 - ((kind) * 9 + (r == 0 ? 0 : r == (ht) - 1 ? 2 : 1) * 3 + \
                                               (c == 0 ? 0 : c == (wd) - 1 ? 2 : 1))
-    FILE *t = fopen("preview_tech_bottom.txt", "w");
+    snprintf(path, sizeof(path), "%s.txt", name);
+    FILE *t = fopen(path, "w");
     if (!t) return;
     TechItems it;
     techview_items(&w, collapsed, &it);
@@ -469,7 +471,7 @@ static void tech_screen(int scx, int scy, int sel, int collapsed) {
     fprintf(t, "%d %d %s\n", TECH_BACK_ROW + 1, TECH_BACK_COL + (TECH_BACK_W - (int)strlen(TECH_BACK_LABEL)) / 2,
             TECH_BACK_LABEL);
     TechInfo info;
-    techview_info(&w, (BlockId)v.nodes[sel].block, &info);
+    techview_info(&w, v.nodes[sel].content, &info);
     int bc, br;
     if (techview_box_place(&v, sel, scx, scy, &info, &bc, &br)) {
         FRAME(bc, br, info.width, info.height, FRAME_GRAY);
@@ -490,7 +492,8 @@ static void tech_screen(int scx, int scy, int sel, int collapsed) {
     }
     #undef FRAME
     fclose(t);
-    FILE *f = fopen("preview_tech_bottom.ppm", "wb");
+    snprintf(path, sizeof(path), "%s.ppm", name);
+    FILE *f = fopen(path, "wb");
     if (!f) return;
     fprintf(f, "P6\n256 192\n255\n");
     for (int y = 0; y < 192; y++)
@@ -651,21 +654,30 @@ int main(void) {
         w.core_items[ITEM_COPPER] = 1240;
         w.core_items[ITEM_SAND] = 310;
         w.core_items[ITEM_COAL] = 95;
-        TechView v;
-        techview_init(&v);
-        techview_update(&v, &w);
-        int sel = 0;
-        for (int i = 0; i < TECH_NODE_COUNT; i++) if (v.nodes[i].block == BLOCK_SORTER) sel = i;
-        /* as main.c opens it, then the sorter tapped (tech_focus) */
-        int gx, gy;
-        techview_node_cell(&v, 0, &gx, &gy);
-        int scx = gx - 16, scy = gy - 16;
-        TechInfo info;
-        techview_info(&w, BLOCK_SORTER, &info);
-        TechItems it;
-        techview_items(&w, 0, &it);
-        techview_focus(&v, sel, &info, it.height, &scx, &scy);
-        tech_screen(scx, scy, sel, 0);
+        uint8_t keep_unlocked[ITEM_COUNT];
+        memcpy(keep_unlocked, w.items_unlocked, sizeof(keep_unlocked));
+        memset(w.items_unlocked, 0, sizeof(w.items_unlocked));
+        world_sync_unlocks(&w);   /* copper, sand, coal, graphite: lead and silicon still locked */
+        static const TechContent shown[2] = { BLOCK_SORTER, TECH_ITEM + ITEM_LEAD };
+        static const char *const names[2] = { "preview_tech_bottom", "preview_tech_items_bottom" };
+        for (int k = 0; k < 2; k++) {
+            TechView v;
+            techview_init(&v);
+            techview_update(&v, &w);
+            int sel = 0;
+            for (int i = 0; i < TECH_NODE_COUNT; i++) if (v.nodes[i].content == shown[k]) sel = i;
+            /* as main.c opens it, then the node tapped (tech_focus) */
+            int gx, gy;
+            techview_node_cell(&v, 0, &gx, &gy);
+            int scx = gx - 16, scy = gy - 16;
+            TechInfo info;
+            techview_info(&w, shown[k], &info);
+            TechItems it;
+            techview_items(&w, k, &it);
+            techview_focus(&v, sel, &info, it.height, &scx, &scy);
+            tech_screen(scx, scy, sel, k, names[k]);
+        }
+        memcpy(w.items_unlocked, keep_unlocked, sizeof(keep_unlocked));
         memcpy(w.core_items, keep, sizeof(keep));
         memset(w.research_done, 0, sizeof(w.research_done));
     }

@@ -833,13 +833,13 @@ static void draw_tech_plane(void) {
         }
     for (int i = 0; i < TECH_NODE_COUNT; i++) {
         if (!tech_view.visible[i]) continue;
-        BlockId b = (BlockId)tech_view.nodes[i].block;
-        int locked = b != BLOCK_CORE && !world_unlocked(&world, b);
-        int kind = i == tech_sel ? FRAME_DOWN : techview_node_kind(&world, b);
-        if (icon_shown[i] != locked + 1) {
-            gfx_build_node_icon(buf, tiles, b, locked);
+        TechContent c = tech_view.nodes[i].content;
+        int mode = techview_node_icon(&world, c);
+        int kind = i == tech_sel ? FRAME_DOWN : techview_node_kind(&world, c);
+        if (icon_shown[i] != mode + 1) {
+            gfx_build_node_icon(buf, tiles, c, mode);
             vram_copy(sub_tiles + (SUB_NODE_TILE0 + i * 4) * 32, buf, 4 * 64);
-            icon_shown[i] = (u8)(locked + 1);
+            icon_shown[i] = (u8)(mode + 1);
         }
         int gx, gy;
         techview_node_cell(&tech_view, i, &gx, &gy);
@@ -1066,7 +1066,7 @@ static void tech_clamp(int *sx, int *sy) {
 /* scroll (whole cells) so that a node and its info box are on the screen */
 static void tech_focus(int node) {
     TechInfo info;
-    techview_info(&world, (BlockId)tech_view.nodes[node].block, &info);
+    techview_info(&world, tech_view.nodes[node].content, &info);
     int scx = tech_target_x >> 3, scy = tech_target_y >> 3;
     techview_items(&world, items_collapsed, &tech_items);
     techview_focus(&tech_view, node, &info, tech_items.height, &scx, &scy);
@@ -1110,8 +1110,9 @@ static void close_tech(void) {
 
 static void tech_research(void) {
     if (tech_sel < 0) return;
-    BlockId b = (BlockId)tech_view.nodes[tech_sel].block;
-    ResearchResult r = world_research(&world, b);
+    TechContent c = tech_view.nodes[tech_sel].content;
+    if (TECH_IS_ITEM(c)) return;   /* items unlock by reaching the core */
+    ResearchResult r = world_research(&world, (BlockId)c);
     if (r == RESEARCH_OK) fx_ui_sound(FX_SOUND_PLACE);        /* Sounds.uiUnlock */
     else if (r == RESEARCH_PROGRESS) fx_ui_sound(FX_SOUND_BUTTON);
     tech_refresh();
@@ -1123,7 +1124,7 @@ static int tech_box_place(void) {
     if (tech_sel < 0 || tech_drag || tech_scroll_x != tech_target_x || tech_scroll_y != tech_target_y ||
         (tech_scroll_x & 7) || (tech_scroll_y & 7))
         return 0;
-    techview_info(&world, (BlockId)tech_view.nodes[tech_sel].block, &box_info);
+    techview_info(&world, tech_view.nodes[tech_sel].content, &box_info);
     return techview_box_place(&tech_view, tech_sel, tech_scroll_x >> 3, tech_scroll_y >> 3, &box_info,
                               &box_col, &box_row);
 }

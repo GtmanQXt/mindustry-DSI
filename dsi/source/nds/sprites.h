@@ -38,6 +38,7 @@
 #define SPR_UI_SETTINGS 11
 #define SPR_UI_INFO 12
 #define SPR_UI_EXIT 13
+#define SPR_UI_LOCK 14
 
 extern const uint16_t spr_palette[256];
 extern const uint8_t spr_floor[3][3][4][256];
@@ -72,8 +73,9 @@ extern const uint8_t spr_fx_hit[4][256];
 extern const uint8_t spr_rubble1[4][256];
 extern const uint8_t spr_rubble2[4][256];
 extern const uint8_t spr_rubble3[9][256];
-extern const uint8_t spr_ui_icons[14][256];
+extern const uint8_t spr_ui_icons[15][256];
 extern const uint8_t spr_logo[4][2048];
 extern const uint8_t spr_frames[4][576];
+extern const uint8_t spr_item_icons[6][256];
 
 #endif

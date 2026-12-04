@@ -16,6 +16,7 @@ _Static_assert(BULLET_TYPE_COUNT == sizeof(spr_bullets) / sizeof(spr_bullets[0])
                "sprites.c is out of date: run convert_sprites.py");
 _Static_assert(GFX_COUNT * 4 <= 1024, "too many background tiles for one tile set");
 _Static_assert(STRIP_COUNT <= 20, "strip tiles do not fit in GFX_STRIP");
+_Static_assert(SPR_ITEMS == sizeof(spr_item_icons) / sizeof(spr_item_icons[0]), "sprites.c is out of date");
 _Static_assert(FRAME_KINDS == sizeof(spr_frames) / sizeof(spr_frames[0]), "sprites.c is out of date: run convert_sprites.py");
 
 void gfx_palette(uint16_t *pal) {
@@ -421,13 +422,17 @@ void gfx_build_frame(uint8_t out[9 * GFX_TILE_BYTES], int kind) {
     memcpy(out, spr_frames[kind], 9 * GFX_TILE_BYTES);
 }
 
-void gfx_build_node_icon(uint8_t out[4 * GFX_TILE_BYTES], const uint8_t *tiles, BlockId b, int locked) {
-    uint8_t black = gfx_black();
+void gfx_build_node_icon(uint8_t out[4 * GFX_TILE_BYTES], const uint8_t *tiles, TechContent content, int mode) {
+    uint8_t black = gfx_black(), lock = nearest(8, 8, 8);   /* Pal.gray */
     for (int y = 0; y < 16; y++)
         for (int x = 0; x < 16; x++) {
-            uint8_t c = icon_px(tiles, b, x, y);
-            if (c && locked) c = dim_color(c);   /* Color.gray */
-            out[((y / 8) * 2 + x / 8) * GFX_TILE_BYTES + (y % 8) * 8 + x % 8] = c ? c : black;
+            int at = ((y / 8) * 2 + x / 8) * GFX_TILE_BYTES + (y % 8) * 8 + x % 8;
+            uint8_t c;
+            if (mode == NODE_ICON_LOCK) c = spr_ui_icons[SPR_UI_LOCK][y * 16 + x] ? lock : 0;
+            else if (TECH_IS_ITEM(content)) c = spr_item_icons[content - TECH_ITEM - 1][at];
+            else c = icon_px(tiles, (BlockId)content, x, y);
+            if (c && mode == NODE_ICON_GRAY) c = dim_color(c);   /* Color.gray */
+            out[at] = c ? c : black;
         }
 }
 

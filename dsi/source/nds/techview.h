@@ -36,8 +36,11 @@ void techview_update(TechView *v, const World *w);
 int techview_node_at(const TechView *v, int px, int py, int *part);
 /* Plane position (cell corner) of a node's centre. */
 void techview_node_cell(const TechView *v, int node, int *px, int *py);
-/* FRAME_* of a node: researched (accent), can spend (gray), can't (red). */
-int techview_node_kind(const World *w, BlockId b);
+/* FRAME_* of a node: researched (accent), can spend (gray), can't (red);
+ * and NODE_ICON_* for its icon. */
+int techview_node_kind(const World *w, TechContent c);
+int techview_node_icon(const World *w, TechContent c);
+const char *techview_name(TechContent c);
 /* The nearest visible node from `from` in a direction (0 right, 1 up,
  * 2 left, 3 down), or `from` if there is none. */
 int techview_next(const TechView *v, int from, int dir);
@@ -46,7 +49,7 @@ int techview_next(const TechView *v, int from, int dir);
  * missing or "Completado", then the research button. */
 enum { TEXT_WHITE = 0, TEXT_LIGHT, TEXT_GRAY, TEXT_RED, TEXT_ACCENT };
 typedef struct {
-    char name[24];       /* item or block name, progress... */
+    char name[32];       /* item or block name, progress... */
     char amount[28];     /* "have / need" after the name */
     uint8_t name_color, amount_color;
     uint8_t item;        /* ItemId with an icon before the name, or 0 */
@@ -59,7 +62,7 @@ typedef struct {
     int width, height;   /* box size in cells, borders included */
     int button_row;      /* first row of the button inside the box */
 } TechInfo;
-void techview_info(const World *w, BlockId b, TechInfo *info);
+void techview_info(const World *w, TechContent c, TechInfo *info);
 /* the research button: Icon.ok and the label */
 #define TECH_RESEARCH_LABEL "\x81 Investigar"
 /* labels of the bottom button and the items box */

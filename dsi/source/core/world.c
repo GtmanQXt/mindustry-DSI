@@ -150,6 +150,7 @@ void world_generate(World *w, uint32_t seed) {
 
     world_tile(w, w->core_x - 1, w->core_y - 1)->health = block_defs[BLOCK_CORE].health;
     w->core_items[ITEM_COPPER] = 200;
+    world_sync_unlocks(w);
     combat_init(w, rng_next());
 }
 
@@ -425,6 +426,7 @@ int world_research_can_spend(const World *w, BlockId b) {
     if (!in_tree(b) || w->unlocked[b]) return 0;
     BlockId parent = (BlockId)tech_tree[b].parent;
     if (parent != BLOCK_CORE && !w->unlocked[parent]) return 0;
+    if (!world_tech_selectable(w, b)) return 0;
     int missing = 0;
     for (int i = 0; i < ITEM_COUNT; i++) {
         if (!world_research_left(w, b, (ItemId)i)) continue;
@@ -446,11 +448,27 @@ int world_research_percent(const World *w, BlockId b) {
     return pct > 99 ? 99 : pct;
 }
 
-int world_research_visible(const World *w, BlockId b) {
-    if (b == BLOCK_CORE) return 1;
-    if (!in_tree(b)) return 0;
-    BlockId parent = (BlockId)tech_tree[b].parent;
-    return parent == BLOCK_CORE || (w->unlocked[parent] && world_research_visible(w, parent));
+int world_tech_unlocked(const World *w, TechContent c) {
+    if (TECH_IS_ITEM(c)) return c - TECH_ITEM < ITEM_COUNT && w->items_unlocked[c - TECH_ITEM];
+    return c == BLOCK_CORE || (c < BLOCK_COUNT && w->unlocked[c]);
+}
+
+int world_tech_selectable(const World *w, TechContent c) {
+    if (world_tech_unlocked(w, c)) return 1;
+    if (TECH_IS_ITEM(c)) return 0;   /* Produce objective: get the item */
+    return c < BLOCK_COUNT && (!tech_tree[c].requires || world_tech_unlocked(w, tech_tree[c].requires));
+}
+
+int world_research_visible(const World *w, TechContent c) {
+    if (c == BLOCK_CORE) return 1;
+    TechContent parent = tech_parent(c);
+    if (!parent) return 0;
+    return parent == BLOCK_CORE || (world_tech_unlocked(w, parent) && world_research_visible(w, parent));
+}
+
+void world_sync_unlocks(World *w) {
+    for (int i = ITEM_COPPER; i < ITEM_COUNT; i++)
+        if (w->core_items[i]) w->items_unlocked[i] = 1;
 }
 
 ResearchResult world_research(World *w, BlockId b) {
@@ -458,6 +476,7 @@ ResearchResult world_research(World *w, BlockId b) {
     if (w->unlocked[b]) return RESEARCH_DONE;
     BlockId parent = (BlockId)tech_tree[b].parent;
     if (parent != BLOCK_CORE && !w->unlocked[parent]) return RESEARCH_PARENT;
+    if (!world_tech_selectable(w, b)) return RESEARCH_OBJECTIVE;
     if (!world_research_can_spend(w, b)) return RESEARCH_ITEMS;
     int complete = 1;
     for (int i = 0; i < ITEM_COUNT; i++) {
@@ -480,6 +499,7 @@ const char *research_result_text(ResearchResult r) {
         case RESEARCH_PROGRESS: return "Pagado en parte";
         case RESEARCH_DONE:   return "Ya investigado";
         case RESEARCH_PARENT: return "Investiga antes el anterior";
+        case RESEARCH_OBJECTIVE: return "Falta un requisito";
         case RESEARCH_ITEMS:  return "Faltan recursos";
         case RESEARCH_NONE:   return "No investigable";
     }
@@ -624,7 +644,10 @@ static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit,
     switch (t->block) {
         case BLOCK_CORE:
             if (w->core_items[item] >= CORE_CAPACITY) return 0;
-            if (commit) w->core_items[item]++;
+            if (commit) {
+                w->core_items[item]++;
+                w->items_unlocked[item] = 1;
+            }
             return 1;
         case BLOCK_CONVEYOR:
             /* cannot be fed from the tile it points at */
@@ -986,6 +1009,7 @@ int world_press_working(const World *w, int x, int y) {
 
 void world_update(World *w) {
     if (w->game_over) return;
+    world_sync_unlocks(w);   /* items given by other ways (refunds, the ship) */
     if (w->power_dirty) power_rebuild(w);
     memset(power_made, 0, sizeof(power_made));
     memset(power_needed, 0, sizeof(power_needed));

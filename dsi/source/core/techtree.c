@@ -156,14 +156,14 @@ static void store(TechLayoutNode *out, int v, int sign) {
 }
 
 void tech_layout(TechLayoutNode out[TECH_NODE_COUNT]) {
-    int index[BLOCK_COUNT];
-    for (int b = 0; b < BLOCK_COUNT; b++) index[b] = -1;
+    int index[256];
+    for (int c = 0; c < 256; c++) index[c] = -1;
     for (int i = 0; i < N; i++) index[tech_order[i]] = i;
     memset(nodes, 0, sizeof(nodes));
     for (int i = 0; i < N; i++) {
-        BlockId b = (BlockId)tech_order[i];
-        out[i].block = (uint8_t)b;
-        out[i].parent = (int8_t)(i == 0 ? -1 : index[tech_tree[b].parent]);
+        TechContent c = tech_order[i];
+        out[i].content = c;
+        out[i].parent = (int8_t)(i == 0 ? -1 : index[tech_parent(c)]);
         nodes[i].parent = out[i].parent;
         if (i) {
             LNode *p = &nodes[out[i].parent];

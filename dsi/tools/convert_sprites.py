@@ -502,7 +502,9 @@ def build_effects(imgs):
 # the rotate and tech tree buttons. White shapes: stored as 16x16 masks.
 UI_ICONS = ["turret", "production", "distribution", "power", "defense", "crafting", "rotate", "tree",
             # title menu buttons (MenuFragment): continue, new game, load, settings, about, quit
-            "play", "terrain", "download", "settings", "info", "exit"]
+            "play", "terrain", "download", "settings", "info", "exit",
+            # Icon.lock: tech tree nodes whose objectives are not complete
+            "lock"]
 
 LOGO_W, LOGO_H = 232, 32   # sprites/ui/logo.png (768x107) scaled down
 
@@ -619,6 +621,9 @@ def main():
         ("spr_ui_icons", [len(UI_ICONS), 256], ui_icon_masks()),
         ("spr_logo", [4, 64 * 32], conv(imgs["logo"])),
         ("spr_frames", [len(FRAMES), 9 * 64], conv(build_frames())),
+        # item.uiIcon at the port's half scale, for the tech tree's item nodes
+        ("spr_item_icons", [nitems, 256],
+         conv([load(find(f"item-{i}")).resize((16, 16), Image.BOX) for i in ITEMS])),
     ]
 
     h = [HEADER, "#ifndef MDSI_SPRITES_H\n#define MDSI_SPRITES_H\n\n#include <stdint.h>\n\n"]

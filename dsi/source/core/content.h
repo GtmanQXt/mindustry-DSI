@@ -110,12 +110,23 @@ extern const char *const category_labels[CAT_COUNT];
 typedef struct {
     uint8_t parent;               /* BlockId */
     uint16_t cost[ITEM_COUNT];
+    uint8_t requires;             /* Research objective: TechContent to research first, 0 = none */
 } TechNode;
 extern const TechNode tech_tree[BLOCK_COUNT];
-/* The tree's blocks in the original's order (the core first): children are
+
+/* What a tech tree node holds: a block (its BlockId), or an item
+ * (TECH_ITEM + ItemId) like the original's nodeProduce(), unlocked when the
+ * item first reaches the core. */
+typedef uint8_t TechContent;
+#define TECH_ITEM 128
+#define TECH_IS_ITEM(c) ((c) >= TECH_ITEM)
+extern const uint8_t item_tech_parent[ITEM_COUNT];   /* TechContent; 0 = not in the tree */
+/* parent node of a block or item (BLOCK_CORE under the root), 0 if none */
+TechContent tech_parent(TechContent c);
+/* The tree's nodes in the original's order (the core first): children are
  * laid out in this order. */
-#define TECH_NODE_COUNT 16
-extern const uint8_t tech_order[TECH_NODE_COUNT];
+#define TECH_NODE_COUNT 22
+extern const TechContent tech_order[TECH_NODE_COUNT];
 /* Item.cost x10 (copper 0.5, lead 0.7...): weighs each item in the
  * research progress percentage */
 extern const uint8_t item_research_weight[ITEM_COUNT];

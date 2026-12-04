@@ -55,12 +55,15 @@ SaveResult save_read(World *w, const char *path) {
     if (!f) return SAVE_NO_FILE;
     SaveHeader h;
     if (fread(&h, sizeof(h), 1, f) != 1) { fclose(f); return SAVE_BAD_FORMAT; }
-    /* version 4 is the same World without research_done (its last field) */
-    size_t v4_size = (offsetof(World, unlocked) + BLOCK_COUNT + _Alignof(World) - 1) / _Alignof(World) *
-                     _Alignof(World);
+    /* versions 4 and 5 are the same World without the fields added later
+     * at its end (research_done, items_unlocked) */
+#define OLD_SIZE(end) (((end) + _Alignof(World) - 1) / _Alignof(World) * _Alignof(World))
+    size_t v4_size = OLD_SIZE(offsetof(World, unlocked) + BLOCK_COUNT);
+    size_t v5_size = OLD_SIZE(offsetof(World, items_unlocked));
     int current = h.version == SAVE_VERSION && h.size == sizeof(World);
     int v4 = h.version == 4 && h.size == v4_size;
-    if (memcmp(h.magic, SAVE_MAGIC, 4) != 0 || (!current && !v4)) {
+    int v5 = h.version == 5 && h.size == v5_size;
+    if (memcmp(h.magic, SAVE_MAGIC, 4) != 0 || (!current && !v4 && !v5)) {
         fclose(f);
         return SAVE_BAD_FORMAT;
     }
@@ -70,6 +73,10 @@ SaveResult save_read(World *w, const char *path) {
     if (!ok) return SAVE_IO_ERROR;
     if (fnv1a(&scratch, h.size) != h.checksum) return SAVE_CORRUPT;
     if (v4) memset(scratch.research_done, 0, sizeof(scratch.research_done));
+    if (v4 || v5) {
+        memset(scratch.items_unlocked, 0, sizeof(scratch.items_unlocked));
+        world_sync_unlocks(&scratch);
+    }
     if (!save_validate(&scratch)) return SAVE_CORRUPT;
     memcpy(w, &scratch, sizeof(World));
     return SAVE_OK;

@@ -28,7 +28,8 @@ FONT = os.path.join(ROOT, "core", "assets", "fonts", "font.woff")
 ICON_FONT = os.path.join(ROOT, "core", "assets", "fonts", "icon.ttf")
 # the original's Icon.* glyphs (core/assets-raw/fontgen/config.json), placed
 # after ASCII: "\x80" is Icon.left and so on
-ICONS = [("left", 0xe802), ("ok", 0xe800), ("downOpen", 0xe824), ("upOpen", 0xe826), ("book", 0xe85b)]
+ICONS = [("left", 0xe802), ("ok", 0xe800), ("downOpen", 0xe824), ("upOpen", 0xe826), ("book", 0xe85b),
+         ("cancel", 0xe815)]
 ICON_FIRST = 0x80
 ICON_SIZE = 8
 OUT_DIR = os.path.join(ROOT, "dsi", "source", "nds")

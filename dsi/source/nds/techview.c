@@ -66,7 +66,7 @@ void techview_update(TechView *v, const World *w) {
     v->min_x = v->min_y = TECHVIEW_PLANE;
     v->max_x = v->max_y = 0;
     for (int i = 0; i < TECH_NODE_COUNT; i++) {
-        v->visible[i] = (uint8_t)world_research_visible(w, (BlockId)v->nodes[i].block);
+        v->visible[i] = (uint8_t)world_research_visible(w, v->nodes[i].content);
         if (!v->visible[i]) continue;
         int x, y;
         techview_node_cell(v, i, &x, &y);
@@ -83,8 +83,7 @@ void techview_update(TechView *v, const World *w) {
         int p = v->nodes[i].parent, px, py, cx, cy;
         techview_node_cell(v, p, &px, &py);
         techview_node_cell(v, i, &cx, &cy);
-        int lit = world_unlocked(w, (BlockId)v->nodes[i].block) &&
-                  (p == 0 || world_unlocked(w, (BlockId)v->nodes[p].block));
+        int lit = world_tech_unlocked(w, v->nodes[i].content) && world_tech_unlocked(w, v->nodes[p].content);
         segment(v, px, py, cx, py, lit);
         segment(v, cx, py, cx, cy, lit);
     }
@@ -109,9 +108,21 @@ int techview_node_at(const TechView *v, int px, int py, int *part) {
     return -1;
 }
 
-int techview_node_kind(const World *w, BlockId b) {
-    if (b == BLOCK_CORE || world_unlocked(w, b)) return FRAME_ACCENT;   /* Tex.buttonOver */
-    return world_research_can_spend(w, b) ? FRAME_GRAY : FRAME_RED;     /* button / buttonRed */
+int techview_node_kind(const World *w, TechContent c) {
+    if (world_tech_unlocked(w, c)) return FRAME_ACCENT;   /* Tex.buttonOver */
+    /* Tex.button if it can be paid, else buttonRed (also when not selectable) */
+    return !TECH_IS_ITEM(c) && world_research_can_spend(w, (BlockId)c) ? FRAME_GRAY : FRAME_RED;
+}
+
+int techview_node_icon(const World *w, TechContent c) {
+    if (!world_tech_selectable(w, c)) return NODE_ICON_LOCK;
+    return world_tech_unlocked(w, c) ? NODE_ICON_NORMAL : NODE_ICON_GRAY;
+}
+
+const char *techview_name(TechContent c) {
+    if (c == BLOCK_CORE) return "Nucleo: Shard";
+    if (TECH_IS_ITEM(c)) return item_defs[c - TECH_ITEM].label;
+    return block_defs[c].label;
 }
 
 int techview_next(const TechView *v, int from, int dir) {
@@ -141,16 +152,35 @@ static TechLine *add_line(TechInfo *info) {
     return l;
 }
 
-void techview_info(const World *w, BlockId b, TechInfo *info) {
+void techview_info(const World *w, TechContent c, TechInfo *info) {
     memset(info, 0, sizeof(*info));
+    int selectable = world_tech_selectable(w, c);
     TechLine *l = add_line(info);
-    snprintf(l->name, sizeof(l->name), "%s", b == BLOCK_CORE ? "Nucleo: Shard" : block_defs[b].label);
+    if (selectable) {
+        snprintf(l->name, sizeof(l->name), "%s", techview_name(c));
+    } else {
+        snprintf(l->name, sizeof(l->name), "???");
+        l->name_color = TEXT_ACCENT;
+    }
     info->button = -1;
-    if (b == BLOCK_CORE || world_unlocked(w, b)) {
+    if (world_tech_unlocked(w, c)) {
         l = add_line(info);
         snprintf(l->name, sizeof(l->name), "Completado");
         l->name_color = TEXT_ACCENT;
+    } else if (!selectable) {
+        /* the objectives still to complete, with Icon.cancel */
+        l = add_line(info);
+        snprintf(l->name, sizeof(l->name), "Requiere:");
+        l->name_color = TEXT_LIGHT;
+        l = add_line(info);
+        if (TECH_IS_ITEM(c)) snprintf(l->name, sizeof(l->name), "> Producir %s", techview_name(c));
+        else snprintf(l->name, sizeof(l->name), "> Investigar %s", techview_name(tech_tree[c].requires));
+        snprintf(l->amount, sizeof(l->amount), " %s", "\x85");
+        l->name_color = TEXT_LIGHT;
+        l->amount_color = TEXT_RED;
+        info->button = 0;
     } else {
+        BlockId b = (BlockId)c;
         int pct = world_research_percent(w, b);
         if (pct >= 0) {
             l = add_line(info);
@@ -158,16 +188,16 @@ void techview_info(const World *w, BlockId b, TechInfo *info) {
             l->name_color = TEXT_LIGHT;
         }
         for (int i = ITEM_COPPER; i < ITEM_COUNT && info->count < TECH_INFO_LINES; i++) {
-            int left = world_research_left(w, (BlockId)b, (ItemId)i);
+            int left = world_research_left(w, b, (ItemId)i);
             if (!left) continue;   /* finished stacks are skipped */
             int have = (int)w->core_items[i];
-            char a[12], c[12];
+            char a[12], d[12];
             techview_amount(a, sizeof(a), have < left ? have : left);
-            techview_amount(c, sizeof(c), left);
+            techview_amount(d, sizeof(d), left);
             l = add_line(info);
             l->item = (uint8_t)i;
             snprintf(l->name, sizeof(l->name), "%s", item_defs[i].label);
-            snprintf(l->amount, sizeof(l->amount), " %s / %s", a, c);
+            snprintf(l->amount, sizeof(l->amount), " %s / %s", a, d);
             l->name_color = TEXT_LIGHT;
             l->amount_color = have > 0 ? TEXT_LIGHT : TEXT_RED;
         }

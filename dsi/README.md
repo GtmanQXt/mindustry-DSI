@@ -12,6 +12,8 @@ original, que usamos como base y referencia.
 
 ![La rama de tecnología: el árbol, el cuadro del nodo elegido y los materiales del núcleo](docs/preview_tech.png)
 
+![Los materiales en el árbol: el plomo, aún sin conseguir, con su candado](docs/preview_tech_items.png)
+
 ![Bloques de distribución, energía y la fundidora de silicio](docs/preview_blocks.png)
 
 *Vista previa generada en PC con el mismo código del mundo y de gráficos que usa la ROM (`make -C tests preview`).*
@@ -124,6 +126,10 @@ Lo que ya funciona:
     de iconos del juego (`icon.ttf`).
   - Se paga **por partes**, como en el original: cada vez se usa lo que haya y el resto queda
     pendiente. El costo es el del original (`Block.researchRequirements()`).
+  - **Los materiales también son nodos** (`nodeProduce` del original): cobre → plomo, y arena → carbón →
+    grafito → silicio. Se desbloquean solos al llegar al núcleo por primera vez; hasta entonces se ven con
+    un candado, «???» y el requisito «> Producir …». El generador de combustión pide antes «Investigar
+    Carbón», como en el original.
   - Al empezar solo están la cinta, el taladro y la Duo. Mientras está abierta, el juego espera.
   - Falta el botón «Base de datos del núcleo» (no hay base de datos todavía) y el zoom.
 
@@ -241,6 +247,8 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 - Puentes: como mucho 64 en el mapa, y el buffer guarda 14 items en total (en el original, 14 en tránsito
   más 10 esperando).
 - La bala de silicio no persigue al objetivo (`homingPower`).
+- Los requisitos de sector del árbol (p. ej. la fundidora de silicio pide completar Frozen Forest) no
+  están, porque no hay sectores.
 - La investigación es por partida (se guarda con ella) y no hay campaña: en el original lo investigado
   vale para todos los sectores. La cinta, el taladro y la Duo empiezan investigados.
 - Los sonidos son mono a 16 kHz para que quepan en la memoria (unos 370 KB en total). No hay música.

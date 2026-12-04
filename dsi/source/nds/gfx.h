@@ -116,10 +116,12 @@ const uint8_t *gfx_bullet_sprite(int bullet_type);
  * buttonDown (sprites.c, spr_frames). */
 enum { FRAME_GRAY = 0, FRAME_ACCENT, FRAME_RED, FRAME_DOWN, FRAME_KINDS };
 void gfx_build_frame(uint8_t out[9 * GFX_TILE_BYTES], int kind);
-/* The middle of a node (2x2 tiles TL, TR, BL, BR): the block's icon on
- * black, in gray while it is not researched. `tiles` is the
+/* The middle of a node (2x2 tiles TL, TR, BL, BR) on black: the block's or
+ * item's icon, in gray while it is not researched, or Icon.lock in
+ * Pal.gray while its objectives are not complete. `tiles` is the
  * gfx_build_tiles() data. */
-void gfx_build_node_icon(uint8_t out[4 * GFX_TILE_BYTES], const uint8_t *tiles, BlockId b, int locked);
+enum { NODE_ICON_NORMAL = 0, NODE_ICON_GRAY, NODE_ICON_LOCK };
+void gfx_build_node_icon(uint8_t out[4 * GFX_TILE_BYTES], const uint8_t *tiles, TechContent c, int mode);
 /* One cell of the lines between nodes, on black. Lines (4 px in the
  * original, 2 here) run along cell edges, through the nodes' centres
  * (cell corners): LINE_EDGE_* is a 1 px stripe along that edge, LINE_DOT_*
