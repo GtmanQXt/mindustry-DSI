@@ -1,0 +1,44 @@
+/*
+ * Mindustry DSi - effects (Fx) and sound effects on the DS.
+ *
+ * The simulation reports events (world_poll_event); this module draws the
+ * matching effects of the original (Fx.explosion, Fx.hitBulletSmall, the
+ * white flash of damaged units, rubble decals) and plays the original
+ * sounds through maxmod. Original project: https://github.com/Anuken/Mindustry
+ *
+ * This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.
+ */
+#ifndef MDSI_FX_H
+#define MDSI_FX_H
+
+#include <nds.h>
+#include "world.h"
+
+/* VRAM for effect sprites, the decal background and the sound bank. */
+void fx_init(u16 *decal_map);
+
+/* Turn one simulation event into effects and sounds. The camera (pixels)
+ * decides volume and panning. */
+void fx_event(const WorldEvent *e, int cam_x, int cam_y);
+
+/* Interface sounds. */
+enum { FX_SOUND_PLACE, FX_SOUND_REMOVE, FX_SOUND_BUTTON };
+void fx_ui_sound(int which);
+
+/* Advance effect animations by one tick (not while paused). */
+void fx_tick(void);
+
+/* Add the effect sprites to the OAM from index `id`; returns the next free
+ * index. Effects go on top of everything else. */
+int fx_draw(int id, int max, int cam_x, int cam_y);
+
+/* Sprite graphics for a unit: white while it flashes after being hit. */
+u16 *fx_unit_gfx(int unit_index, int unit_type, u16 *normal);
+
+/* Rewrite the visible part of the decal background (rubble). */
+void fx_draw_decals(int cam_x, int cam_y);
+
+/* Forget all effects (new game / loaded game). */
+void fx_clear(void);
+
+#endif

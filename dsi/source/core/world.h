@@ -187,6 +187,32 @@ void world_update(World *w);
 
 const char *build_result_text(BuildResult r);
 
+/* ---- events, for effects and sounds ----
+ * The simulation reports what happened; the DS front end turns it into
+ * Fx and sounds (in the original they are spawned from the same places).
+ * A small ring: old events are dropped when nobody reads them. */
+typedef enum {
+    EV_NONE = 0,
+    EV_SHOOT,            /* arg = UnitTypeId of the shooter, UNIT_TYPE_COUNT for a Duo */
+    EV_HIT,              /* a bullet hit something */
+    EV_UNIT_HIT,         /* arg = index of the unit that took damage */
+    EV_UNIT_DIED,        /* arg = UnitTypeId */
+    EV_EXPLOSION,        /* a crawler blew up */
+    EV_BLOCK_DESTROYED,  /* arg = block size, arg2 = BlockId; x,y = centre */
+    EV_CORE_DESTROYED,
+    EV_WAVE              /* a wave arrived */
+} EventType;
+
+typedef struct {
+    uint8_t type, arg, arg2;
+    int32_t x, y;        /* sub units */
+} WorldEvent;
+
+#define MAX_EVENTS 64
+void world_emit(EventType type, int32_t x, int32_t y, int arg, int arg2);
+/* Take the oldest pending event; 0 when there is none. */
+int world_poll_event(WorldEvent *e);
+
 /* ---- combat (combat.c) ---- */
 
 /* Damage the building covering (x,y); destroys it at 0 health. */

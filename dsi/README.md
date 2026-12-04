@@ -57,6 +57,14 @@ Lo que ya funciona:
   - Los enemigos caminan hacia el núcleo con un campo de rutas (`Pathfinder`): rodean las rocas, prefieren
     no atravesar edificios, y si uno les cierra el paso lo destruyen. Disparan al edificio más cercano a su
     alcance (también a las cintas, como en el original).
+  - **Efectos**: explosiones animadas (`Fx.explosion`) al morir unidades, explotar crawlers o caer
+    edificios (el núcleo encadena varias), chispas en cada impacto de bala, la unidad dañada parpadea en
+    blanco, y los edificios destruidos dejan escombros (`rubble`) en el suelo durante un minuto, en una
+    capa de fondo semitransparente.
+  - **Sonido** con maxmod, usando los sonidos originales del juego: disparos de la Duo, de los enemigos y
+    de la alpha, explosiones de unidades, crawlers, muros, edificios y núcleo, aviso de oleada, y los
+    sonidos de colocar, quitar y pulsar botones. Suenan más bajo lejos de la cámara y a la izquierda o
+    derecha según su posición.
   - La **Duo** usa los valores del original: alcance 160, recarga 20, dos cañones alternos, 2 disparos
     por cobre (daño 9) o 4 por grafito (daño 18, más alcance). Gira la cabeza hacia el objetivo.
   - Cada bloque tiene la vida del original (cinta 45, cruce 30, taladro 160, Duo 250, núcleo 1100...).
@@ -128,9 +136,12 @@ dsi/
   source/nds/           capa específica de la DS
     gfx.[ch]            organización de los tiles en VRAM, animaciones y qué sprite va en cada casilla
     sprites.[ch]        GENERADO: paleta y píxeles de los sprites originales convertidos
+    fx.[ch]             explosiones, chispas, destellos, escombros y sonidos a partir de los eventos del mundo
     main.c              vídeo, entrada, cámara, interfaz de la pantalla inferior
   tools/
     convert_sprites.py  convierte core/assets-raw/sprites a sprites.c
+    convert_sounds.sh   convierte core/assets/sounds a WAV mono de 16 kHz en audio/ (con ffmpeg)
+  audio/                sonidos convertidos; mmutil los empaqueta en el soundbank al compilar
   tests/                pruebas y vista previa que se compilan en PC
 ```
 
@@ -179,11 +190,16 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 - Puentes: como mucho 64 en el mapa, y el buffer guarda 14 items en total (en el original, 14 en tránsito
   más 10 esperando).
 - La bala de silicio no persigue al objetivo (`homingPower`).
+- Los sonidos son mono a 16 kHz para que quepan en la memoria (unos 370 KB en total). No hay música.
+- Los efectos son solo explosión, chispa de impacto y escombros; no hay humo, fuego ni partículas
+  de disparo.
 - Los sprites se ven a la mitad de resolución (16 px por casilla) y con una paleta de 256 colores.
 
 ## Próximos pasos
 
-1. Efectos (explosiones, destellos al recibir daño) y sonido con maxmod.
+1. Probar la ROM en hardware real (DSi con TWiLight Menu++) y en melonDS.
+2. Más unidades de las oleadas (mace, horizon) y más bloques (Scatter, Hail).
+3. Música.
 
 ## Licencia y créditos
 
@@ -194,3 +210,6 @@ https://github.com/Anuken/Mindustry. Se distribuye bajo la **GNU GPL v3.0**, com
 Los sprites (`source/nds/sprites.c`) son el arte original de Mindustry (de Anuken y los artistas del
 proyecto), convertido por `tools/convert_sprites.py`. Están en el mismo repositorio GPLv3 y se
 redistribuyen bajo esa licencia.
+
+Los sonidos (`audio/`) son los efectos de sonido originales de Mindustry (`core/assets/sounds`),
+convertidos por `tools/convert_sounds.sh`, y se redistribuyen igualmente bajo la GPLv3.

@@ -15,6 +15,7 @@ Usage (from the repository root, needs Pillow):
 
 This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.
 """
+import math
 import os
 import sys
 
@@ -200,6 +201,7 @@ def build_images():
 
     imgs["items"] = [load(find(f"item-{i}")).resize((8, 8), Image.BOX) for i in ITEMS]
     build_combat(imgs)
+    build_effects(imgs)
     return imgs
 
 
@@ -388,6 +390,112 @@ def c_array(name, dims, data):
     return f"const uint8_t {name}{d} __attribute__((aligned(4))) = " + c_init(dims, data) + ";\n\n"
 
 
+# --------------------------------------------------------------------------
+# Effects (Fx.java draws them with code; here they are pre-drawn frames)
+# --------------------------------------------------------------------------
+
+FX_SCALE = 1.5          # pixels per world unit for effects (sprites are 64 px max)
+FX_EXPLOSION_FRAMES = 8
+FX_HIT_FRAMES = 4
+
+
+def lerp_color(stops, t):
+    """Color.lerp over several colours, like color(a, b, c, e.fin())."""
+    cols = [hex_rgb(c) for c in stops]
+    t = max(0.0, min(1.0, t)) * (len(cols) - 1)
+    i = min(int(t), len(cols) - 2)
+    f = t - i
+    return tuple(round(cols[i][k] + (cols[i + 1][k] - cols[i][k]) * f) for k in range(3))
+
+
+def rand_vectors(seed, n, length):
+    """Angles.randLenVectors(): n points at random angles and random
+    fractions of `length` (deterministic for a seed)."""
+    import random
+    r = random.Random(seed)
+    out = []
+    for _ in range(n):
+        ang = r.uniform(0, 2 * math.pi)
+        ln = r.uniform(0, 1) * length
+        out.append((math.cos(ang) * ln, math.sin(ang) * ln))
+    return out
+
+
+def fx_canvas(size):
+    from PIL import ImageDraw
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    return img, ImageDraw.Draw(img)
+
+
+def fx_explosion():
+    """Fx.explosion (30 ticks): a white ring for 7 ticks, grey smoke puffs
+    spreading out and shrinking, orange sparks flying outwards."""
+    size, frames = 64, []
+    c = size / 2
+    for f in range(FX_EXPLOSION_FRAMES):
+        fin = (f + 0.5) / FX_EXPLOSION_FRAMES
+        fout = 1 - fin
+        finpow = 1 - (1 - fin) ** 3
+        img, d = fx_canvas(size)
+        t = fin * 30
+        if t < 7:
+            i = t / 7
+            r = (3 + i * 10) * FX_SCALE
+            d.ellipse((c - r, c - r, c + r, c + r), outline=(255, 255, 255, 255),
+                      width=max(1, round(3 * (1 - i) * FX_SCALE)))
+        for x, y in rand_vectors(1, 6, 2 + 19 * finpow):
+            for px, py, rr in ((x, y, fout * 3 + 0.5), (x / 2, y / 2, fout)):
+                rr *= FX_SCALE
+                if rr < 0.5:
+                    continue
+                X, Y = c + px * FX_SCALE, c + py * FX_SCALE
+                d.ellipse((X - rr, Y - rr, X + rr, Y + rr), fill=(128, 128, 128, 255))
+        col = lerp_color(["f6e096", "f68021", "808080"], fin) + (255,)
+        for x, y in rand_vectors(2, 8, 1 + 23 * finpow):
+            ang = math.atan2(y, x)
+            ln = (1 + fout * 3) * FX_SCALE
+            X, Y = c + x * FX_SCALE, c + y * FX_SCALE
+            d.line((X - math.cos(ang) * ln / 2, Y - math.sin(ang) * ln / 2,
+                    X + math.cos(ang) * ln / 2, Y + math.sin(ang) * ln / 2),
+                   fill=col, width=max(1, round(1.5 * fout * FX_SCALE)))
+        frames.append(img)
+    return frames
+
+
+def fx_hit():
+    """Fx.hitBulletSmall (14 ticks): a small ring, then 5 sparks, white to
+    orange."""
+    size, frames = 16, []
+    c = size / 2
+    for f in range(FX_HIT_FRAMES):
+        fin = (f + 0.5) / FX_HIT_FRAMES
+        fout = 1 - fin
+        img, d = fx_canvas(size)
+        col = lerp_color(["ffffff", "f68021"], fin) + (255,)
+        t = fin * 14
+        if t < 7:
+            r = (t / 7) * 5 * 2 + 1
+            d.ellipse((c - r, c - r, c + r, c + r), outline=col, width=1)
+        for x, y in rand_vectors(3, 5, fin * 15):
+            ang = math.atan2(y, x)
+            X, Y = c + x * 0.5, c + y * 0.5
+            ln = fout * 3 + 1
+            d.line((X, Y, X + math.cos(ang) * ln, Y + math.sin(ang) * ln), fill=col, width=1)
+        frames.append(img)
+    return frames
+
+
+def build_effects(imgs):
+    imgs["fx_explosion"] = fx_explosion()
+    imgs["fx_hit"] = fx_hit()
+    # Effect.rubble(): rubble-<size>-0 drawn as a decal tinted Pal.rubble
+    rubble = []
+    for n in (1, 2, 3):
+        img = half(tint(load(find(f"rubble-{n}-0")), "1c1817"))
+        rubble.append(split16(img))
+    imgs["rubble"] = rubble
+
+
 def main():
     imgs = build_images()
     pal, unique = build_palette(flatten(list(imgs.values())))
@@ -425,6 +533,11 @@ def main():
         ("spr_flare", [UNIT_PX * UNIT_PX], conv(imgs["flare"])),
         ("spr_alpha", [UNIT_PX * UNIT_PX], conv(imgs["alpha"])),
         ("spr_bullets", [len(imgs["bullets"]), BULLET_PX * BULLET_PX], conv(imgs["bullets"])),
+        ("spr_fx_explosion", [FX_EXPLOSION_FRAMES, 64 * 64], conv(imgs["fx_explosion"])),
+        ("spr_fx_hit", [FX_HIT_FRAMES, 16 * 16], conv(imgs["fx_hit"])),
+        ("spr_rubble1", [4, 256], conv(imgs["rubble"][0])),
+        ("spr_rubble2", [4, 256], conv(imgs["rubble"][1])),
+        ("spr_rubble3", [9, 256], conv(imgs["rubble"][2])),
     ]
 
     h = [HEADER, "#ifndef MDSI_SPRITES_H\n#define MDSI_SPRITES_H\n\n#include <stdint.h>\n\n"]
@@ -435,6 +548,7 @@ def main():
     h.append(f"#define SPR_MINABLE {MINABLE}\n")
     h.append(f"#define SPR_CONVEYOR_SHAPES {len(CONVEYOR_SHAPES)}\n")
     h.append(f"#define SPR_UNIT_PX {UNIT_PX}\n#define SPR_BULLET_PX {BULLET_PX}\n")
+    h.append(f"#define SPR_FX_EXPLOSION_FRAMES {FX_EXPLOSION_FRAMES}\n#define SPR_FX_HIT_FRAMES {FX_HIT_FRAMES}\n")
     h.append("#define SPR_PAL_CURSOR_OK 1\n#define SPR_PAL_CURSOR_BAD 2\n#define SPR_PAL_WHITE 3\n\n")
     h.append("extern const uint16_t spr_palette[256];\n")
     for name, dims, _ in arrays:

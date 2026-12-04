@@ -1,0 +1,232 @@
+/*
+ * Mindustry DSi - effects and sound effects (see fx.h).
+ *
+ * This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.
+ */
+#include <maxmod9.h>
+#include <string.h>
+
+#include "fx.h"
+#include "gfx.h"
+#include "soundbank.h"
+#include "soundbank_bin.h"
+
+#define SCREEN_W 256
+#define SCREEN_H 192
+#define MAX_FX 32
+#define MAX_RUBBLE 48
+#define HIT_TIME 9               /* UnitComp hitTime: the flash lasts ~9 ticks */
+#define EXPLOSION_TIME 30        /* Fx.explosion lifetime */
+#define HIT_FX_TIME 14           /* Fx.hitBulletSmall lifetime */
+#define RUBBLE_TIME (60 * 60)    /* decal lifetime in Effect.rubble() */
+
+enum { FX_EXPLOSION, FX_HIT };
+
+typedef struct {
+    int16_t x, y;         /* pixels */
+    uint8_t type, age, delay;
+} Effect;
+
+typedef struct {
+    int16_t x, y;         /* centre, pixels */
+    uint8_t size;         /* 1..3 */
+    uint32_t until;       /* frame counter when it disappears */
+} Rubble;
+
+static Effect effects[MAX_FX];
+static Rubble rubble[MAX_RUBBLE];
+static int rubble_next;
+static uint32_t frames;
+static uint8_t flash[MAX_UNITS];
+static u16 *vram_explosion[SPR_FX_EXPLOSION_FRAMES], *vram_hit[SPR_FX_HIT_FRAMES];
+static u16 *vram_white[UNIT_TYPE_COUNT];
+static u16 *decals;
+static uint32_t last_played[MSL_NSAMPS];
+
+static void vram_copy(u16 *dst, const u8 *src, int bytes) {
+    for (int i = 0; i < bytes / 2; i++) dst[i] = (u16)(src[2 * i] | (src[2 * i + 1] << 8));
+}
+
+void fx_init(u16 *decal_map) {
+    decals = decal_map;
+    for (int i = 0; i < SPR_FX_EXPLOSION_FRAMES; i++) {
+        vram_explosion[i] = oamAllocateGfx(&oamMain, SpriteSize_64x64, SpriteColorFormat_256Color);
+        vram_copy(vram_explosion[i], spr_fx_explosion[i], 64 * 64);
+    }
+    for (int i = 0; i < SPR_FX_HIT_FRAMES; i++) {
+        vram_hit[i] = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
+        vram_copy(vram_hit[i], spr_fx_hit[i], 16 * 16);
+    }
+    /* white silhouettes for the hit flash */
+    static u8 white[SPR_UNIT_PX * SPR_UNIT_PX];
+    for (int t = 0; t < UNIT_TYPE_COUNT; t++) {
+        const uint8_t *src = gfx_unit_sprite(t);
+        for (int i = 0; i < SPR_UNIT_PX * SPR_UNIT_PX; i++) white[i] = src[i] ? SPR_PAL_WHITE : 0;
+        vram_white[t] = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
+        vram_copy(vram_white[t], white, sizeof(white));
+    }
+
+    mmInitDefaultMem((mm_addr)soundbank_bin);
+    for (int i = 0; i < MSL_NSAMPS; i++) mmLoadEffect((mm_word)i);
+}
+
+void fx_clear(void) {
+    memset(effects, 0, sizeof(effects));
+    memset(rubble, 0, sizeof(rubble));
+    memset(flash, 0, sizeof(flash));
+}
+
+/* Sound.at(): quieter far from the screen centre, panned left/right.
+ * The same sound starts at most once every 3 frames. */
+static void play(int sfx, int px, int py, int cam_x, int cam_y, int volume) {
+    if (frames - last_played[sfx] < 3) return;
+    int dx = px - cam_x - SCREEN_W / 2, dy = py - cam_y - SCREEN_H / 2;
+    int dist = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
+    int fall = SCREEN_W * 3 / 2;
+    if (dist >= fall) return;
+    last_played[sfx] = frames;
+    int pan = 128 + dx / 2;
+    mm_sound_effect e = {
+        .id = (mm_word)sfx,
+        .rate = 1024,
+        .handle = 0,
+        .volume = (mm_byte)(volume * (fall - dist) / fall),
+        .panning = (mm_byte)(pan < 0 ? 0 : pan > 255 ? 255 : pan),
+    };
+    mmEffectEx(&e);
+}
+
+void fx_ui_sound(int which) {
+    static const int ids[] = { SFX_PLACE, SFX_REMOVE, SFX_BUTTON };
+    if (frames - last_played[ids[which]] < 3) return;
+    last_played[ids[which]] = frames;
+    mm_sound_effect e = { .id = (mm_word)ids[which], .rate = 1024, .handle = 0, .volume = 160, .panning = 128 };
+    mmEffectEx(&e);
+}
+
+static void spawn(int type, int x, int y, int delay) {
+    for (int i = 0; i < MAX_FX; i++)
+        if (effects[i].age == 0 && effects[i].delay == 0) {
+            effects[i] = (Effect){ (int16_t)x, (int16_t)y, (uint8_t)type, 1, (uint8_t)delay };
+            return;
+        }
+}
+
+static void add_rubble(int x, int y, int size) {
+    Rubble *r = &rubble[rubble_next];
+    rubble_next = (rubble_next + 1) % MAX_RUBBLE;
+    r->x = (int16_t)x;
+    r->y = (int16_t)y;
+    r->size = (uint8_t)(size > 3 ? 3 : size);
+    r->until = frames + RUBBLE_TIME;
+}
+
+void fx_event(const WorldEvent *e, int cam_x, int cam_y) {
+    int px = e->x / 16, py = e->y / 16;   /* sub -> pixels (16 px per tile) */
+    switch (e->type) {
+        case EV_SHOOT: {
+            int sfx = e->arg == UNIT_TYPE_COUNT ? SFX_SHOOT_DUO : e->arg == UNIT_ALPHA ? SFX_SHOOT_ALPHA : SFX_SHOOT;
+            play(sfx, px, py, cam_x, cam_y, 90);
+            break;
+        }
+        case EV_HIT:
+            spawn(FX_HIT, px, py, 0);
+            break;
+        case EV_UNIT_HIT:
+            if (e->arg < MAX_UNITS) flash[e->arg] = HIT_TIME;
+            break;
+        case EV_UNIT_DIED:
+            spawn(FX_EXPLOSION, px, py, 0);
+            play(SFX_UNIT_EXPLODE, px, py, cam_x, cam_y, 200);
+            break;
+        case EV_EXPLOSION:
+            spawn(FX_EXPLOSION, px, py, 0);
+            play(SFX_CRAWLER_EXPLODE, px, py, cam_x, cam_y, 230);
+            break;
+        case EV_BLOCK_DESTROYED:
+            spawn(FX_EXPLOSION, px, py, 0);
+            add_rubble(px, py, e->arg);
+            play(e->arg2 == BLOCK_WALL_COPPER || e->arg2 == BLOCK_WALL_COPPER_LARGE ? SFX_WALL_EXPLODE
+                                                                                   : SFX_BLOCK_EXPLODE,
+                 px, py, cam_x, cam_y, 200);
+            break;
+        case EV_CORE_DESTROYED:
+            for (int i = 0; i < 5; i++) spawn(FX_EXPLOSION, px + (i % 3 - 1) * 14, py + (i / 2 - 1) * 12, i * 8);
+            add_rubble(px, py, 3);
+            play(SFX_CORE_EXPLODE, px, py, cam_x, cam_y, 255);
+            break;
+        case EV_WAVE: {
+            mm_sound_effect s = { .id = SFX_WAVE, .rate = 1024, .handle = 0, .volume = 200, .panning = 128 };
+            mmEffectEx(&s);
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+void fx_tick(void) {
+    frames++;
+    for (int i = 0; i < MAX_UNITS; i++)
+        if (flash[i]) flash[i]--;
+    for (int i = 0; i < MAX_FX; i++) {
+        Effect *f = &effects[i];
+        if (f->delay) { if (--f->delay == 0) f->age = 1; continue; }
+        if (!f->age) continue;
+        int life = f->type == FX_EXPLOSION ? EXPLOSION_TIME : HIT_FX_TIME;
+        if (++f->age > life) f->age = 0;
+    }
+}
+
+int fx_draw(int id, int max, int cam_x, int cam_y) {
+    for (int i = 0; i < MAX_FX && id < max; i++) {
+        Effect *f = &effects[i];
+        if (!f->age) continue;
+        int big = f->type == FX_EXPLOSION;
+        int size = big ? 64 : 16;
+        int life = big ? EXPLOSION_TIME : HIT_FX_TIME;
+        int nframes = big ? SPR_FX_EXPLOSION_FRAMES : SPR_FX_HIT_FRAMES;
+        int frame = (f->age - 1) * nframes / life;
+        int sx = f->x - cam_x - size / 2, sy = f->y - cam_y - size / 2;
+        if (sx <= -size || sy <= -size || sx >= SCREEN_W || sy >= SCREEN_H) continue;
+        oamSet(&oamMain, id++, sx, sy, 0, 0, big ? SpriteSize_64x64 : SpriteSize_16x16,
+               SpriteColorFormat_256Color, big ? vram_explosion[frame] : vram_hit[frame],
+               -1, false, false, false, false, false);
+    }
+    return id;
+}
+
+u16 *fx_unit_gfx(int unit_index, int unit_type, u16 *normal) {
+    return unit_index < MAX_UNITS && flash[unit_index] ? vram_white[unit_type] : normal;
+}
+
+/* decal map: 64x32 hardware tiles, like the other backgrounds */
+static inline int map_index(int hx, int hy) {
+    hx &= 63; hy &= 31;
+    return ((hx >> 5) << 10) + (hy << 5) + (hx & 31);
+}
+
+void fx_draw_decals(int cam_x, int cam_y) {
+    int hx0 = cam_x / 8, hy0 = cam_y / 8;
+    for (int hy = hy0; hy < hy0 + SCREEN_H / 8 + 1; hy++)
+        for (int hx = hx0; hx < hx0 + SCREEN_W / 8 + 1; hx++) decals[map_index(hx, hy)] = 0;
+    for (int i = 0; i < MAX_RUBBLE; i++) {
+        Rubble *r = &rubble[i];
+        if (!r->size || (int32_t)(r->until - frames) <= 0) { r->size = 0; continue; }
+        /* rubble-1 is 32 px (bigger than its block), rubble-2 32, rubble-3 48 */
+        int k = r->size == 3 ? 3 : 2;
+        int base = r->size == 1 ? GFX_RUBBLE1 : r->size == 2 ? GFX_RUBBLE2 : GFX_RUBBLE3;
+        int left = (r->x - 8 * k) / 8, top = (r->y - 8 * k) / 8;
+        if (left + 2 * k < hx0 || top + 2 * k < hy0 || left > hx0 + SCREEN_W / 8 || top > hy0 + SCREEN_H / 8)
+            continue;
+        for (int py = 0; py < k; py++)
+            for (int px = 0; px < k; px++) {
+                u16 t = (u16)((base + py * k + px) * 4);
+                int hx = left + px * 2, hy = top + py * 2;
+                decals[map_index(hx, hy)] = t;
+                decals[map_index(hx + 1, hy)] = t + 1;
+                decals[map_index(hx, hy + 1)] = t + 2;
+                decals[map_index(hx + 1, hy + 1)] = t + 3;
+            }
+    }
+}

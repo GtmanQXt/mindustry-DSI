@@ -20,6 +20,37 @@ static World w;
 static uint8_t tiles[GFX_COUNT * GFX_BYTES];
 static uint16_t pal[256];
 static uint8_t fb[VIEW_H][VIEW_W]; /* palette indices */
+static uint8_t dfb[VIEW_H][VIEW_W]; /* decal layer (BG2), blended over the floor */
+
+/* effects, as fx.c keeps them on the DS */
+typedef struct { int x, y, big, age; } PFx;
+typedef struct { int x, y, size; } PRubble;
+static PFx pfx[32];
+static PRubble prubble[16];
+static int nrubble;
+
+static void fx_step(void) {
+    WorldEvent e;
+    while (world_poll_event(&e)) {
+        int big = e.type == EV_UNIT_DIED || e.type == EV_EXPLOSION || e.type == EV_BLOCK_DESTROYED;
+        if (!big && e.type != EV_HIT) continue;
+        for (int i = 0; i < 32; i++)
+            if (!pfx[i].age) { pfx[i] = (PFx){ e.x / 16, e.y / 16, big, 1 }; break; }
+        if (e.type == EV_BLOCK_DESTROYED && nrubble < 16)
+            prubble[nrubble++] = (PRubble){ e.x / 16, e.y / 16, e.arg };
+    }
+    for (int i = 0; i < 32; i++)
+        if (pfx[i].age && ++pfx[i].age > (pfx[i].big ? 30 : 14)) pfx[i].age = 0;
+}
+
+static void blit_tiles(uint8_t (*dst)[VIEW_W], const uint8_t *data, int n, int px, int py) {
+    int tiles = n / 8;
+    for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++) {
+            uint8_t c = data[((y / 8) * tiles + x / 8) * 64 + (y % 8) * 8 + x % 8];
+            if (c && px + x >= 0 && py + y >= 0 && px + x < VIEW_W && py + y < VIEW_H) dst[py + y][px + x] = c;
+        }
+}
 
 static void blit_gfx(int gfx, int px, int py) {
     for (int y = 0; y < 16; y++)
@@ -60,12 +91,30 @@ static void blit_item(int item, int px, int py) {
 /* Draw the view with its top-left corner at (ox, oy) pixels into a PPM. */
 static void render(int ox, int oy, const char *path) {
     memset(fb, 0, sizeof(fb));
+    memset(dfb, 0, sizeof(dfb));
+    for (int ty = 0; ty < VIEW_H / 16; ty++)
+        for (int tx = 0; tx < VIEW_W / 16; tx++)
+            blit_gfx(gfx_floor_at(&w, ox / 16 + tx, oy / 16 + ty), tx * 16, ty * 16);
+    /* rubble decals: 16 px pieces of the GFX_RUBBLE* tiles */
+    for (int i = 0; i < nrubble; i++) {
+        PRubble *r = &prubble[i];
+        int k = r->size == 3 ? 3 : 2;
+        int base = r->size == 1 ? GFX_RUBBLE1 : r->size == 2 ? GFX_RUBBLE2 : GFX_RUBBLE3;
+        for (int py = 0; py < k; py++)
+            for (int px = 0; px < k; px++)
+                blit_tiles(dfb, &tiles[(base + py * k + px) * GFX_BYTES], 16,
+                           r->x - 8 * k + px * 16 - ox, r->y - 8 * k + py * 16 - oy);
+    }
     for (int ty = 0; ty < VIEW_H / 16; ty++)
         for (int tx = 0; tx < VIEW_W / 16; tx++) {
-            int wx = ox / 16 + tx, wy = oy / 16 + ty;
-            blit_gfx(gfx_floor_at(&w, wx, wy), tx * 16, ty * 16);
-            int g = gfx_block_at(&w, wx, wy);
-            if (g) blit_gfx(g, tx * 16, ty * 16);
+            int g = gfx_block_at(&w, ox / 16 + tx, oy / 16 + ty);
+            if (!g) continue;
+            blit_gfx(g, tx * 16, ty * 16);
+            for (int y = 0; y < 16; y++)   /* blocks hide the decals under them */
+                for (int x = 0; x < 16; x++) {
+                    int t = (y / 8) * 2 + x / 8;
+                    if (tiles[g * GFX_BYTES + t * 64 + (y % 8) * 8 + x % 8]) dfb[ty * 16 + y][tx * 16 + x] = 0;
+                }
         }
     for (int ty = 0; ty < VIEW_H / 16; ty++)
         for (int tx = 0; tx < VIEW_W / 16; tx++) {
@@ -124,14 +173,29 @@ static void render(int ox, int oy, const char *path) {
         blit_affine(gfx_bullet_sprite(b->type), SPR_BULLET_PX, ang, b->x / 16 - ox, b->y / 16 - oy);
     }
 
+    /* effects on top: Fx.explosion (64 px) and Fx.hitBulletSmall (16 px) */
+    for (int i = 0; i < 32; i++) {
+        PFx *e = &pfx[i];
+        if (!e->age) continue;
+        if (e->big) blit_tiles(fb, spr_fx_explosion[(e->age - 1) * SPR_FX_EXPLOSION_FRAMES / 30], 64,
+                               e->x - 32 - ox, e->y - 32 - oy);
+        else blit_tiles(fb, spr_fx_hit[(e->age - 1) * SPR_FX_HIT_FRAMES / 14], 16, e->x - 8 - ox, e->y - 8 - oy);
+    }
+
     FILE *f = fopen(path, "wb");
     if (!f) return;
     fprintf(f, "P6\n%d %d\n255\n", VIEW_W, VIEW_H);
     for (int y = 0; y < VIEW_H; y++)
         for (int x = 0; x < VIEW_W; x++) {
             uint16_t c = pal[fb[y][x]];
-            uint8_t rgb[3] = { (uint8_t)((c & 31) << 3), (uint8_t)(((c >> 5) & 31) << 3),
-                               (uint8_t)(((c >> 10) & 31) << 3) };
+            int r = (c & 31), g = (c >> 5) & 31, b = (c >> 10) & 31;
+            if (dfb[y][x]) {   /* REG_BLDALPHA: 9/16 decal + 7/16 floor */
+                uint16_t d = pal[dfb[y][x]];
+                r = (r * 7 + (d & 31) * 9) / 16;
+                g = (g * 7 + ((d >> 5) & 31) * 9) / 16;
+                b = (b * 7 + ((d >> 10) & 31) * 9) / 16;
+            }
+            uint8_t rgb[3] = { (uint8_t)(r << 3), (uint8_t)(g << 3), (uint8_t)(b << 3) };
             fwrite(rgb, 1, 3, f);
         }
     fclose(f);
@@ -141,6 +205,8 @@ static void render(int ox, int oy, const char *path) {
  * silicon smelter, large walls. Run for a while so things move. */
 static void blocks_scene(void) {
     world_generate(&w, 0x4d494e44u);
+    nrubble = 0;
+    memset(pfx, 0, sizeof(pfx));
     int cx = w.core_x, cy = w.core_y;
     for (int y = cy - 9; y <= cy + 9; y++)
         for (int x = cx - 12; x <= cx + 12; x++) {
@@ -252,7 +318,15 @@ int main(void) {
         for (int x = cx - 2; x <= cx; x++) world_tile(&w, x, y)->ore = ORE_COPPER;
     world_player_goal(&w, cx - 1, cy - 5);
     w.flow_dirty = 1;
-    for (int i = 0; i < 40; i++) world_update(&w);
+    /* something to show the effects: a dagger about to die, a wall blown up */
+    w.units[PLAYER_UNIT + 1].health = 20;
+    for (int y = cy - 11; y < cy + 7; y++)
+        for (int x = cx - 12; x < cx + 12; x++)
+            if (world_tile(&w, x, y)->block == BLOCK_WALL_COPPER && nrubble == 0) {
+                world_damage_building(&w, x, y, 1000);
+                fx_step();
+            }
+    for (int i = 0; i < 40; i++) { world_update(&w); fx_step(); }
 
     render((cx - 12) * 16, (cy - 11) * 16, "preview.ppm");
     printf("enemigos vivos: %d, balas: ", world_unit_count(&w, TEAM_CRUX));

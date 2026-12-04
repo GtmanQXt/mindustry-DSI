@@ -5,3 +5,4 @@ build/
 tests/test_core
 tests/preview_tool
 tests/preview.ppm
+tests/preview_blocks.ppm

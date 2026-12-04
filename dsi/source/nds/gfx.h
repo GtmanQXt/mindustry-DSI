@@ -40,7 +40,10 @@ enum {
     GFX_POWER_NODE,
     GFX_SMELTER,                       /* + working * 4 + part */
     GFX_GENERATOR = GFX_SMELTER + 8,   /* + working */
-    GFX_COUNT = GFX_GENERATOR + 2
+    GFX_RUBBLE1 = GFX_GENERATOR + 2,   /* 2x2 pieces of 16 px (32x32 decal) */
+    GFX_RUBBLE2 = GFX_RUBBLE1 + 4,     /* 2x2 */
+    GFX_RUBBLE3 = GFX_RUBBLE2 + 4,     /* 3x3 */
+    GFX_COUNT = GFX_RUBBLE3 + 9
 };
 
 #define GFX_TILE_BYTES 64                 /* 8x8 at 8 bits per pixel */

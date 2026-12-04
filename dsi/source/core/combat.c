@@ -363,6 +363,7 @@ static void kill_unit(World *w, Unit *u) {
     }
     /* the crawler's weapon has shootOnDeath: it blows up when killed too */
     if (u->type == UNIT_CRAWLER) explode(w, u);
+    else world_emit(EV_UNIT_DIED, u->x, u->y, u->type, 0);
 }
 
 static void damage_unit(World *w, Unit *u, int damage) {
@@ -373,6 +374,7 @@ static void damage_unit(World *w, Unit *u, int damage) {
         damage -= absorbed;
     }
     u->health = (int16_t)(u->health - damage);
+    world_emit(EV_UNIT_HIT, u->x, u->y, (int)(u - w->units), 0);
     if (u->health <= 0) kill_unit(w, u);
 }
 
@@ -437,6 +439,7 @@ static void tile_damage(World *w, int cx, int cy, int32_t radius, int damage100)
  * crawler dies (killShooter). Units take damage * (1 - 0.6 * dist / radius). */
 static void explode(World *w, Unit *u) {
     u->alive = 0;
+    world_emit(EV_EXPLOSION, u->x, u->y, 0, 0);
     int32_t r = CRAWLER_SPLASH_RADIUS;
     for (int i = 0; i < MAX_UNITS; i++) {
         Unit *o = &w->units[i];
@@ -466,6 +469,7 @@ static void bullet_update(World *w, Bullet *b) {
         int r = hit_radius(u);
         if (dist2(u->x, u->y, b->x, b->y) < r * r) {
             b->alive = 0;
+            world_emit(EV_HIT, b->x, b->y, 0, 0);
             damage_unit(w, u, damage);
             return;
         }
@@ -475,6 +479,7 @@ static void bullet_update(World *w, Bullet *b) {
         Tile *t = world_tile(w, tx, ty);
         if (is_building(t) &&
             (!block_defs[t->block].under_bullets || (tx == b->aim_x && ty == b->aim_y))) {
+            world_emit(EV_HIT, b->x, b->y, 0, 0);
             world_damage_building(w, tx, ty, damage);
             b->alive = 0;
         }
@@ -546,6 +551,7 @@ static void fire(World *w, Unit *u, int32_t tx, int32_t ty, int aim_angle) {
         u->gun ^= 1;
     }
     int angle = aim_angle >= 0 ? aim_angle : angle_to(bx, by, tx, ty);
+    world_emit(EV_SHOOT, bx, by, u->type, 0);
     int aim_x = u->target_unit >= 0 ? -1 : u->target_x, aim_y = u->target_unit >= 0 ? -1 : u->target_y;
     spawn_bullet(w, bx, by, angle, def->bullet, (TeamId)u->team, aim_x, aim_y);
 }
@@ -905,6 +911,7 @@ static void spawn_wave(World *w) {
     }
     w->wave++;
     w->wave_timer = WAVE_SPACING;
+    world_emit(EV_WAVE, w->spawn_x * SUB_PER_TILE, w->spawn_y * SUB_PER_TILE, 0, 0);
 }
 
 void world_next_wave(World *w) {
@@ -981,6 +988,7 @@ void duo_update(World *w, Tile *t, int x, int y) {
     int32_t bx = cx + trig_cos(t->rot) * DUO_SHOOT_Y / TRIG_ONE + side * trig_cos(perp) * DUO_ALTERNATE / TRIG_ONE;
     int32_t by = cy - trig_sin(t->rot) * DUO_SHOOT_Y / TRIG_ONE - side * trig_sin(perp) * DUO_ALTERNATE / TRIG_ONE;
     spawn_bullet(w, bx, by, t->rot, type, TEAM_SHARDED, -1, -1);
+    world_emit(EV_SHOOT, bx, by, UNIT_TYPE_COUNT, 0);
     t->slot_time[1] ^= 1;
     t->timer = 0;
     t->slot_item[slot]--;

@@ -34,7 +34,8 @@ SOURCES  := source/core source/nds
 INCLUDES := source/core source/nds
 DATA     := data
 GRAPHICS :=
-AUDIO    :=
+# original sounds, converted by tools/convert_sounds.sh
+AUDIO    := audio
 ICON     :=
 
 # specify a directory which contains the nitro filesystem

@@ -67,6 +67,9 @@ void gfx_build_tiles(uint8_t *out) {
         for (int p = 0; p < 4; p++) put(out, GFX_SMELTER + on * 4 + p, spr_smelter[on][p]);
     put(out, GFX_GENERATOR, spr_generator[0]);
     put(out, GFX_GENERATOR + 1, spr_generator[1]);
+    for (int p = 0; p < 4; p++) put(out, GFX_RUBBLE1 + p, spr_rubble1[p]);
+    for (int p = 0; p < 4; p++) put(out, GFX_RUBBLE2 + p, spr_rubble2[p]);
+    for (int p = 0; p < 9; p++) put(out, GFX_RUBBLE3 + p, spr_rubble3[p]);
 }
 
 /* Conveyor.draw(): frame = time * speed * 8 % 4, speed = 0.035 */

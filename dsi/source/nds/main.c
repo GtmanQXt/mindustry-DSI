@@ -16,6 +16,7 @@
 #include "gfx.h"
 #include "trig.h"
 #include "save.h"
+#include "fx.h"
 
 #define SCREEN_W 256
 #define SCREEN_H 192
@@ -26,8 +27,9 @@
 
 static World world;
 
-/* Backgrounds (main engine, mode 0): BG1 = floor, BG0 = blocks. */
-static int bg_floor, bg_block;
+/* Backgrounds (main engine, mode 0): BG1 = floor, BG2 = decals (rubble),
+ * BG0 = blocks. */
+static int bg_floor, bg_block, bg_decal;
 static u16 *map_floor, *map_block;
 
 /* Sprite graphics in VRAM. */
@@ -104,8 +106,13 @@ static void video_init(void) {
     /* 512x256 maps so a 17x13-tile view can scroll with wrap-around. */
     bg_block = bgInit(0, BgType_Text8bpp, BgSize_T_512x256, 0, 1);
     bg_floor = bgInit(1, BgType_Text8bpp, BgSize_T_512x256, 2, 1);
+    bg_decal = bgInit(2, BgType_Text8bpp, BgSize_T_512x256, 4, 1);
     bgSetPriority(bg_block, 1);
-    bgSetPriority(bg_floor, 2);
+    bgSetPriority(bg_decal, 2);
+    bgSetPriority(bg_floor, 3);
+    /* decals are half see-through over the floor, like the fading rubble */
+    REG_BLDCNT = BLEND_ALPHA | BLEND_SRC_BG2 | BLEND_DST_BG1;
+    REG_BLDALPHA = 9 | (7 << 8);
     map_block = bgGetMapPtr(bg_block);
     map_floor = bgGetMapPtr(bg_floor);
 
@@ -119,7 +126,9 @@ static void video_init(void) {
     bg_tiles = bgGetGfxPtr(bg_floor);
     vram_copy(bg_tiles, tiles, sizeof(tiles));
 
-    oamInit(&oamMain, SpriteMapping_1D_32, false);
+    /* 1D mapping with 128-byte steps: up to 128 KB of sprite graphics (the
+     * explosion frames alone take 32 KB, the limit of the 32-byte mode) */
+    oamInit(&oamMain, SpriteMapping_1D_128, false);
     for (int i = ITEM_COPPER; i < ITEM_COUNT; i++) {
         spr_item[i] = oamAllocateGfx(&oamMain, SpriteSize_8x8, SpriteColorFormat_256Color);
         vram_copy(spr_item[i], gfx_item_sprite((ItemId)i), 64);
@@ -148,6 +157,7 @@ static void video_init(void) {
         vram_copy(vram_bullet[i], gfx_bullet_sprite(i), SPR_BULLET_PX * SPR_BULLET_PX);
     }
 
+    fx_init(bgGetMapPtr(bg_decal));
     consoleDemoInit(); /* bottom screen text console */
 }
 
@@ -196,8 +206,10 @@ static void draw_map(void) {
             put_gfx(map_floor, tx, ty, gfx_floor_at(&world, tx, ty));
             put_gfx(map_block, tx, ty, gfx_block_at(&world, tx, ty));
         }
+    fx_draw_decals(cam_x, cam_y);
     bgSetScroll(bg_floor, cam_x, cam_y);
     bgSetScroll(bg_block, cam_x, cam_y);
+    bgSetScroll(bg_decal, cam_x, cam_y);
 }
 
 /* The 32 hardware rotation matrices share memory with the sprite
@@ -236,7 +248,7 @@ static void draw_sprites(void) {
 
     /* lower OAM index = drawn on top: bullets, units, turret heads, items.
      * World sub units -> pixels: 256 sub per 16 px tile. */
-    sprite_id = 1;
+    sprite_id = fx_draw(1, MAX_SPRITES, cam_x, cam_y);   /* effects on top */
     for (int i = 0; i < MAX_BULLETS; i++) {
         Bullet *b = &world.bullets[i];
         if (b->alive)
@@ -248,7 +260,8 @@ static void draw_sprites(void) {
         for (int i = 0; i < MAX_UNITS; i++) {
             Unit *u = &world.units[i];
             if (u->alive && unit_defs[u->type].flying == air)
-                put_rotated(vram_unit[u->type], SPR_UNIT_PX, u->x / 16, u->y / 16, u->angle, 0);
+                put_rotated(fx_unit_gfx(i, u->type, vram_unit[u->type]), SPR_UNIT_PX, u->x / 16, u->y / 16,
+                            u->angle, 0);
         }
     int tx0 = cam_x / TILE_PX, ty0 = cam_y / TILE_PX;
     for (int ty = ty0; ty < ty0 + VIEW_TH; ty++)
@@ -468,6 +481,7 @@ static void try_place(int x, int y, int dragging) {
     }
     BuildResult r = world_place(&world, b, x, y, rotation);
     if (r == BUILD_OK && b == BLOCK_SORTER) world_configure(&world, x, y, sorter_filter);
+    if (r == BUILD_OK) fx_ui_sound(FX_SOUND_PLACE);
     if (!(dragging && r == BUILD_OCCUPIED)) message = build_result_text(r);
     ui_dirty = 1;
 }
@@ -481,6 +495,7 @@ static void handle_touch(void) {
     touchPosition touch;
     if (!touchRead(&touch)) return;
     int row = touch.py / 8, col = touch.px / 8;
+    if (row >= MENU_ROW && row <= WAVE_ROW) fx_ui_sound(FX_SOUND_BUTTON);
     if (row >= MENU_ROW && row < MENU_ROW + MENU_ROWS) {
         int i = (col >= MENU_COL_W ? MENU_ROWS : 0) + row - MENU_ROW;
         if (i < MENU_COUNT) selected = i;
@@ -507,6 +522,7 @@ static void center_cursor(void) {
 static void new_game(void) {
     seed = seed * 1664525u + 1013904223u;   /* a different map each time */
     world_generate(&world, seed);
+    fx_clear();
     saved_wave = world.wave;   /* the old save stays until the first autosave */
     center_cursor();
     message = "Nueva partida";
@@ -524,6 +540,7 @@ static SaveResult load_game(void) {
     if (!storage_ok) return SAVE_NO_FILE;
     SaveResult r = save_read(&world, SAVE_PATH);
     if (r == SAVE_OK) {
+        fx_clear();
         saved_wave = world.wave;
         center_cursor();
         /* belts and drills show their new frame at once */
@@ -546,6 +563,7 @@ static int pause_input(u32 down, u32 rep) {
         if (touch.py / 8 >= PAUSE_ROW && i < PAUSE_COUNT) choose = pause_sel = i;
     }
     ui_dirty |= choose >= 0;
+    if (choose >= 0) fx_ui_sound(FX_SOUND_BUTTON);
     switch (choose) {
         case PAUSE_RESUME:
             paused = 0;
@@ -613,7 +631,7 @@ static int handle_input(void) {
             } else if (held & KEY_A) {
                 try_place(nx, ny, 1);
             } else if (held & KEY_B) {
-                world_remove(&world, nx, ny);
+                if (world_remove(&world, nx, ny) == BUILD_OK) fx_ui_sound(FX_SOUND_REMOVE);
                 ui_dirty = 1;
             }
             cur_x = nx;
@@ -624,7 +642,10 @@ static int handle_input(void) {
     if (down & KEY_A) try_place(cur_x, cur_y, 0);
     if (down & KEY_B) {
         message = build_result_text(world_remove(&world, cur_x, cur_y));
-        if (message == build_result_text(BUILD_OK)) message = "Quitado";
+        if (message == build_result_text(BUILD_OK)) {
+            message = "Quitado";
+            fx_ui_sound(FX_SOUND_REMOVE);
+        }
         ui_dirty = 1;
     }
     return 1;
@@ -673,7 +694,10 @@ int main(int argc, char *argv[]) {
             /* the ship follows the cursor and mines the ore under it */
             world_player_goal(&world, cur_x, cur_y);
             world_update(&world);
+            fx_tick();
         }
+        WorldEvent ev;
+        while (world_poll_event(&ev)) fx_event(&ev, cam_x, cam_y);
 
         /* autosave when each wave arrives, like the original's autosave */
         if (storage_ok && world.wave != saved_wave && !world.game_over) {

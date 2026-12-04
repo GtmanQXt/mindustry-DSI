@@ -18,6 +18,8 @@
 #define SPR_CONVEYOR_SHAPES 7
 #define SPR_UNIT_PX 32
 #define SPR_BULLET_PX 16
+#define SPR_FX_EXPLOSION_FRAMES 8
+#define SPR_FX_HIT_FRAMES 4
 #define SPR_PAL_CURSOR_OK 1
 #define SPR_PAL_CURSOR_BAD 2
 #define SPR_PAL_WHITE 3
@@ -50,5 +52,10 @@ extern const uint8_t spr_crawler[1024];
 extern const uint8_t spr_flare[1024];
 extern const uint8_t spr_alpha[1024];
 extern const uint8_t spr_bullets[6][256];
+extern const uint8_t spr_fx_explosion[8][4096];
+extern const uint8_t spr_fx_hit[4][256];
+extern const uint8_t spr_rubble1[4][256];
+extern const uint8_t spr_rubble2[4][256];
+extern const uint8_t spr_rubble3[9][256];
 
 #endif

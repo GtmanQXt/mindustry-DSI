@@ -312,13 +312,44 @@ BuildResult world_remove(World *w, int x, int y) {
     return BUILD_OK;
 }
 
+/* events: a ring buffer outside the World (they are not saved) */
+static WorldEvent events[MAX_EVENTS];
+static int ev_head, ev_count;
+
+void world_emit(EventType type, int32_t x, int32_t y, int arg, int arg2) {
+    if (ev_count == MAX_EVENTS) {          /* drop the oldest */
+        ev_head = (ev_head + 1) % MAX_EVENTS;
+        ev_count--;
+    }
+    WorldEvent *e = &events[(ev_head + ev_count) % MAX_EVENTS];
+    e->type = (uint8_t)type;
+    e->arg = (uint8_t)arg;
+    e->arg2 = (uint8_t)arg2;
+    e->x = x;
+    e->y = y;
+    ev_count++;
+}
+
+int world_poll_event(WorldEvent *e) {
+    if (ev_count == 0) return 0;
+    *e = events[ev_head];
+    ev_head = (ev_head + 1) % MAX_EVENTS;
+    ev_count--;
+    return 1;
+}
+
 void world_destroy_block(World *w, int x, int y) {
     Tile *t = world_tile(w, x, y);
     if (!t || t->block == BLOCK_AIR) return;
+    int ox, oy, size = block_defs[t->block].size;
+    world_origin(w, x, y, &ox, &oy);
+    int32_t cx = ox * SUB_PER_TILE + size * SUB_PER_TILE / 2, cy = oy * SUB_PER_TILE + size * SUB_PER_TILE / 2;
     if (t->block == BLOCK_CORE) {
         w->game_over = 1;   /* the core is never removed, the game just ends */
+        world_emit(EV_CORE_DESTROYED, cx, cy, size, BLOCK_CORE);
         return;
     }
+    world_emit(EV_BLOCK_DESTROYED, cx, cy, size, t->block);
     clear_block(w, x, y);
 }
 

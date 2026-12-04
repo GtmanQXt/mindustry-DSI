@@ -753,6 +753,39 @@ static void test_silicon_ammo_and_large_wall(void) {
     CHECK(w.core_items[ITEM_COPPER] == 2000 - 35 - 24);
 }
 
+static void test_events(void) {
+    printf("eventos para efectos y sonido\n");
+    WorldEvent e;
+    while (world_poll_event(&e)) {}
+    flat_world();
+    w.core_items[ITEM_COPPER] = 1000;
+    world_place(&w, BLOCK_DUO, 10, 5, 0);
+    world_tile(&w, 10, 5)->slot_item[0] = DUO_MAX_AMMO;
+    world_place(&w, BLOCK_WALL_COPPER, 20, 20, 0);
+    Unit *u = add_dagger(16, 5);
+    int shots = 0, hits = 0, unit_hits = 0, died = 0, destroyed = 0;
+    for (int t = 0; t < 60 * 20 && u->alive; t++) {
+        world_update(&w);
+        while (world_poll_event(&e)) {
+            shots += e.type == EV_SHOOT && e.arg == UNIT_TYPE_COUNT;
+            hits += e.type == EV_HIT;
+            unit_hits += e.type == EV_UNIT_HIT && &w.units[e.arg] == u;
+            died += e.type == EV_UNIT_DIED && e.arg == UNIT_DAGGER;
+        }
+    }
+    world_damage_building(&w, 20, 20, 1000);
+    while (world_poll_event(&e))
+        destroyed += e.type == EV_BLOCK_DESTROYED && e.arg == 1 && e.arg2 == BLOCK_WALL_COPPER &&
+                     e.x == 20 * SUB_PER_TILE + 128;
+    printf("  disparos %d, impactos %d (en el dagger %d), muertes %d\n", shots, hits, unit_hits, died);
+    CHECK(shots >= 17 && hits >= 17 && unit_hits >= 17 && died == 1 && destroyed == 1);
+    /* the ring never overflows into garbage */
+    for (int i = 0; i < 200; i++) world_emit(EV_HIT, i, 0, 0, 0);
+    int n = 0, last = -1;
+    while (world_poll_event(&e)) { n++; last = e.x; }
+    CHECK(n == MAX_EVENTS && last == 199);
+}
+
 int main(void) {
     printf("sizeof(World) = %u bytes\n", (unsigned)sizeof(World));
     test_generate();
@@ -778,6 +811,7 @@ int main(void) {
     test_overflow_gates();
     test_power_smelter();
     test_silicon_ammo_and_large_wall();
+    test_events();
     test_save_load();
     if (failures) { printf("%d comprobaciones fallidas\n", failures); return 1; }
     printf("todas las pruebas pasaron\n");
