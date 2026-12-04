@@ -12,6 +12,7 @@
 #include "combat.h"
 #include "save.h"
 #include "techtree.h"
+#include "trig.h"
 
 static int failures = 0;
 #define CHECK(cond) do { \
@@ -411,6 +412,66 @@ static void test_core_capacity(void) {
     CHECK(world_tile(&w, 8, 10)->item == ITEM_SAND);
 }
 
+/* the layout of save version 7 (see save.c) */
+#define V7_ITEMS  7
+#define V7_BLOCKS 21
+typedef struct {
+    int32_t x, y, vx, vy;
+    uint8_t alive, type, team, life;
+    int8_t aim_x, aim_y;
+} BulletV7;
+typedef struct {
+    Tile tiles[WORLD_W * WORLD_H];
+    uint32_t core_items[V7_ITEMS];
+    int core_x, core_y;
+    uint32_t tick;
+    Unit units[MAX_UNITS];
+    BulletV7 bullets[MAX_BULLETS];
+    uint16_t flow[WORLD_W * WORLD_H];
+    uint8_t flow_dirty, game_over;
+    int spawn_x, spawn_y, wave;
+    int32_t wave_timer;
+    uint32_t rng;
+    int32_t goal_x, goal_y;
+    int8_t mine_x, mine_y;
+    uint8_t stack_item, stack_amount;
+    uint16_t mine_timer, respawn_timer;
+    BridgeBuffer bridges[MAX_BRIDGES];
+    uint8_t power_graph[WORLD_W * WORLD_H];
+    uint8_t power_sat[MAX_POWER_GRAPHS + 1];
+    uint8_t power_dirty;
+    uint8_t unlocked[V7_BLOCKS];
+    uint16_t research_done[V7_BLOCKS][V7_ITEMS];
+    uint8_t items_unlocked[V7_ITEMS];
+} WorldV7;
+
+static void to_v7(const World *s, WorldV7 *v) {
+    memset(v, 0, sizeof(*v));
+    memcpy(v->tiles, s->tiles, sizeof(v->tiles));
+    memcpy(v->core_items, s->core_items, sizeof(v->core_items));
+    v->core_x = s->core_x; v->core_y = s->core_y; v->tick = s->tick;
+    memcpy(v->units, s->units, sizeof(v->units));
+    for (int i = 0; i < MAX_BULLETS; i++) {
+        const Bullet *b = &s->bullets[i];
+        v->bullets[i] = (BulletV7){ b->x, b->y, b->vx, b->vy, b->alive, b->type, b->team, b->life, b->aim_x, b->aim_y };
+    }
+    memcpy(v->flow, s->flow, sizeof(v->flow));
+    v->flow_dirty = s->flow_dirty; v->game_over = s->game_over;
+    v->spawn_x = s->spawn_x; v->spawn_y = s->spawn_y; v->wave = s->wave;
+    v->wave_timer = s->wave_timer; v->rng = s->rng;
+    v->goal_x = s->goal_x; v->goal_y = s->goal_y;
+    v->mine_x = s->mine_x; v->mine_y = s->mine_y;
+    v->stack_item = s->stack_item; v->stack_amount = s->stack_amount;
+    v->mine_timer = s->mine_timer; v->respawn_timer = s->respawn_timer;
+    memcpy(v->bridges, s->bridges, sizeof(v->bridges));
+    memcpy(v->power_graph, s->power_graph, sizeof(v->power_graph));
+    memcpy(v->power_sat, s->power_sat, sizeof(v->power_sat));
+    v->power_dirty = s->power_dirty;
+    memcpy(v->unlocked, s->unlocked, V7_BLOCKS);
+    for (int b = 0; b < V7_BLOCKS; b++) memcpy(v->research_done[b], s->research_done[b], sizeof(v->research_done[b]));
+    memcpy(v->items_unlocked, s->items_unlocked, V7_ITEMS);
+}
+
 static void test_save_load(void) {
     printf("guardar y cargar\n");
     const char *path = "test_save.sav";
@@ -443,24 +504,35 @@ static void test_save_load(void) {
     CHECK(r == SAVE_CORRUPT);
     CHECK(memcmp(&loaded, &saved, sizeof(World)) == 0);
 
-    /* files of versions 4 to 6 (19 blocks; 4: no research paid in parts,
-     * 4 and 5: no item nodes) still load */
-    for (int version = 4; version <= 6; version++) {
-        enum { OLD_BLOCKS = 19 };
-        static uint8_t raw[sizeof(World)];
+    /* files of versions 4 to 7 (7 items; 21 blocks, 19 before version 7;
+     * 4: no research paid in parts, 4 and 5: no item nodes) still load */
+    for (int version = 4; version <= 7; version++) {
+        int old_blocks = version == 7 ? V7_BLOCKS : 19;
         memcpy(&saved, &w, sizeof(World));
-        memset(saved.unlocked + OLD_BLOCKS, 0, BLOCK_COUNT - OLD_BLOCKS);
-        memset(saved.research_done[OLD_BLOCKS], 0, (BLOCK_COUNT - OLD_BLOCKS) * sizeof(saved.research_done[0]));
+        /* what an old game could hold */
+        for (int i = V7_ITEMS; i < ITEM_COUNT; i++) saved.core_items[i] = saved.items_unlocked[i] = 0;
+        memset(saved.unlocked + old_blocks, 0, BLOCK_COUNT - old_blocks);
+        memset(saved.research_done[old_blocks], 0, (BLOCK_COUNT - old_blocks) * sizeof(saved.research_done[0]));
+        for (int b = 0; b < BLOCK_COUNT; b++)
+            for (int i = V7_ITEMS; i < ITEM_COUNT; i++) saved.research_done[b][i] = 0;
         saved.research_done[BLOCK_ROUTER][ITEM_COPPER] = 7;
         saved.items_unlocked[ITEM_GRAPHITE] = 1;
-        memset(raw, 0, sizeof(raw));
-        size_t off = offsetof(World, unlocked);
-        memcpy(raw, &saved, off + OLD_BLOCKS);
-        size_t done = (off + OLD_BLOCKS + 1) & ~(size_t)1, done_size = OLD_BLOCKS * ITEM_COUNT * 2;
-        memcpy(raw + done, saved.research_done, done_size);
-        memcpy(raw + done + done_size, saved.items_unlocked, ITEM_COUNT);
-        size_t end = version == 4 ? off + OLD_BLOCKS : version == 5 ? done + done_size : done + done_size + ITEM_COUNT;
-        size_t size = (end + _Alignof(World) - 1) / _Alignof(World) * _Alignof(World);
+        static WorldV7 v7;
+        to_v7(&saved, &v7);
+        uint8_t *raw = (uint8_t *)&v7;
+        size_t off = offsetof(WorldV7, unlocked), size = sizeof(WorldV7);
+        if (version < 7) {
+            /* the per-block arrays of 19 blocks, packed after `unlocked` */
+            static uint8_t packed[sizeof(WorldV7)];
+            memset(packed, 0, sizeof(packed));
+            memcpy(packed, &v7, off + 19);
+            size_t done = (off + 19 + 1) & ~(size_t)1, done_size = 19 * V7_ITEMS * 2;
+            memcpy(packed + done, v7.research_done, done_size);
+            memcpy(packed + done + done_size, v7.items_unlocked, V7_ITEMS);
+            size_t end = version == 4 ? off + 19 : version == 5 ? done + done_size : done + done_size + V7_ITEMS;
+            size = (end + _Alignof(WorldV7) - 1) / _Alignof(WorldV7) * _Alignof(WorldV7);
+            raw = packed;
+        }
         uint32_t h = 2166136261u;
         for (size_t i = 0; i < size; i++) { h ^= raw[i]; h *= 16777619u; }
         uint32_t head[3] = { (uint32_t)version, (uint32_t)size, h };
@@ -469,10 +541,19 @@ static void test_save_load(void) {
         fwrite(head, sizeof(head), 1, f);
         fwrite(raw, size, 1, f);
         fclose(f);
+        /* what loading it gives: paths and power graphs are rebuilt, turret
+         * targets found again */
         if (version == 4) memset(saved.research_done, 0, sizeof(saved.research_done));
         if (version < 6) {
             memset(saved.items_unlocked, 0, sizeof(saved.items_unlocked));
             world_sync_unlocks(&saved);
+        }
+        saved.flow_dirty = saved.power_dirty = 1;
+        for (int i = 0; i < MAX_BULLETS; i++) saved.bullets[i].hit_lo = saved.bullets[i].hit_hi = 0;
+        for (int i = 0; i < WORLD_W * WORLD_H; i++) {
+            Tile *t = &saved.tiles[i];
+            if (t->part == 0 && (t->block == BLOCK_DUO || t->block == BLOCK_SCATTER || t->block == BLOCK_HAIL))
+                t->slot_item[2] = t->aux = t->progress = 0;
         }
         CHECK(save_read(&loaded, path) == SAVE_OK);
         CHECK(memcmp(&loaded, &saved, sizeof(World)) == 0);
@@ -634,6 +715,151 @@ static void test_scatter_hail(void) {
            h->slot_item[1]);
     CHECK(!d->alive && start > 0);
     CHECK(h->slot_item[1] < 30);
+}
+
+/* the new turrets: each one against an enemy it can shoot */
+static void feed_generators(void) {
+    for (int y = 12; y < 20; y++)
+        for (int x = 12; x < 14; x++) {
+            Tile *g = world_tile(&w, x, y);
+            if (g->block == BLOCK_COMBUSTION_GENERATOR) { g->progress = 10; g->item = ITEM_COAL; }
+        }
+}
+
+static void test_new_turrets(void) {
+    printf("las 10 torretas nuevas\n");
+    static const struct { BlockId block; ItemId ammo; UnitTypeId enemy; int dist; } cases[] = {
+        { BLOCK_SCORCH,  ITEM_COAL,       UNIT_DAGGER, 5 },
+        { BLOCK_ARC,     ITEM_NONE,       UNIT_DAGGER, 6 },
+        { BLOCK_LANCER,  ITEM_NONE,       UNIT_DAGGER, 10 },
+        { BLOCK_PARALLAX, ITEM_NONE,      UNIT_FLARE, 12 },
+        { BLOCK_SALVO,   ITEM_GRAPHITE,   UNIT_DAGGER, 10 },
+        { BLOCK_RIPPLE,  ITEM_PLASTANIUM, UNIT_DAGGER, 12 },
+        { BLOCK_FUSE,    ITEM_THORIUM,    UNIT_DAGGER, 5 },
+        { BLOCK_SWARMER, ITEM_PYRATITE,   UNIT_FLARE, 10 },
+        { BLOCK_CYCLONE, ITEM_PLASTANIUM, UNIT_FLARE, 10 },
+    };
+    for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+        flat_world();
+        for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 2000;
+        int bx = 14, by = 14;
+        CHECK(world_place(&w, cases[c].block, bx, by, 0) == BUILD_OK);
+        Tile *t = world_tile(&w, bx, by);
+        const TurretDef *def = turret_def(cases[c].block);
+        CHECK(def != 0);
+        if (cases[c].ammo) {
+            CHECK(turret_accept(t, cases[c].ammo, 1));
+            for (int i = 0; i < 200 && turret_accept(t, cases[c].ammo, 1); i++) {}
+        }
+        if (def->power) {
+            for (int y = 12; y < 20; y++)
+                for (int x = 12; x < 14; x++) world_place(&w, BLOCK_COMBUSTION_GENERATOR, x, y, 0);
+            feed_generators();
+        }
+        int size = block_defs[cases[c].block].size;
+        int ex = bx + size / 2 + cases[c].dist, ey = by + size / 2;
+        Unit *e = add_unit(cases[c].enemy, ex, ey);
+        e->health = 30000;
+        int32_t cx = bx * SUB_PER_TILE + size * 128, cy = by * SUB_PER_TILE + size * 128;
+        int32_t d0 = e->x - cx;
+        int t0;
+        for (t0 = 0; t0 < 60 * 10 && e->health == 30000; t0++) {
+            feed_generators();
+            world_update(&w);
+            if (cases[c].enemy == UNIT_DAGGER) { e->x = ex * SUB_PER_TILE + 128; e->y = ey * SUB_PER_TILE + 128; }
+        }
+        for (int i = 0; i < 120; i++) {
+            feed_generators();
+            world_update(&w);
+            if (cases[c].enemy == UNIT_DAGGER) { e->x = ex * SUB_PER_TILE + 128; e->y = ey * SUB_PER_TILE + 128; }
+        }
+        printf("  %-9s primer dano en %3d ticks, dano en 2 s: %d\n", block_defs[cases[c].block].label, t0,
+               30000 - e->health);
+        CHECK(e->health < 30000);
+        if (cases[c].block == BLOCK_PARALLAX) {
+            int32_t d = isqrt((uint32_t)((e->x - cx) * (e->x - cx) + (e->y - cy) * (e->y - cy)));
+            printf("  flare: de %d a %d sub de la Parallax\n", d0, d);
+        }
+    }
+
+    /* Segment: shoots down enemy bullets */
+    flat_world();
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 2000;
+    CHECK(world_place(&w, BLOCK_SEGMENT, 14, 14, 0) == BUILD_OK);
+    for (int y = 12; y < 20; y++)
+        for (int x = 12; x < 14; x++) world_place(&w, BLOCK_COMBUSTION_GENERATOR, x, y, 0);
+    int shot = 0;
+    for (int i = 0; i < 300; i++) {
+        feed_generators();
+        if (i % 30 == 0) {
+            Bullet *b = &w.bullets[MAX_BULLETS - 1 - i / 30];
+            memset(b, 0, sizeof(*b));
+            b->alive = 1; b->type = BULLET_STANDARD; b->team = TEAM_CRUX; b->life = 250;
+            b->x = 24 * SUB_PER_TILE; b->y = 40 * SUB_PER_TILE; b->vx = 0; b->vy = -40;
+            b->aim_x = b->aim_y = -1;
+        }
+        uint8_t was[10];
+        for (int k = 0; k < 10; k++) was[k] = w.bullets[MAX_BULLETS - 1 - k].alive;
+        world_update(&w);
+        for (int k = 0; k < 10; k++) {
+            Bullet *b = &w.bullets[MAX_BULLETS - 1 - k];
+            if (was[k] && !b->alive && b->y > 20 * SUB_PER_TILE) shot++;
+        }
+    }
+    printf("  Segment: %d de 10 balas derribadas\n", shot);
+    CHECK(shot >= 5);
+}
+
+/* titanium and thorium need better drills; the new crafters */
+static void power_column(int x0, int y0) {
+    for (int y = y0; y < y0 + 6; y++)
+        for (int x = x0; x < x0 + 2; x++) {
+            world_place(&w, BLOCK_COMBUSTION_GENERATOR, x, y, 0);
+            Tile *g = world_tile(&w, x, y);
+            g->progress = 200; g->item = ITEM_COAL;
+        }
+}
+
+static void test_drills_and_crafters(void) {
+    printf("taladros neumatico y laser, mezcladora, compresor y tejedor\n");
+    flat_world();
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 2000;
+    set_ore(12, 9, 3, ORE_TITANIUM);
+    CHECK(world_place(&w, BLOCK_DRILL, 12, 9, 0) == BUILD_NO_ORE);
+    CHECK(world_place(&w, BLOCK_PNEUMATIC_DRILL, 12, 9, 0) == BUILD_OK);
+    set_ore(7, 9, 3, ORE_THORIUM);
+    CHECK(world_place(&w, BLOCK_PNEUMATIC_DRILL, 7, 9, 0) == BUILD_NO_ORE);
+    CHECK(world_place(&w, BLOCK_LASER_DRILL, 6, 9, 0) == BUILD_OK);
+    power_column(4, 9);
+    uint32_t ti = w.core_items[ITEM_TITANIUM], th = w.core_items[ITEM_THORIUM];
+    run(60 * 30);
+    ti = w.core_items[ITEM_TITANIUM] - ti;
+    th = w.core_items[ITEM_THORIUM] - th;
+    printf("  en 30 s: titanio %u (neumatico), torio %u (laser)\n", (unsigned)ti, (unsigned)th);
+    CHECK(ti >= 4 && th >= 8);
+
+    static const struct { BlockId block; ItemId out; int amount_in; } crafters[] = {
+        { BLOCK_PYRATITE_MIXER, ITEM_PYRATITE, 10 },
+        { BLOCK_PLASTANIUM_COMPRESSOR, ITEM_PLASTANIUM, 10 },
+        { BLOCK_PHASE_WEAVER, ITEM_PHASE_FABRIC, 30 },
+    };
+    for (size_t c = 0; c < 3; c++) {
+        flat_world();
+        for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 2000;
+        CHECK(world_place(&w, crafters[c].block, 12, 9, 0) == BUILD_OK);
+        Tile *t = world_tile(&w, 12, 9);
+        const CrafterDef *cd = crafter_def(crafters[c].block);
+        for (int k = 0; k < 3; k++)
+            if (cd->in_amount[k]) t->slot_item[k] = (uint8_t)crafters[c].amount_in;
+        uint32_t before = w.core_items[crafters[c].out];
+        run(10);
+        CHECK(!world_crafter_working(&w, 12, 9) && w.core_items[crafters[c].out] == before);  /* no power */
+        power_column(14, 9);
+        run(60 * 10);
+        uint32_t made = w.core_items[crafters[c].out] - before;
+        printf("  %-14s en 10 s: %u\n", block_defs[crafters[c].block].label, (unsigned)made);
+        CHECK(made >= 3);
+    }
 }
 
 static void test_player(void) {
@@ -993,6 +1219,8 @@ int main(void) {
     test_flare();
     test_buildable_count();
     test_scatter_hail();
+    test_new_turrets();
+    test_drills_and_crafters();
     test_player();
     test_bridge();
     test_overflow_gates();

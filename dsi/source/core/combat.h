@@ -18,6 +18,10 @@ void combat_update(World *w);
 void turret_update(World *w, Tile *t, int x, int y);
 int turret_accept(Tile *t, ItemId item, int commit);
 
+/* Ask for power for the building with origin (x, y) this tick: returns the
+ * satisfaction (0..100) of its graph. */
+int world_power_use(World *w, int x, int y, int amount);
+
 /* Remove the block covering (x,y) without refund (it was destroyed). */
 void world_destroy_block(World *w, int x, int y);
 

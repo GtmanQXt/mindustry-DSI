@@ -8,6 +8,7 @@
 
 #include "fx.h"
 #include "gfx.h"
+#include "trig.h"
 #include "soundbank.h"
 #include "soundbank_bin.h"
 
@@ -33,6 +34,17 @@ typedef struct {
     uint32_t until;       /* frame counter when it disappears */
 } Rubble;
 
+/* beams of power turrets: lightning, lasers, shrapnel, tractor and point
+ * defense lines, drawn as rotated 32 px pieces */
+#define MAX_BEAMS 48
+typedef struct {
+    int16_t x, y, x2, y2;  /* pixels */
+    uint8_t kind, age;
+} Beam;
+static const uint8_t beam_life[BEAM_KINDS] = { 10, 16, 10, 2, 6 };
+static Beam beams[MAX_BEAMS];
+static u16 *vram_beam[BEAM_KINDS];
+
 static Effect effects[MAX_FX];
 static Rubble rubble[MAX_RUBBLE];
 static int rubble_next;
@@ -57,6 +69,10 @@ void fx_init(u16 *decal_map) {
         vram_hit[i] = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
         vram_copy(vram_hit[i], spr_fx_hit[i], 16 * 16);
     }
+    for (int i = 0; i < BEAM_KINDS; i++) {
+        vram_beam[i] = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
+        vram_copy(vram_beam[i], gfx_beam_sprite(i), 32 * 32);
+    }
     /* white silhouettes for the hit flash */
     static u8 white[SPR_UNIT_PX * SPR_UNIT_PX];
     for (int t = 0; t < UNIT_TYPE_COUNT; t++) {
@@ -72,6 +88,7 @@ void fx_init(u16 *decal_map) {
 
 void fx_clear(void) {
     memset(effects, 0, sizeof(effects));
+    memset(beams, 0, sizeof(beams));
     memset(rubble, 0, sizeof(rubble));
     memset(flash, 0, sizeof(flash));
 }
@@ -159,6 +176,17 @@ void fx_event(const WorldEvent *e, int cam_x, int cam_y) {
             add_rubble(px, py, 3);
             play(SFX_CORE_EXPLODE, px, py, cam_x, cam_y, 255);
             break;
+        case EV_BEAM: {
+            /* a new one, or the oldest */
+            Beam *b = &beams[0];
+            for (int i = 0; i < MAX_BEAMS; i++) {
+                if (!beams[i].age) { b = &beams[i]; break; }
+                if (beams[i].age > b->age) b = &beams[i];
+            }
+            *b = (Beam){ (int16_t)px, (int16_t)py, (int16_t)(e->x2 / 16), (int16_t)(e->y2 / 16),
+                         (uint8_t)(e->arg < BEAM_KINDS ? e->arg : 0), 1 };
+            break;
+        }
         case EV_WAVE: {
             mm_sound_effect s = { .id = SFX_WAVE, .rate = 1024, .handle = 0, .volume = (mm_byte)(200 * master_volume / 100), .panning = 128 };
             mmEffectEx(&s);
@@ -173,6 +201,8 @@ void fx_tick(void) {
     frames++;
     for (int i = 0; i < MAX_UNITS; i++)
         if (flash[i]) flash[i]--;
+    for (int i = 0; i < MAX_BEAMS; i++)
+        if (beams[i].age && ++beams[i].age > beam_life[beams[i].kind]) beams[i].age = 0;
     for (int i = 0; i < MAX_FX; i++) {
         Effect *f = &effects[i];
         if (f->delay) { if (--f->delay == 0) f->age = 1; continue; }
@@ -196,6 +226,23 @@ int fx_draw(int id, int max, int cam_x, int cam_y) {
         oamSet(&oamMain, id++, sx, sy, 1, 0, big ? SpriteSize_64x64 : SpriteSize_16x16,
                SpriteColorFormat_256Color, big ? vram_explosion[frame] : vram_hit[frame],
                -1, false, false, false, false, false);
+    }
+    for (int i = 0; i < MAX_BEAMS && id < max; i++) {
+        Beam *b = &beams[i];
+        if (!b->age) continue;
+        int dx = b->x2 - b->x, dy = b->y2 - b->y;
+        int len = isqrt((uint32_t)(dx * dx + dy * dy));
+        if (len == 0) continue;
+        int rot = gfx_rotation_index(trig_atan2(-dy, dx));
+        int n = (len + 31) / 32;
+        for (int k = 0; k < n && id < max; k++) {
+            /* pieces spread evenly, overlapping a little */
+            int cx = b->x + dx * (2 * k + 1) / (2 * n), cy = b->y + dy * (2 * k + 1) / (2 * n);
+            int sx = cx - cam_x - 16, sy = cy - cam_y - 16;
+            if (sx <= -32 || sy <= -32 || sx >= SCREEN_W || sy >= SCREEN_H) continue;
+            oamSet(&oamMain, id++, sx, sy, 1, 0, SpriteSize_32x32, SpriteColorFormat_256Color,
+                   vram_beam[b->kind], rot, false, false, false, false, false);
+        }
     }
     return id;
 }
@@ -225,7 +272,7 @@ void fx_draw_decals(int cam_x, int cam_y) {
             continue;
         for (int py = 0; py < k; py++)
             for (int px = 0; px < k; px++) {
-                u16 t = (u16)((base + py * k + px) * 4);
+                u16 t = gfx_main_entry(base + py * k + px, 0);
                 int hx = left + px * 2, hy = top + py * 2;
                 decals[map_index(hx, hy)] = t;
                 decals[map_index(hx + 1, hy)] = t + 1;

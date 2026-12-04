@@ -11,11 +11,12 @@
 #include <string.h>
 
 _Static_assert(SPR_ITEMS == ITEM_COUNT - 1, "sprites.c is out of date: run convert_sprites.py");
-_Static_assert(SPR_MINABLE == ITEM_MINABLE_COUNT, "sprites.c is out of date: run convert_sprites.py");
 _Static_assert(BULLET_TYPE_COUNT == sizeof(spr_bullets) / sizeof(spr_bullets[0]),
                "sprites.c is out of date: run convert_sprites.py");
-_Static_assert(GFX_COUNT * 4 <= 1024, "too many background tiles for one tile set");
-_Static_assert(STRIP_COUNT <= 20, "strip tiles do not fit in GFX_STRIP");
+_Static_assert(GFX_FLOOR_SET * 4 <= 1024, "too many tiles in the block set");
+_Static_assert((GFX_BAR - GFX_FLOOR_SET) * 4 <= 512, "too many tiles in the floor set");
+_Static_assert(STRIP_COUNT == STRIP_TILES, "strip tiles do not fit in GFX_STRIP");
+_Static_assert(ITEM_COUNT <= 16, "one extended palette per item");
 _Static_assert(SPR_ITEMS == sizeof(spr_item_icons) / sizeof(spr_item_icons[0]), "sprites.c is out of date");
 _Static_assert(FRAME_KINDS == sizeof(spr_frames) / sizeof(spr_frames[0]), "sprites.c is out of date: run convert_sprites.py");
 
@@ -37,6 +38,7 @@ static uint8_t nearest(int r, int g, int b) {
     int best = 1 << 30;
     uint8_t idx = SPR_PAL_WHITE;
     for (int i = SPR_PAL_WHITE; i < 256; i++) {
+        if (i == SPR_PAL_WHITE + 1) i = SPR_PAL_FIRST;   /* skip the marker and icon entries */
         uint16_t c = spr_palette[i];
         int dr = (c & 31) - r, dg = ((c >> 5) & 31) - g, db = ((c >> 10) & 31) - b;
         int d = dr * dr + dg * dg + db * db;
@@ -55,17 +57,21 @@ static int icon_source(BlockId b) {
         case BLOCK_BRIDGE:         return GFX_BRIDGE;
         case BLOCK_OVERFLOW_GATE:  return GFX_OVERFLOW;
         case BLOCK_UNDERFLOW_GATE: return GFX_UNDERFLOW;
-        case BLOCK_DRILL:          return GFX_DRILL_IDLE;    /* copper */
+        case BLOCK_DRILL:          return GFX_DRILL_IDLE;
+        case BLOCK_PNEUMATIC_DRILL: return GFX_DRILL_IDLE + 4;
+        case BLOCK_LASER_DRILL:    return GFX_LASER_DRILL_IDLE;
+        case BLOCK_PYRATITE_MIXER: return GFX_MIXER;
+        case BLOCK_PLASTANIUM_COMPRESSOR: return GFX_COMPRESSOR;
+        case BLOCK_PHASE_WEAVER:   return GFX_WEAVER;
         case BLOCK_GRAPHITE_PRESS: return GFX_PRESS;
         case BLOCK_SILICON_SMELTER: return GFX_SMELTER;
         case BLOCK_COMBUSTION_GENERATOR: return GFX_GENERATOR;
         case BLOCK_POWER_NODE:     return GFX_POWER_NODE;
         case BLOCK_WALL_COPPER:    return GFX_WALL_COPPER;
         case BLOCK_WALL_COPPER_LARGE: return GFX_WALL_COPPER_LARGE;
-        case BLOCK_DUO:            return GFX_DUO_BASE;
-        case BLOCK_SCATTER:        return GFX_SCATTER_BASE;
-        case BLOCK_HAIL:           return GFX_HAIL_BASE;
-        default:                   return GFX_EMPTY;
+        default:
+            if (turret_def(b)) return block_defs[b].size == 1 ? GFX_TURRET1 : block_defs[b].size == 2 ? GFX_TURRET2 : GFX_TURRET3;
+            return GFX_EMPTY;
     }
 }
 
@@ -87,15 +93,17 @@ static uint8_t icon_px(const uint8_t *out, BlockId b, int x, int y) {
     } else {
         c = *gfx_px((uint8_t *)out, src, x, y);
     }
-    const uint8_t *head = gfx_turret_head_sprite(b);
+    int hpx;
+    const uint8_t *head = gfx_turret_head_sprite(b, &hpx);
     if (head) {
-        /* the turret head (a 32x32 sprite in 8x8 tiles) over the base: at
-         * full size on a 1x1 block, halved on a 2x2 one */
+        /* the turret head (a sprite in 8x8 tiles, the block centred in it)
+         * over the base, scaled like the base */
         static const int8_t pick[4][2] = { {0, 0}, {1, 1}, {1, 0}, {0, 1} };
+        int off = (hpx - size * 16) / 2;
         uint8_t h = 0;
         for (int k = 0; k < (size >= 2 ? 4 : 1) && !h; k++) {
-            int X = size >= 2 ? x * 2 + pick[k][0] : x + 8, Y = size >= 2 ? y * 2 + pick[k][1] : y + 8;
-            h = head[((Y / 8) * 4 + X / 8) * 64 + (Y % 8) * 8 + X % 8];
+            int X = x * size + off + (size >= 2 ? pick[k][0] : 0), Y = y * size + off + (size >= 2 ? pick[k][1] : 0);
+            h = head[((Y / 8) * (hpx / 8) + X / 8) * 64 + (Y % 8) * 8 + X % 8];
         }
         if (h) c = h;
     }
@@ -105,7 +113,38 @@ static uint8_t icon_px(const uint8_t *out, BlockId b, int x, int y) {
 int gfx_icon(BlockId b, int state) {
     int n = 0;
     for (int i = 0; i < (int)b; i++) n += block_defs[i].buildable;
-    return GFX_ICON + n * 3 + state;
+    return (GFX_ICON + n) | GFX_PAL(state);
+}
+
+static uint16_t bar_bgr, lit_bgr;
+
+void gfx_ext_palette_main(uint16_t *pal, int item) {
+    memcpy(pal, spr_palette, 256 * sizeof(uint16_t));
+    if (item > ITEM_NONE && item < ITEM_COUNT) {
+        uint32_t c = item_defs[item].color;
+        pal[SPR_PAL_MARKER] = (uint16_t)(((c >> 19) & 31) | (((c >> 11) & 31) << 5) | (((c >> 3) & 31) << 10));
+    }
+}
+
+void gfx_ext_palette_sub(uint16_t *pal, int state) {
+    memcpy(pal, spr_palette, 256 * sizeof(uint16_t));
+    if (state == ICON_LOCKED)
+        for (int i = 1; i < 256; i++) {
+            uint16_t v = pal[i];
+            pal[i] = (uint16_t)(((v & 31) / 2) | ((((v >> 5) & 31) / 2) << 5) | ((((v >> 10) & 31) / 2) << 10));
+        }
+    pal[SPR_PAL_ICON_BG] = state == ICON_SELECTED ? lit_bgr : bar_bgr;
+    pal[SPR_PAL_ICON_EDGE] = state == ICON_SELECTED ? spr_palette[SPR_PAL_CURSOR_OK] : bar_bgr;
+}
+
+uint8_t gfx_ext_index(int sub, int pal, uint8_t idx) {
+    if (!idx) return 0;
+    uint16_t p[256];
+    if (sub) gfx_ext_palette_sub(p, pal);
+    else gfx_ext_palette_main(p, pal);
+    uint16_t v = p[idx];
+    if (v == spr_palette[idx] && idx >= SPR_PAL_FIRST) return idx;
+    return nearest(v & 31, (v >> 5) & 31, (v >> 10) & 31);
 }
 
 static uint8_t dim_color(uint8_t c) {
@@ -118,25 +157,22 @@ static uint8_t dim_color(uint8_t c) {
  * the cursor colour. Uses gfx already in `out`. */
 static void build_toolbar(uint8_t *out) {
     uint8_t bar = nearest(5, 5, 6), lit = nearest(10, 10, 11);
+    bar_bgr = spr_palette[bar];
+    lit_bgr = spr_palette[lit];
     memset(out + GFX_BAR * GFX_BYTES, bar, GFX_BYTES);
-    /* locked icons: the same picture, darker */
-    static uint8_t dim[256];
-    for (int i = 0; i < 256; i++) dim[i] = dim_color((uint8_t)i);
-    for (int b = 0; b < BLOCK_COUNT; b++)
-        for (int state = 0; state < 3 && block_defs[b].buildable; state++) {
-            int sel = state == ICON_SELECTED;
-            int g = gfx_icon((BlockId)b, state);
-            for (int y = 0; y < 16; y++)
-                for (int x = 0; x < 16; x++) {
-                    uint8_t c = icon_px(out, (BlockId)b, x, y);
-                    int edge = x == 0 || y == 0 || x == 15 || y == 15;
-                    if (sel && edge) c = SPR_PAL_CURSOR_OK;
-                    else if (x == 15) c = bar;   /* gap between icons */
-                    else if (!c) c = sel ? lit : bar;
-                    else if (state == ICON_LOCKED) c = dim[c];
-                    *gfx_px(out, g, x, y) = c;
-                }
-        }
+    /* the icons are drawn on SPR_PAL_ICON_BG; their extended palette
+     * (gfx_ext_palette_sub) darkens locked ones and lights selected ones */
+    for (int b = 0; b < BLOCK_COUNT; b++) {
+        if (!block_defs[b].buildable) continue;
+        int g = GFX_ID(gfx_icon((BlockId)b, ICON_NORMAL));
+        for (int y = 0; y < 16; y++)
+            for (int x = 0; x < 16; x++) {
+                uint8_t c = icon_px(out, (BlockId)b, x, y);
+                if (x == 15) c = bar;   /* gap between icons */
+                else if (!c) c = SPR_PAL_ICON_BG;
+                *gfx_px(out, g, x, y) = c;
+            }
+    }
     /* the original's UI icons: category buttons (the chosen one lit, with
      * the icon in the accent colour), rotate and tech tree */
     uint8_t gray = nearest(22, 22, 23), accent = nearest(31, 26, 15);
@@ -168,7 +204,7 @@ static void build_toolbar(uint8_t *out) {
 
     /* strip tiles */
     uint8_t *strip = out + STRIP_FIRST_TILE * GFX_TILE_BYTES;
-    memset(strip, bar, 20 * GFX_TILE_BYTES);
+    memset(strip, bar, STRIP_GFX * 4 * GFX_TILE_BYTES);
     /* the items strip is lighter, so coal's dark icon shows */
     memset(strip, lit, STRIP_VLINE * GFX_TILE_BYTES);
     for (int i = ITEM_COPPER; i < ITEM_COUNT; i++)
@@ -256,6 +292,7 @@ void gfx_build_tiles(uint8_t *out) {
         if (lum < best) { best = lum; dark = (uint8_t)i; }
     }
     memset(out + GFX_DARK * GFX_BYTES, dark, GFX_BYTES);
+    memset(out + GFX_FLOOR_DARK * GFX_BYTES, dark, GFX_BYTES);
 
     memcpy(out + GFX_CONVEYOR * GFX_BYTES, spr_conveyor[0], GFX_CONVEYOR_ANIM_BYTES);
     put(out, GFX_ROUTER, spr_router);
@@ -263,15 +300,25 @@ void gfx_build_tiles(uint8_t *out) {
     for (int i = 0; i <= SPR_ITEMS; i++) put(out, GFX_SORTER + i, spr_sorter[i]);
     for (int p = 0; p < 4; p++) put(out, GFX_PRESS + p, spr_press[p]);
     put(out, GFX_WALL_COPPER, spr_wall_copper);
-    for (int i = 0; i < SPR_MINABLE; i++)
+    for (int k = 0; k < 2; k++)
         for (int p = 0; p < 4; p++) {
-            put(out, GFX_DRILL_IDLE + i * 4 + p, spr_drill[i][0][p]);
-            put(out, GFX_DRILL_SPIN + i * 4 + p, spr_drill[i][0][p]);
+            put(out, GFX_DRILL_IDLE + k * 4 + p, spr_drill2[k][0][p]);
+            put(out, GFX_DRILL_SPIN + k * 4 + p, spr_drill2[k][0][p]);
         }
+    for (int p = 0; p < 9; p++) {
+        put(out, GFX_LASER_DRILL_IDLE + p, spr_drill3[0][p]);
+        put(out, GFX_LASER_DRILL_SPIN + p, spr_drill3[0][p]);
+    }
+    for (int p = 0; p < 4; p++) {
+        put(out, GFX_MIXER + p, spr_mixer[p]);
+        put(out, GFX_COMPRESSOR + p, spr_compressor[0][p]);
+        put(out, GFX_COMPRESSOR + 4 + p, spr_compressor[1][p]);
+        put(out, GFX_WEAVER + p, spr_weaver[p]);
+    }
     for (int p = 0; p < CORE_SIZE * CORE_SIZE; p++) put(out, GFX_CORE + p, spr_core[p]);
-    put(out, GFX_DUO_BASE, spr_duo_base);
-    for (int p = 0; p < 4; p++) put(out, GFX_SCATTER_BASE + p, spr_scatter_base[p]);
-    put(out, GFX_HAIL_BASE, spr_hail_base);
+    put(out, GFX_TURRET1, spr_turret_base1);
+    for (int p = 0; p < 4; p++) put(out, GFX_TURRET2 + p, spr_turret_base2[p]);
+    for (int p = 0; p < 9; p++) put(out, GFX_TURRET3 + p, spr_turret_base3[p]);
     put(out, GFX_SPAWN, spr_spawn);
     for (int p = 0; p < 4; p++) put(out, GFX_WALL_COPPER_LARGE + p, spr_wall_copper_large[p]);
     for (int i = 0; i < 5; i++) put(out, GFX_BRIDGE + i, spr_bridge[i]);
@@ -299,7 +346,14 @@ int gfx_drill_frame(uint32_t tick) {
 
 const uint8_t *gfx_conveyor_data(int frame) { return spr_conveyor[frame][0][0]; }
 
-const uint8_t *gfx_drill_data(int item_index, int frame) { return spr_drill[item_index][frame][0]; }
+int gfx_drill_slot(int kind, int *bytes) {
+    *bytes = (kind == 2 ? 9 : 4) * GFX_BYTES;
+    return kind == 2 ? GFX_LASER_DRILL_SPIN : GFX_DRILL_SPIN + kind * 4;
+}
+
+const uint8_t *gfx_drill_data(int kind, int frame) {
+    return kind == 2 ? spr_drill3[frame][0] : spr_drill2[kind][frame][0];
+}
 
 static uint32_t tile_hash(int x, int y) {
     uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u;
@@ -314,7 +368,7 @@ static int is_rock(World *w, int x, int y) {
 
 int gfx_floor_at(World *w, int x, int y) {
     Tile *t = world_tile(w, x, y);
-    if (!t) return GFX_DARK;
+    if (!t) return GFX_FLOOR_DARK;
     int v = (int)(tile_hash(x, y) % SPR_FLOOR_VARIANTS);
     return GFX_FLOOR + (t->floor * SPR_FLOOR_VARIANTS + v) * ORE_COUNT + t->ore;
 }
@@ -338,9 +392,6 @@ int gfx_block_at(World *w, int x, int y) {
         case BLOCK_JUNCTION:    return GFX_JUNCTION;
         case BLOCK_SORTER:      return GFX_SORTER + t->aux;
         case BLOCK_GRAPHITE_PRESS: return GFX_PRESS + t->part;
-        case BLOCK_DUO:         return GFX_DUO_BASE;
-        case BLOCK_SCATTER:     return GFX_SCATTER_BASE + t->part;
-        case BLOCK_HAIL:        return GFX_HAIL_BASE;
         case BLOCK_SPAWN:       return GFX_SPAWN;
         case BLOCK_WALL_COPPER: return GFX_WALL_COPPER;
         case BLOCK_WALL_COPPER_LARGE: return GFX_WALL_COPPER_LARGE + t->part;
@@ -366,16 +417,32 @@ int gfx_block_at(World *w, int x, int y) {
             return GFX_BRIDGE;
         }
         case BLOCK_CORE:        return GFX_CORE + t->part;
-        case BLOCK_DRILL: {
+        case BLOCK_DRILL:
+        case BLOCK_PNEUMATIC_DRILL:
+        case BLOCK_LASER_DRILL: {
             int ox, oy;
             world_origin(w, x, y, &ox, &oy);
             Tile *o = world_tile(w, ox, oy);
             if (!o->item) return GFX_EMPTY;
-            /* the rotator only spins while the drill is working */
-            int base = o->progress < DRILL_CAPACITY ? GFX_DRILL_SPIN : GFX_DRILL_IDLE;
-            return base + (o->item - 1) * 4 + t->part;
+            /* the rotator only spins while the drill is working; the item
+             * region takes the item's colour from its extended palette */
+            int spin = o->progress < DRILL_CAPACITY;
+            int base = t->block == BLOCK_LASER_DRILL ? (spin ? GFX_LASER_DRILL_SPIN : GFX_LASER_DRILL_IDLE)
+                     : (spin ? GFX_DRILL_SPIN : GFX_DRILL_IDLE) + (t->block == BLOCK_PNEUMATIC_DRILL) * 4;
+            return (base + t->part) | GFX_PAL(o->item);
+        }
+        case BLOCK_PYRATITE_MIXER: return GFX_MIXER + t->part;
+        case BLOCK_PHASE_WEAVER:   return GFX_WEAVER + t->part;
+        case BLOCK_PLASTANIUM_COMPRESSOR: {
+            int ox, oy;
+            world_origin(w, x, y, &ox, &oy);
+            return GFX_COMPRESSOR + world_crafter_working(w, ox, oy) * 4 + t->part;
         }
         default:
+            if (turret_def(t->block)) {
+                int size = block_defs[t->block].size;
+                return size == 1 ? GFX_TURRET1 : (size == 2 ? GFX_TURRET2 : GFX_TURRET3) + t->part;
+            }
             return GFX_EMPTY;
     }
 }
@@ -392,14 +459,29 @@ const uint8_t *gfx_unit_sprite(int unit_type) {
         default:           return spr_dagger;
     }
 }
-const uint8_t *gfx_turret_head_sprite(int block) {
+const uint8_t *gfx_turret_head_sprite(int block, int *size_px) {
+    int h32 = -1, h64 = -1;
     switch (block) {
-        case BLOCK_DUO:     return spr_duo_head;
-        case BLOCK_SCATTER: return spr_scatter_head;
-        case BLOCK_HAIL:    return spr_hail_head;
-        default:            return 0;
+        case BLOCK_DUO:      h32 = SPR_HEAD32_DUO; break;
+        case BLOCK_SCATTER:  h32 = SPR_HEAD32_SCATTER; break;
+        case BLOCK_HAIL:     h32 = SPR_HEAD32_HAIL; break;
+        case BLOCK_SCORCH:   h32 = SPR_HEAD32_SCORCH; break;
+        case BLOCK_ARC:      h32 = SPR_HEAD32_ARC; break;
+        case BLOCK_LANCER:   h32 = SPR_HEAD32_LANCER; break;
+        case BLOCK_PARALLAX: h32 = SPR_HEAD32_PARALLAX; break;
+        case BLOCK_SEGMENT:  h32 = SPR_HEAD32_SEGMENT; break;
+        case BLOCK_SALVO:    h32 = SPR_HEAD32_SALVO; break;
+        case BLOCK_SWARMER:  h32 = SPR_HEAD32_SWARMER; break;
+        case BLOCK_RIPPLE:   h64 = SPR_HEAD64_RIPPLE; break;
+        case BLOCK_FUSE:     h64 = SPR_HEAD64_FUSE; break;
+        case BLOCK_CYCLONE:  h64 = SPR_HEAD64_CYCLONE; break;
+        default:             return 0;
     }
+    if (size_px) *size_px = h64 >= 0 ? 64 : 32;
+    return h64 >= 0 ? spr_heads64[h64] : spr_heads32[h32];
 }
+
+const uint8_t *gfx_beam_sprite(int kind) { return spr_beams[kind]; }
 const uint8_t *gfx_bullet_sprite(int bullet_type) { return spr_bullets[bullet_type]; }
 
 int gfx_rotation_index(int angle) {

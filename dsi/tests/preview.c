@@ -13,6 +13,7 @@
 #include "gfx.h"
 #include "trig.h"
 #include "techview.h"
+#include "combat.h"
 
 #define VIEW_W (24 * 16)
 #define VIEW_H (18 * 16)
@@ -26,6 +27,8 @@ static uint8_t dfb[VIEW_H][VIEW_W]; /* decal layer (BG2), blended over the floor
 /* effects, as fx.c keeps them on the DS */
 typedef struct { int x, y, big, age; } PFx;
 typedef struct { int x, y, size; } PRubble;
+typedef struct { int x, y, x2, y2, kind, age; } PBeam;
+static PBeam pbeam[48];
 static PFx pfx[32];
 static PRubble prubble[16];
 static int nrubble;
@@ -33,6 +36,11 @@ static int nrubble;
 static void fx_step(void) {
     WorldEvent e;
     while (world_poll_event(&e)) {
+        if (e.type == EV_BEAM) {
+            for (int i = 0; i < 48; i++)
+                if (!pbeam[i].age) { pbeam[i] = (PBeam){ e.x / 16, e.y / 16, e.x2 / 16, e.y2 / 16, e.arg, 1 }; break; }
+            continue;
+        }
         int big = e.type == EV_UNIT_DIED || e.type == EV_EXPLOSION || e.type == EV_BLOCK_DESTROYED;
         if (!big && e.type != EV_HIT) continue;
         for (int i = 0; i < 32; i++)
@@ -42,6 +50,9 @@ static void fx_step(void) {
     }
     for (int i = 0; i < 32; i++)
         if (pfx[i].age && ++pfx[i].age > (pfx[i].big ? 30 : 14)) pfx[i].age = 0;
+    static const int life[BEAM_KINDS] = { 10, 16, 10, 2, 6 };   /* as fx.c */
+    for (int i = 0; i < 48; i++)
+        if (pbeam[i].age && ++pbeam[i].age > life[pbeam[i].kind]) pbeam[i].age = 0;
 }
 
 static void blit_tiles(uint8_t (*dst)[VIEW_W], const uint8_t *data, int n, int px, int py) {
@@ -53,11 +64,15 @@ static void blit_tiles(uint8_t (*dst)[VIEW_W], const uint8_t *data, int n, int p
         }
 }
 
+/* a gfx with its extended palette (top screen), as the DS shows it */
 static void blit_gfx(int gfx, int px, int py) {
+    int pl = GFX_PAL_OF(gfx);
+    gfx = GFX_ID(gfx);
     for (int y = 0; y < 16; y++)
         for (int x = 0; x < 16; x++) {
             int t = (y / 8) * 2 + x / 8;
             uint8_t c = tiles[gfx * GFX_BYTES + t * 64 + (y % 8) * 8 + x % 8];
+            if (pl) c = gfx_ext_index(0, pl, c);
             if (c && px + x >= 0 && py + y >= 0 && px + x < VIEW_W && py + y < VIEW_H)
                 fb[py + y][px + x] = c;
         }
@@ -114,7 +129,7 @@ static void render(int ox, int oy, const char *path) {
             for (int y = 0; y < 16; y++)   /* blocks hide the decals under them */
                 for (int x = 0; x < 16; x++) {
                     int t = (y / 8) * 2 + x / 8;
-                    if (tiles[g * GFX_BYTES + t * 64 + (y % 8) * 8 + x % 8]) dfb[ty * 16 + y][tx * 16 + x] = 0;
+                    if (tiles[GFX_ID(g) * GFX_BYTES + t * 64 + (y % 8) * 8 + x % 8]) dfb[ty * 16 + y][tx * 16 + x] = 0;
                 }
         }
     for (int ty = 0; ty < VIEW_H / 16; ty++)
@@ -148,12 +163,13 @@ static void render(int ox, int oy, const char *path) {
         }
 
     /* turret heads, units, bullets (sub units -> 16 px per tile) */
-    for (int ty = -1; ty < VIEW_H / 16; ty++)
-        for (int tx = -1; tx < VIEW_W / 16; tx++) {
+    for (int ty = -2; ty < VIEW_H / 16; ty++)
+        for (int tx = -2; tx < VIEW_W / 16; tx++) {
             Tile *t = world_tile(&w, ox / 16 + tx, oy / 16 + ty);
-            if (!t || t->part || !gfx_turret_head_sprite(t->block)) continue;
+            int n;
+            if (!t || t->part || !gfx_turret_head_sprite(t->block, &n)) continue;
             int half = block_defs[t->block].size * 8;
-            blit_affine(gfx_turret_head_sprite(t->block), SPR_UNIT_PX, t->rot, tx * 16 + half, ty * 16 + half);
+            blit_affine(gfx_turret_head_sprite(t->block, 0), n, t->rot, tx * 16 + half, ty * 16 + half);
         }
     for (int air = 0; air <= 1; air++)
         for (int i = MAX_UNITS - 1; i >= 0; i--) {
@@ -175,6 +191,18 @@ static void render(int ox, int oy, const char *path) {
         blit_affine(gfx_bullet_sprite(b->type), SPR_BULLET_PX, ang, b->x / 16 - ox, b->y / 16 - oy);
     }
 
+    /* beams: 32 px pieces, as fx.c draws them */
+    for (int i = 0; i < 48; i++) {
+        PBeam *b = &pbeam[i];
+        if (!b->age) continue;
+        int dx = b->x2 - b->x, dy = b->y2 - b->y;
+        int len = isqrt((uint32_t)(dx * dx + dy * dy));
+        if (!len) continue;
+        int n = (len + 31) / 32, ang = trig_atan2(-dy, dx);
+        for (int k = 0; k < n; k++)
+            blit_affine(gfx_beam_sprite(b->kind), 32, ang, b->x + dx * (2 * k + 1) / (2 * n) - ox,
+                        b->y + dy * (2 * k + 1) / (2 * n) - oy);
+    }
     /* effects on top: Fx.explosion (64 px) and Fx.hitBulletSmall (16 px) */
     for (int i = 0; i < 32; i++) {
         PFx *e = &pfx[i];
@@ -220,7 +248,12 @@ static void put_rgb(FILE *f, uint16_t c) {
     fwrite(rgb, 1, 3, f);
 }
 
-static uint8_t tile_px(int tile, int x, int y) { return tiles[tile * 64 + y * 8 + x]; }
+/* a cell: tile in the whole buffer, the bottom screen's extended palette
+ * in bits 16.. */
+static uint8_t tile_px(int cell, int x, int y) {
+    uint8_t c = tiles[(cell & 0xffff) * 64 + y * 8 + x];
+    return gfx_ext_index(1, cell >> 16, c);
+}
 
 /* The top screen as the ROM shows it: 256x184 of the last render from
  * (x0, y0) and the core's items strip below (as draw_strip in main.c). */
@@ -230,12 +263,15 @@ static void top_screen(int x0, int y0, const char *path) {
     fprintf(f, "P6\n256 192\n255\n");
     int strip[32];
     for (int c = 0; c < 32; c++) strip[c] = STRIP_FIRST_TILE + STRIP_BLANK;
+    int col = 1;
     for (int i = ITEM_COPPER; i < ITEM_COUNT; i++) {
-        int col = 1 + (i - 1) * 5;
+        if (!w.core_items[i]) continue;
         char d[8];
         int len = snprintf(d, sizeof(d), "%u", w.core_items[i] > 9999 ? 9999u : (unsigned)w.core_items[i]);
+        if (col + 1 + len > 32) break;
         strip[col] = STRIP_FIRST_TILE + STRIP_ITEM + i;
         for (int k = 0; k < len; k++) strip[col + 1 + k] = STRIP_FIRST_TILE + STRIP_DIGIT + d[k] - '0';
+        col += len + 2;
     }
     for (int y = 0; y < 192; y++)
         for (int x = 0; x < 256; x++) {
@@ -270,24 +306,32 @@ static void bottom_screen(int cam_x, int cam_y, BlockId sel, int rotation, const
     }
     /* the panel's blocks: same order as build_menu in main.c */
     static const BlockId menu[] = {
-        BLOCK_DUO, BLOCK_SCATTER, BLOCK_HAIL, BLOCK_DRILL, BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_SORTER,
+        BLOCK_DUO, BLOCK_SCATTER, BLOCK_SCORCH, BLOCK_HAIL, BLOCK_LANCER, BLOCK_ARC, BLOCK_PARALLAX,
+        BLOCK_SWARMER, BLOCK_SALVO, BLOCK_SEGMENT, BLOCK_FUSE, BLOCK_RIPPLE, BLOCK_CYCLONE,
+        BLOCK_DRILL, BLOCK_PNEUMATIC_DRILL, BLOCK_LASER_DRILL,
+        BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_SORTER,
         BLOCK_BRIDGE, BLOCK_OVERFLOW_GATE, BLOCK_UNDERFLOW_GATE, BLOCK_COMBUSTION_GENERATOR,
         BLOCK_POWER_NODE, BLOCK_WALL_COPPER, BLOCK_WALL_COPPER_LARGE, BLOCK_GRAPHITE_PRESS,
-        BLOCK_SILICON_SMELTER,
+        BLOCK_SILICON_SMELTER, BLOCK_PLASTANIUM_COMPRESSOR, BLOCK_PHASE_WEAVER, BLOCK_PYRATITE_MIXER,
     };
-    int sl = 0;
+    int sl = 0, sel_col = -1, sel_row = 0;
     for (int i = 0; i < (int)(sizeof(menu) / sizeof(menu[0])); i++) {
         BlockId b = menu[i];
         if (block_category[b] != cat) continue;
-        int col = 18 + (sl % 4) * 3, row = 3 + (sl / 4) * 3;
+        int col = 18 + (sl % 7) * 2, row = 3 + (sl / 7) * 3;
         int g = gfx_icon(b, b == sel ? ICON_SELECTED : w.unlocked[b] ? ICON_NORMAL : ICON_LOCKED);
-        for (int k = 0; k < 4; k++) cells[row + k / 2][col + k % 2] = g * 4 + k;
+        for (int k = 0; k < 4; k++) cells[row + k / 2][col + k % 2] = (GFX_ID(g) * 4 + k) | (GFX_PAL_OF(g) << 16);
+        if (b == sel) { sel_col = col; sel_row = row; }
         sl++;
     }
     for (int r = 0; r < 24; r++)
         for (int c = 0; c < 32; c++)
             for (int y = 0; y < 8; y++)
                 for (int x = 0; x < 8; x++) px[r * 8 + y][c * 8 + x] = tile_px(cells[r][c], x, y);
+    if (sel_col >= 0)   /* the selection frame (a sprite on the DS) */
+        for (int y = 0; y < 16; y++)
+            for (int x = 0; x < 16; x++)
+                if (x == 0 || y == 0 || x == 15 || y == 15) px[sel_row * 8 + y][sel_col * 8 + x] = SPR_PAL_CURSOR_OK;
     for (int y = 0; y < 128; y++)
         for (int x = 0; x < 128; x++) px[8 + y][8 + x] = gfx_minimap_color(&w, x / 2, y / 2);
     for (int i = 0; i < MAX_UNITS; i++) {
@@ -316,12 +360,12 @@ static void bottom_screen(int cam_x, int cam_y, BlockId sel, int rotation, const
     char cost[32] = "";
     for (int i = ITEM_COPPER; i < ITEM_COUNT; i++)
         if (block_defs[sel].cost[i]) {
-            static const char *sh[ITEM_COUNT] = { "", "Cu", "Pb", "Ar", "Ca", "Gr", "Si" };
+            static const char *sh[ITEM_COUNT] = { "", "Cu", "Pb", "Ar", "Ca", "Gr", "Si", "Ti", "To", "Pl", "Fa", "Pi" };
             int len = (int)strlen(cost);
             snprintf(cost + len, sizeof(cost) - (size_t)len, "%s%d %s", len ? " " : "", block_defs[sel].cost[i], sh[i]);
         }
     fprintf(f, "13 18 %s\n", cost);
-    fprintf(f, "14 18 %s\n", w.unlocked[sel] ? (rotation == 0 ? "Rotar ->" : "Rotar") : "Bloqueado");
+    fprintf(f, "15 18 %s\n", w.unlocked[sel] ? (rotation == 0 ? "Rotar ->" : "Rotar") : "Bloqueado");
     fprintf(f, "17 18 Taladro\n18 18 Vida 160\n23 18 START: pausa\n");
     int secs = w.wave_timer / 60;
     fprintf(f, "17 0 Oleada %d  %d:%02d\n", w.wave + 1, secs / 60, secs % 60);
@@ -570,6 +614,98 @@ static void blocks_scene(void) {
     render((cx - 12) * 16, (cy - 9) * 16, "preview_blocks.ppm");
 }
 
+/* The new turrets in action: power turrets on a row of generators, item
+ * turrets with their ammo, enemies coming from the right. */
+static void turrets_scene(void) {
+    memset(&w, 0, sizeof(w));
+    w.core_x = 2; w.core_y = 9;
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++) {
+            Tile *t = world_tile(&w, 2 + dx, 9 + dy);
+            t->block = BLOCK_CORE;
+            t->part = (uint8_t)((dy + 1) * 3 + dx + 1);
+        }
+    world_tile(&w, 1, 8)->health = block_defs[BLOCK_CORE].health;
+    for (int y = 0; y < WORLD_H; y++)
+        for (int x = 0; x < WORLD_W; x++) world_tile(&w, x, y)->floor = (uint8_t)((x * 7 + y * 3) % 11 == 0 ? FLOOR_DARKSAND : FLOOR_STONE);
+    for (int y = 14; y < 18; y++)
+        for (int x = 1; x < 6; x++) world_tile(&w, x, y)->ore = (uint8_t)(x < 3 ? ORE_TITANIUM : ORE_THORIUM);
+    w.wave_timer = 1 << 30;
+    w.flow_dirty = 1;
+    w.mine_x = w.mine_y = -1;
+    w.respawn_timer = 0xffff;
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 3000;
+    /* power: generators in a column, power turrets touching them */
+    for (int y = 1; y < 13; y++) world_place(&w, BLOCK_COMBUSTION_GENERATOR, 5, y, 0);
+    world_place(&w, BLOCK_ARC, 6, 1, 0);
+    world_place(&w, BLOCK_LANCER, 6, 3, 0);
+    world_place(&w, BLOCK_PARALLAX, 6, 6, 0);
+    world_place(&w, BLOCK_SEGMENT, 6, 9, 0);
+    world_place(&w, BLOCK_SCORCH, 6, 12, 0);
+    /* item turrets */
+    world_place(&w, BLOCK_SALVO, 9, 1, 0);
+    world_place(&w, BLOCK_RIPPLE, 9, 4, 0);
+    world_place(&w, BLOCK_FUSE, 9, 8, 0);
+    world_place(&w, BLOCK_SWARMER, 9, 12, 0);
+    world_place(&w, BLOCK_CYCLONE, 12, 1, 0);
+    static const int ammo[][2] = {
+        { BLOCK_SALVO, ITEM_GRAPHITE }, { BLOCK_RIPPLE, ITEM_PLASTANIUM }, { BLOCK_FUSE, ITEM_THORIUM },
+        { BLOCK_SWARMER, ITEM_PYRATITE }, { BLOCK_CYCLONE, ITEM_PLASTANIUM }, { BLOCK_SCORCH, ITEM_COAL },
+    };
+    for (int y = 0; y < 18; y++)
+        for (int x = 0; x < 24; x++) {
+            Tile *t = world_tile(&w, x, y);
+            for (int k = 0; k < 6; k++)
+                if (t->part == 0 && t->block == ammo[k][0])
+                    for (int n = 0; n < 40 && turret_accept(t, (ItemId)ammo[k][1], 1); n++) {}
+        }
+    /* drills and crafters at work */
+    world_place(&w, BLOCK_PNEUMATIC_DRILL, 1, 14, 0);
+    world_place(&w, BLOCK_LASER_DRILL, 3, 14, 0);
+    world_place(&w, BLOCK_PLASTANIUM_COMPRESSOR, 13, 15, 0);
+    world_place(&w, BLOCK_PHASE_WEAVER, 16, 15, 0);
+    world_place(&w, BLOCK_PYRATITE_MIXER, 19, 15, 0);
+    for (int x = 15; x < 21; x++) world_place(&w, BLOCK_COMBUSTION_GENERATOR, x, 17, 0);
+    world_place(&w, BLOCK_COMBUSTION_GENERATOR, 4, 13, 0);
+    world_place(&w, BLOCK_COMBUSTION_GENERATOR, 6, 14, 0);
+    /* enemies */
+    static const int8_t pos[][3] = {
+        {14, 4, UNIT_DAGGER}, {17, 6, UNIT_DAGGER}, {13, 9, UNIT_DAGGER}, {16, 11, UNIT_CRAWLER},
+        {19, 3, UNIT_DAGGER}, {11, 7, UNIT_FLARE}, {18, 9, UNIT_FLARE}, {15, 13, UNIT_DAGGER},
+        {21, 7, UNIT_DAGGER}, {10, 12, UNIT_DAGGER},
+    };
+    for (int i = 0; i < 10; i++) {
+        Unit *u = &w.units[PLAYER_UNIT + 1 + i];
+        memset(u, 0, sizeof(*u));
+        u->alive = 1; u->team = TEAM_CRUX; u->health = 30000;
+        u->type = (uint8_t)pos[i][2];
+        u->x = pos[i][0] * SUB_PER_TILE + 128;
+        u->y = pos[i][1] * SUB_PER_TILE + 128;
+        u->angle = 128;
+        u->target_x = u->target_y = u->target_unit = -1;
+    }
+    nrubble = 0;
+    memset(pfx, 0, sizeof(pfx));
+    memset(pbeam, 0, sizeof(pbeam));
+    for (int i = 0; i < 136; i++) {
+        for (int y = 0; y < 18; y++)
+            for (int x = 0; x < 24; x++) {
+                Tile *t = world_tile(&w, x, y);
+                if (t->block == BLOCK_COMBUSTION_GENERATOR) { t->progress = 10; t->item = ITEM_COAL; }
+                if (t->part == 0 && crafter_def(t->block))
+                    for (int k = 0; k < 3; k++) t->slot_item[k] = 20;
+            }
+        world_update(&w);
+        fx_step();
+        if (i % 40 == 0) {   /* a crux bullet for the segment to shoot down */
+            Bullet *b = &w.bullets[MAX_BULLETS - 1];
+            *b = (Bullet){ .x = 12 * SUB_PER_TILE, .y = 10 * SUB_PER_TILE, .vx = -30, .alive = 1,
+                           .type = BULLET_STANDARD, .team = TEAM_CRUX, .life = 120, .aim_x = -1, .aim_y = -1 };
+        }
+    }
+    render(0, 0, "preview_turrets.ppm");
+}
+
 int main(void) {
     world_generate(&w, 0x4d494e44u);
     gfx_palette(pal);
@@ -690,6 +826,7 @@ int main(void) {
     for (int i = 0; i < MAX_BULLETS; i++) nb += w.bullets[i].alive;
     printf("%d, vida del nucleo: %d\n", nb, world_core_health(&w));
     blocks_scene();
+    turrets_scene();
     printf("preview.ppm y preview_blocks.ppm escritos; nucleo: cobre %u, plomo %u, grafito %u\n",
            (unsigned)w.core_items[ITEM_COPPER], (unsigned)w.core_items[ITEM_LEAD],
            (unsigned)w.core_items[ITEM_GRAPHITE]);

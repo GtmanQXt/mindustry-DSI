@@ -76,6 +76,8 @@ typedef struct {
     int32_t x, y, vx, vy; /* sub, sub per tick */
     uint8_t alive, type, team, life;
     int8_t aim_x, aim_y;  /* tile it was aimed at (to hit underBullets blocks) */
+    uint8_t pad[2];
+    uint32_t hit_lo, hit_hi; /* piercing bullets: units already hit (bit = index) */
 } Bullet;
 
 #define FLOW_IMPASSABLE 0xffff
@@ -156,6 +158,9 @@ ItemId world_drill_ore(const World *w, int x, int y, int size, int *count);
 /* Drill.getDrillTime(): progress needed per item. Each tick a drill adds one
  * unit of progress per ore tile it covers. */
 uint32_t drill_delay(ItemId item);
+/* the same for any drill block, and the ore it would mine with its tier */
+uint32_t drill_delay_for(int block, ItemId item);
+ItemId world_drill_ore_tier(const World *w, int x, int y, int size, int tier, int *count);
 
 /* (x,y) is the origin (top-left) of the block for multi-tile blocks;
  * world_remove and world_rotate accept any tile of the block. */
@@ -178,6 +183,7 @@ int world_press_working(const World *w, int x, int y);
 /* Is the silicon smelter / combustion generator with origin (x,y) working? */
 int world_smelter_working(const World *w, int x, int y);
 int world_generator_working(const World *w, int x, int y);
+int world_crafter_working(const World *w, int x, int y);
 
 /* Power satisfaction (0..100) of the building covering (x,y); -1 if it is
  * not connected to any power graph. Also how much the graph makes and
@@ -238,16 +244,23 @@ typedef enum {
     EV_EXPLOSION,        /* a crawler blew up */
     EV_BLOCK_DESTROYED,  /* arg = block size, arg2 = BlockId; x,y = centre */
     EV_CORE_DESTROYED,
-    EV_WAVE              /* a wave arrived */
+    EV_WAVE,             /* a wave arrived */
+    EV_BEAM              /* a line from (x, y) to (x2, y2), arg = BeamKind */
 } EventType;
 
 typedef struct {
     uint8_t type, arg, arg2;
     int32_t x, y;        /* sub units */
+    int32_t x2, y2;      /* EV_BEAM: the other end */
 } WorldEvent;
 
-#define MAX_EVENTS 64
+/* lines drawn for an instant: lightning (arc), laser (lancer), shrapnel
+ * (fuse), tractor beam (parallax, every tick), point defense (segment) */
+typedef enum { BEAM_LIGHTNING = 0, BEAM_LASER, BEAM_SHRAPNEL, BEAM_TRACTOR, BEAM_POINT, BEAM_KINDS } BeamKind;
+
+#define MAX_EVENTS 128
 void world_emit(EventType type, int32_t x, int32_t y, int arg, int arg2);
+void world_emit_beam(BeamKind kind, int32_t x, int32_t y, int32_t x2, int32_t y2);
 /* Take the oldest pending event; 0 when there is none. */
 int world_poll_event(WorldEvent *e);
 

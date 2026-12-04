@@ -13,8 +13,7 @@
 #define SPR_FLOOR_VARIANTS 3
 #define SPR_CONVEYOR_FRAMES 4
 #define SPR_DRILL_FRAMES 8
-#define SPR_ITEMS 6
-#define SPR_MINABLE 4
+#define SPR_ITEMS 11
 #define SPR_CONVEYOR_SHAPES 7
 #define SPR_UNIT_PX 32
 #define SPR_BULLET_PX 16
@@ -23,6 +22,23 @@
 #define SPR_PAL_CURSOR_OK 1
 #define SPR_PAL_CURSOR_BAD 2
 #define SPR_PAL_WHITE 3
+#define SPR_PAL_MARKER 4
+#define SPR_PAL_ICON_BG 5
+#define SPR_PAL_ICON_EDGE 6
+#define SPR_PAL_FIRST 7   /* first colour of the sprites */
+#define SPR_HEAD32_DUO 0
+#define SPR_HEAD32_SCATTER 1
+#define SPR_HEAD32_HAIL 2
+#define SPR_HEAD32_SCORCH 3
+#define SPR_HEAD32_ARC 4
+#define SPR_HEAD32_LANCER 5
+#define SPR_HEAD32_PARALLAX 6
+#define SPR_HEAD32_SEGMENT 7
+#define SPR_HEAD32_SALVO 8
+#define SPR_HEAD32_SWARMER 9
+#define SPR_HEAD64_RIPPLE 0
+#define SPR_HEAD64_FUSE 1
+#define SPR_HEAD64_CYCLONE 2
 /* spr_ui_icons: 16x16 masks (1 = icon) */
 #define SPR_UI_TURRET 0
 #define SPR_UI_PRODUCTION 1
@@ -41,12 +57,12 @@
 #define SPR_UI_LOCK 14
 
 extern const uint16_t spr_palette[256];
-extern const uint8_t spr_floor[3][3][4][256];
+extern const uint8_t spr_floor[3][3][6][256];
 extern const uint8_t spr_rock[2][256];
 extern const uint8_t spr_conveyor[4][7][4][256];
 extern const uint8_t spr_router[256];
 extern const uint8_t spr_junction[256];
-extern const uint8_t spr_sorter[7][256];
+extern const uint8_t spr_sorter[12][256];
 extern const uint8_t spr_press[4][256];
 extern const uint8_t spr_wall_copper[256];
 extern const uint8_t spr_wall_copper_large[4][256];
@@ -57,21 +73,25 @@ extern const uint8_t spr_underflow[256];
 extern const uint8_t spr_power_node[256];
 extern const uint8_t spr_smelter[2][4][256];
 extern const uint8_t spr_generator[2][256];
-extern const uint8_t spr_drill[4][8][4][256];
+extern const uint8_t spr_drill2[2][8][4][256];
+extern const uint8_t spr_drill3[8][9][256];
+extern const uint8_t spr_mixer[4][256];
+extern const uint8_t spr_compressor[2][4][256];
+extern const uint8_t spr_weaver[4][256];
 extern const uint8_t spr_core[9][256];
-extern const uint8_t spr_items[6][64];
-extern const uint8_t spr_duo_base[256];
+extern const uint8_t spr_items[11][64];
+extern const uint8_t spr_turret_base1[256];
+extern const uint8_t spr_turret_base2[4][256];
+extern const uint8_t spr_turret_base3[9][256];
 extern const uint8_t spr_spawn[256];
-extern const uint8_t spr_duo_head[1024];
-extern const uint8_t spr_scatter_base[4][256];
-extern const uint8_t spr_scatter_head[1024];
-extern const uint8_t spr_hail_base[256];
-extern const uint8_t spr_hail_head[1024];
+extern const uint8_t spr_heads32[10][1024];
+extern const uint8_t spr_heads64[3][4096];
+extern const uint8_t spr_beams[5][1024];
 extern const uint8_t spr_dagger[1024];
 extern const uint8_t spr_crawler[1024];
 extern const uint8_t spr_flare[1024];
 extern const uint8_t spr_alpha[1024];
-extern const uint8_t spr_bullets[9][256];
+extern const uint8_t spr_bullets[25][256];
 extern const uint8_t spr_fx_explosion[8][4096];
 extern const uint8_t spr_fx_hit[4][256];
 extern const uint8_t spr_rubble1[4][256];
@@ -80,6 +100,6 @@ extern const uint8_t spr_rubble3[9][256];
 extern const uint8_t spr_ui_icons[15][256];
 extern const uint8_t spr_logo[4][2048];
 extern const uint8_t spr_frames[4][576];
-extern const uint8_t spr_item_icons[6][256];
+extern const uint8_t spr_item_icons[11][256];
 
 #endif

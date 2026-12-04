@@ -8,13 +8,18 @@
 #include "content.h"
 
 const ItemDef item_defs[ITEM_COUNT] = {
-    [ITEM_NONE]   = { "none",   "-",     0x000000, 0, 0 },
-    [ITEM_COPPER] = { "copper", "Cobre", 0xd99d73, 1, 0 },
-    [ITEM_LEAD]   = { "lead",   "Plomo", 0x8c7fa9, 1, 0 },
-    [ITEM_SAND]   = { "sand",   "Arena", 0xf7cba4, 0, 0 },
-    [ITEM_COAL]   = { "coal",   "Carbon", 0x272727, 2, 100 },
-    [ITEM_GRAPHITE] = { "graphite", "Grafito", 0xb2c6d2, 1, 0 },
-    [ITEM_SILICON]  = { "silicon",  "Silicio", 0x53565c, 0, 0 },
+    [ITEM_NONE]   = { "none",   "-",     0x000000, 0, 0, 0 },
+    [ITEM_COPPER] = { "copper", "Cobre", 0xd99d73, 1, 0, 1 },
+    [ITEM_LEAD]   = { "lead",   "Plomo", 0x8c7fa9, 1, 0, 1 },
+    [ITEM_SAND]   = { "sand",   "Arena", 0xf7cba4, 0, 0, 1 },
+    [ITEM_COAL]   = { "coal",   "Carbon", 0x272727, 2, 100, 1 },
+    [ITEM_GRAPHITE] = { "graphite", "Grafito", 0xb2c6d2, 1, 0, 0 },
+    [ITEM_SILICON]  = { "silicon",  "Silicio", 0x53565c, 0, 0, 0 },
+    [ITEM_TITANIUM] = { "titanium", "Titanio", 0x8da1e3, 3, 0, 1 },
+    [ITEM_THORIUM]  = { "thorium",  "Torio",   0xf9a3c7, 4, 0, 1 },
+    [ITEM_PLASTANIUM] = { "plastanium", "Plastanio", 0xcbd97f, 0, 10, 0 },
+    [ITEM_PHASE_FABRIC] = { "phase-fabric", "Tejido fase", 0xf4ba6e, 0, 0, 0 },
+    [ITEM_PYRATITE] = { "pyratite", "Pirotita", 0xffaa5f, 0, 140, 0 },
 };
 
 const BlockDef block_defs[BLOCK_COUNT] = {
@@ -41,11 +46,39 @@ const BlockDef block_defs[BLOCK_COUNT] = {
     /* scaledHealth 200 * size^2 */
     [BLOCK_SCATTER]     = { "scatter",         "Scatter",       1, 0, 2, 1, 0, 800, { [ITEM_COPPER] = 85, [ITEM_LEAD] = 45 } },
     [BLOCK_HAIL]        = { "hail",            "Hail",          1, 0, 1, 1, 0,  260, { [ITEM_COPPER] = 40, [ITEM_GRAPHITE] = 17 } },
+    [BLOCK_PNEUMATIC_DRILL] = { "pneumatic-drill", "Taladro neum.", 1, 0, 2, 1, 0, 160, { [ITEM_COPPER] = 18, [ITEM_GRAPHITE] = 10 } },
+    [BLOCK_LASER_DRILL] = { "laser-drill", "Taladro laser", 1, 0, 3, 1, 0, 360,
+                            { [ITEM_COPPER] = 35, [ITEM_GRAPHITE] = 30, [ITEM_SILICON] = 30, [ITEM_TITANIUM] = 20 } },
+    [BLOCK_PYRATITE_MIXER] = { "pyratite-mixer", "Mezcl.pirotita", 1, 0, 2, 1, 0, 160, { [ITEM_COPPER] = 50, [ITEM_LEAD] = 25 } },
+    [BLOCK_PLASTANIUM_COMPRESSOR] = { "plastanium-compressor", "Compr.plastan.", 1, 0, 2, 1, 0, 320,
+                            { [ITEM_SILICON] = 80, [ITEM_LEAD] = 115, [ITEM_GRAPHITE] = 60, [ITEM_TITANIUM] = 80 } },
+    [BLOCK_PHASE_WEAVER] = { "phase-weaver", "Tejedor fase", 1, 0, 2, 1, 0, 160,
+                            { [ITEM_SILICON] = 130, [ITEM_LEAD] = 120, [ITEM_THORIUM] = 75 } },
+    [BLOCK_SCORCH]      = { "scorch",   "Scorch",   1, 0, 1, 1, 0,  400, { [ITEM_COPPER] = 25, [ITEM_GRAPHITE] = 22 } },
+    [BLOCK_ARC]         = { "arc",      "Arc",      1, 0, 1, 1, 0,  260, { [ITEM_COPPER] = 50, [ITEM_LEAD] = 50 } },
+    [BLOCK_LANCER]      = { "lancer",   "Lancer",   1, 0, 2, 1, 0, 1120,
+                            { [ITEM_COPPER] = 60, [ITEM_LEAD] = 70, [ITEM_SILICON] = 60, [ITEM_TITANIUM] = 30 } },
+    [BLOCK_PARALLAX]    = { "parallax", "Parallax", 1, 0, 2, 1, 0,  640,
+                            { [ITEM_SILICON] = 160, [ITEM_TITANIUM] = 110, [ITEM_GRAPHITE] = 50 } },
+    [BLOCK_SEGMENT]     = { "segment",  "Segment",  1, 0, 2, 1, 0, 1000,
+                            { [ITEM_SILICON] = 130, [ITEM_THORIUM] = 80, [ITEM_PHASE_FABRIC] = 40, [ITEM_TITANIUM] = 40 } },
+    [BLOCK_SALVO]       = { "salvo",    "Salvo",    1, 0, 2, 1, 0,  960, { [ITEM_COPPER] = 100, [ITEM_GRAPHITE] = 80, [ITEM_TITANIUM] = 50 } },
+    [BLOCK_RIPPLE]      = { "ripple",   "Ripple",   1, 0, 3, 1, 0, 1170, { [ITEM_COPPER] = 150, [ITEM_GRAPHITE] = 135, [ITEM_TITANIUM] = 60 } },
+    [BLOCK_FUSE]        = { "fuse",     "Fuse",     1, 0, 3, 1, 0, 1980, { [ITEM_COPPER] = 225, [ITEM_GRAPHITE] = 225, [ITEM_THORIUM] = 100 } },
+    [BLOCK_SWARMER]     = { "swarmer",  "Swarmer",  1, 0, 2, 1, 0, 1200,
+                            { [ITEM_GRAPHITE] = 35, [ITEM_TITANIUM] = 35, [ITEM_PLASTANIUM] = 45, [ITEM_SILICON] = 30 } },
+    [BLOCK_CYCLONE]     = { "cyclone",  "Cyclone",  1, 0, 3, 1, 0, 1305, { [ITEM_COPPER] = 200, [ITEM_TITANIUM] = 125, [ITEM_PLASTANIUM] = 80 } },
 };
 
 const uint8_t block_category[BLOCK_COUNT] = {
     [BLOCK_DUO] = CAT_TURRET, [BLOCK_SCATTER] = CAT_TURRET, [BLOCK_HAIL] = CAT_TURRET,
-    [BLOCK_DRILL] = CAT_PRODUCTION,
+    [BLOCK_SCORCH] = CAT_TURRET, [BLOCK_ARC] = CAT_TURRET, [BLOCK_LANCER] = CAT_TURRET,
+    [BLOCK_PARALLAX] = CAT_TURRET, [BLOCK_SEGMENT] = CAT_TURRET, [BLOCK_SALVO] = CAT_TURRET,
+    [BLOCK_RIPPLE] = CAT_TURRET, [BLOCK_FUSE] = CAT_TURRET, [BLOCK_SWARMER] = CAT_TURRET,
+    [BLOCK_CYCLONE] = CAT_TURRET,
+    [BLOCK_DRILL] = CAT_PRODUCTION, [BLOCK_PNEUMATIC_DRILL] = CAT_PRODUCTION, [BLOCK_LASER_DRILL] = CAT_PRODUCTION,
+    [BLOCK_PYRATITE_MIXER] = CAT_CRAFTING, [BLOCK_PLASTANIUM_COMPRESSOR] = CAT_CRAFTING,
+    [BLOCK_PHASE_WEAVER] = CAT_CRAFTING,
     [BLOCK_CONVEYOR] = CAT_DISTRIBUTION, [BLOCK_JUNCTION] = CAT_DISTRIBUTION, [BLOCK_ROUTER] = CAT_DISTRIBUTION,
     [BLOCK_SORTER] = CAT_DISTRIBUTION, [BLOCK_BRIDGE] = CAT_DISTRIBUTION,
     [BLOCK_OVERFLOW_GATE] = CAT_DISTRIBUTION, [BLOCK_UNDERFLOW_GATE] = CAT_DISTRIBUTION,
@@ -80,6 +113,23 @@ const TechNode tech_tree[BLOCK_COUNT] = {
     /* the original also asks for the Craters sector to be complete: this
      * port has no sectors */
     [BLOCK_HAIL]          = { BLOCK_SCATTER, { [ITEM_COPPER] = 1300, [ITEM_GRAPHITE] = 500 } },
+    [BLOCK_SALVO]         = { BLOCK_HAIL, { [ITEM_COPPER] = 3400, [ITEM_GRAPHITE] = 2700, [ITEM_TITANIUM] = 1600 } },
+    [BLOCK_SWARMER]       = { BLOCK_SALVO, { [ITEM_GRAPHITE] = 1100, [ITEM_TITANIUM] = 1100, [ITEM_PLASTANIUM] = 1400, [ITEM_SILICON] = 900 } },
+    [BLOCK_CYCLONE]       = { BLOCK_SWARMER, { [ITEM_COPPER] = 7200, [ITEM_TITANIUM] = 4300, [ITEM_PLASTANIUM] = 2700 } },
+    [BLOCK_RIPPLE]        = { BLOCK_SALVO, { [ITEM_COPPER] = 5300, [ITEM_GRAPHITE] = 4700, [ITEM_TITANIUM] = 1900 } },
+    [BLOCK_FUSE]          = { BLOCK_RIPPLE, { [ITEM_COPPER] = 8200, [ITEM_GRAPHITE] = 8200, [ITEM_THORIUM] = 3400 } },
+    [BLOCK_ARC]           = { BLOCK_DUO, { [ITEM_COPPER] = 500, [ITEM_LEAD] = 500 } },   /* researchCostMultiplier 1/3 */
+    [BLOCK_SCORCH]        = { BLOCK_ARC, { [ITEM_COPPER] = 800, [ITEM_GRAPHITE] = 700 } },
+    /* the original has the wave (liquids) between scorch and parallax */
+    [BLOCK_PARALLAX]      = { BLOCK_SCORCH, { [ITEM_SILICON] = 5700, [ITEM_TITANIUM] = 3800, [ITEM_GRAPHITE] = 1600 } },
+    [BLOCK_SEGMENT]       = { BLOCK_PARALLAX, { [ITEM_SILICON] = 4500, [ITEM_THORIUM] = 2700, [ITEM_PHASE_FABRIC] = 1300, [ITEM_TITANIUM] = 1300 } },
+    [BLOCK_LANCER]        = { BLOCK_SCORCH, { [ITEM_COPPER] = 1900, [ITEM_LEAD] = 2300, [ITEM_SILICON] = 1900, [ITEM_TITANIUM] = 900 } },
+    [BLOCK_PNEUMATIC_DRILL] = { BLOCK_GRAPHITE_PRESS, { [ITEM_COPPER] = 600, [ITEM_GRAPHITE] = 300 } },
+    [BLOCK_LASER_DRILL]   = { BLOCK_PNEUMATIC_DRILL, { [ITEM_COPPER] = 1100, [ITEM_GRAPHITE] = 900, [ITEM_SILICON] = 900, [ITEM_TITANIUM] = 600 } },
+    [BLOCK_PYRATITE_MIXER] = { BLOCK_GRAPHITE_PRESS, { [ITEM_COPPER] = 1600, [ITEM_LEAD] = 800 } },
+    [BLOCK_PLASTANIUM_COMPRESSOR] = { BLOCK_SILICON_SMELTER,
+                              { [ITEM_SILICON] = 2700, [ITEM_LEAD] = 3900, [ITEM_GRAPHITE] = 1900, [ITEM_TITANIUM] = 2700 } },
+    [BLOCK_PHASE_WEAVER]  = { BLOCK_PLASTANIUM_COMPRESSOR, { [ITEM_SILICON] = 4500, [ITEM_LEAD] = 4100, [ITEM_THORIUM] = 2500 } },
 };
 
 /* nodeProduce(Items.copper, ...) at the end of SerpuloTechTree: copper ->
@@ -91,6 +141,11 @@ const uint8_t item_tech_parent[ITEM_COUNT] = {
     [ITEM_COAL] = TECH_ITEM + ITEM_SAND,
     [ITEM_GRAPHITE] = TECH_ITEM + ITEM_COAL,
     [ITEM_SILICON] = TECH_ITEM + ITEM_GRAPHITE,
+    [ITEM_TITANIUM] = TECH_ITEM + ITEM_LEAD,
+    [ITEM_THORIUM] = TECH_ITEM + ITEM_TITANIUM,
+    [ITEM_PHASE_FABRIC] = TECH_ITEM + ITEM_THORIUM,
+    [ITEM_PYRATITE] = TECH_ITEM + ITEM_COAL,
+    [ITEM_PLASTANIUM] = TECH_ITEM + ITEM_COAL,   /* under oil in the original */
 };
 
 TechContent tech_parent(TechContent c) {
@@ -102,16 +157,21 @@ const TechContent tech_order[TECH_NODE_COUNT] = {
     BLOCK_CORE,
     BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_SORTER, BLOCK_OVERFLOW_GATE,
     BLOCK_UNDERFLOW_GATE, BLOCK_BRIDGE,
-    BLOCK_DRILL, BLOCK_GRAPHITE_PRESS, BLOCK_SILICON_SMELTER, BLOCK_COMBUSTION_GENERATOR,
-    BLOCK_POWER_NODE,
+    BLOCK_DRILL, BLOCK_GRAPHITE_PRESS, BLOCK_PNEUMATIC_DRILL, BLOCK_LASER_DRILL, BLOCK_PYRATITE_MIXER,
+    BLOCK_SILICON_SMELTER, BLOCK_PLASTANIUM_COMPRESSOR, BLOCK_PHASE_WEAVER,
+    BLOCK_COMBUSTION_GENERATOR, BLOCK_POWER_NODE,
     BLOCK_DUO, BLOCK_WALL_COPPER, BLOCK_WALL_COPPER_LARGE, BLOCK_SCATTER, BLOCK_HAIL,
-    TECH_ITEM + ITEM_COPPER, TECH_ITEM + ITEM_LEAD, TECH_ITEM + ITEM_SAND, TECH_ITEM + ITEM_COAL,
-    TECH_ITEM + ITEM_GRAPHITE, TECH_ITEM + ITEM_SILICON,
+    BLOCK_SALVO, BLOCK_SWARMER, BLOCK_CYCLONE, BLOCK_RIPPLE, BLOCK_FUSE,
+    BLOCK_ARC, BLOCK_SCORCH, BLOCK_PARALLAX, BLOCK_SEGMENT, BLOCK_LANCER,
+    TECH_ITEM + ITEM_COPPER, TECH_ITEM + ITEM_LEAD, TECH_ITEM + ITEM_TITANIUM, TECH_ITEM + ITEM_THORIUM,
+    TECH_ITEM + ITEM_PHASE_FABRIC, TECH_ITEM + ITEM_SAND, TECH_ITEM + ITEM_COAL,
+    TECH_ITEM + ITEM_GRAPHITE, TECH_ITEM + ITEM_SILICON, TECH_ITEM + ITEM_PYRATITE, TECH_ITEM + ITEM_PLASTANIUM,
 };
 
 const uint8_t item_research_weight[ITEM_COUNT] = {
     [ITEM_COPPER] = 5, [ITEM_LEAD] = 7, [ITEM_SAND] = 10, [ITEM_COAL] = 10,
-    [ITEM_GRAPHITE] = 10, [ITEM_SILICON] = 8,
+    [ITEM_GRAPHITE] = 10, [ITEM_SILICON] = 8, [ITEM_TITANIUM] = 10, [ITEM_THORIUM] = 11,
+    [ITEM_PLASTANIUM] = 13, [ITEM_PHASE_FABRIC] = 13, [ITEM_PYRATITE] = 10,
 };
 
 #define BOTH (HITS_GROUND | HITS_AIR)
@@ -139,15 +199,62 @@ const BulletType bullet_types[BULLET_TYPE_COUNT] = {
     [BULLET_SHELL_SILICON]  = { .speed = WU(3), .damage = 20, .lifetime = 81, .ammo_multiplier = 3, .reload_percent = 120,
                                 .splash_hits = HITS_GROUND, .splash_damage = 33, .splash_radius = WU(25 * 0.75f),
                                 .scale_life = 1 },
+    /* burning (makeFire, status) is not ported */
+    [BULLET_SHELL_PYRATITE] = { .speed = WU(3), .damage = 25, .lifetime = 81, .ammo_multiplier = 4, .reload_percent = 100,
+                                .splash_hits = HITS_GROUND, .splash_damage = 45, .splash_radius = WU(25 * 0.75f),
+                                .scale_life = 1 },
+    /* scorch: BulletType(3.35, 17), pierce, collidesAir = false, hitSize 7 */
+    [BULLET_FLAME_COAL]     = { .speed = WU(3.35f), .damage = 17, .lifetime = 18, .ammo_multiplier = 3, .reload_percent = 100,
+                                .hits = HITS_GROUND, .pierce = 1, .hit_size = WU(7) },
+    [BULLET_FLAME_PYRATITE] = { .speed = WU(4), .damage = 30, .lifetime = 18, .ammo_multiplier = 10, .reload_percent = 100,
+                                .hits = HITS_GROUND, .pierce = 1, .hit_size = WU(7) },
+    /* salvo: lifetime from limitRange(): (190 + rangeChange + 9 + 10) / speed */
+    [BULLET_SALVO_COPPER]   = { .speed = WU(2.5f), .damage = 15, .lifetime = 84, .ammo_multiplier = 5, .reload_percent = 100, .hits = BOTH },
+    [BULLET_SALVO_GRAPHITE] = { .speed = WU(3.5f), .damage = 31, .lifetime = 69, .ammo_multiplier = 4, .reload_percent = 80,
+                                .range_change = WU(32), .hits = BOTH },
+    [BULLET_SALVO_PYRATITE] = { .speed = WU(3.2f), .damage = 25, .lifetime = 65, .ammo_multiplier = 5, .reload_percent = 100,
+                                .hits = BOTH, .splash_hits = BOTH, .splash_damage = 15, .splash_radius = WU(22) },
+    [BULLET_SALVO_SILICON]  = { .speed = WU(3),    .damage = 23, .lifetime = 70, .ammo_multiplier = 5, .reload_percent = 150,
+                                .hits = BOTH, .homing = 20, .homing_range = WU(50) },
+    [BULLET_SALVO_THORIUM]  = { .speed = WU(4),    .damage = 28, .lifetime = 52, .ammo_multiplier = 4, .reload_percent = 100, .hits = BOTH },
+    /* ripple: ArtilleryBulletType(3, 40), only the splash hurts */
+    [BULLET_RIPPLE_GRAPHITE] = { .speed = WU(3), .damage = 40, .lifetime = 80, .ammo_multiplier = 2, .reload_percent = 100,
+                                 .splash_hits = HITS_GROUND, .splash_damage = 70, .splash_radius = WU(30 * 0.75f), .scale_life = 1 },
+    [BULLET_RIPPLE_SILICON]  = { .speed = WU(3), .damage = 40, .lifetime = 80, .ammo_multiplier = 3, .reload_percent = 120,
+                                 .splash_hits = HITS_GROUND, .splash_damage = 70, .splash_radius = WU(30 * 0.75f), .scale_life = 1,
+                                 .homing = 8, .homing_range = WU(50) },
+    [BULLET_RIPPLE_PYRATITE] = { .speed = WU(3), .damage = 48, .lifetime = 80, .ammo_multiplier = 4, .reload_percent = 100,
+                                 .splash_hits = HITS_GROUND, .splash_damage = 90, .splash_radius = WU(30 * 0.75f), .scale_life = 1 },
+    [BULLET_RIPPLE_PLASTANIUM] = { .speed = WU(3.4f), .damage = 40, .lifetime = 80, .ammo_multiplier = 2, .reload_percent = 100,
+                                 .splash_hits = HITS_GROUND, .splash_damage = 90, .splash_radius = WU(40 * 0.75f), .scale_life = 1,
+                                 .frag = BULLET_FRAG_RIPPLE, .frag_count = 15 },
+    [BULLET_FRAG_RIPPLE]    = { .speed = WU(2.5f), .damage = 14, .lifetime = 15, .ammo_multiplier = 1, .reload_percent = 100,
+                                .hits = HITS_GROUND },
+    /* swarmer: MissileBulletType(3.7, 12), lifetime from limitRange(5) */
+    [BULLET_MISSILE_PYRATITE] = { .speed = WU(3.7f), .damage = 12, .lifetime = 69, .ammo_multiplier = 5, .reload_percent = 100,
+                                  .hits = BOTH, .splash_hits = BOTH, .splash_damage = 45, .splash_radius = WU(20),
+                                  .homing = 8, .homing_range = WU(50) },
+    /* cyclone: FlakBulletType(4, 8) with collidesGround, lifetime from limitRange() */
+    [BULLET_FLAK_PLASTANIUM] = { .speed = WU(4), .damage = 8, .lifetime = 55, .ammo_multiplier = 4, .reload_percent = 100,
+                                 .hits = BOTH, .splash_hits = BOTH, .splash_damage = 37, .splash_radius = WU(40),
+                                 .flak = 1, .explode_range = WU(20), .frag = BULLET_FRAG_CYCLONE, .frag_count = 6 },
+    [BULLET_FRAG_CYCLONE]   = { .speed = WU(2.5f), .damage = 12, .lifetime = 15, .ammo_multiplier = 1, .reload_percent = 100,
+                                .hits = BOTH },
+};
+
+/* fuse: ShrapnelBulletType, length = range + 10 */
+const ShrapnelType shrapnel_types[2] = {
+    { 66,  WU(100), 4, 130 },   /* titanium */
+    { 105, WU(100), 5, 100 },   /* thorium */
 };
 
 /* degrees -> binary degrees (256 per turn) */
 #define BDEG(d) ((int)((d) * 256 / 360.0f + 0.5f))
 
-/* Blocks.java duo, scatter, hail */
+/* Blocks.java. shootY defaults to size * 4 world units. */
 static const TurretDef duo_def = {
     .range = WU(160), .reload = 20, .max_ammo = 30, .rotate_speed = 4, .shoot_cone = 11, .inaccuracy = 0,
-    .shots = 1, .targets = BOTH, .shoot_y = WU(3), .alternate = WU(3.5f / 2),
+    .shots = 1, .targets = BOTH, .shoot_y = WU(3), .barrels = 2, .barrel_x = { -WU(1.75f), WU(1.75f) },
     .ammo = { { ITEM_GRAPHITE, BULLET_GRAPHITE, 1 }, { ITEM_SILICON, BULLET_SILICON, 3 }, { ITEM_COPPER, BULLET_COPPER, 0 } },
 };
 static const TurretDef scatter_def = {
@@ -158,7 +265,61 @@ static const TurretDef scatter_def = {
 static const TurretDef hail_def = {
     .range = WU(235), .reload = 60, .max_ammo = 30, .rotate_speed = BDEG(5), .shoot_cone = BDEG(10),
     .inaccuracy = BDEG(1), .shots = 1, .targets = HITS_GROUND, .shoot_y = WU(4),
-    .ammo = { { ITEM_GRAPHITE, BULLET_SHELL_GRAPHITE, 1 }, { ITEM_SILICON, BULLET_SHELL_SILICON, 3 } },
+    .ammo = { { ITEM_PYRATITE, BULLET_SHELL_PYRATITE, 2 }, { ITEM_GRAPHITE, BULLET_SHELL_GRAPHITE, 1 },
+              { ITEM_SILICON, BULLET_SHELL_SILICON, 3 } },
+};
+static const TurretDef scorch_def = {
+    .range = WU(60), .reload = 6, .max_ammo = 30, .rotate_speed = BDEG(5), .shoot_cone = BDEG(50),
+    .shots = 1, .targets = HITS_GROUND, .shoot_y = WU(3),
+    .ammo = { { ITEM_PYRATITE, BULLET_FLAME_PYRATITE, 1 }, { ITEM_COAL, BULLET_FLAME_COAL, 0 } },
+};
+static const TurretDef arc_def = {
+    .kind = TURRET_LIGHTNING, .range = WU(90), .reload = 35, .rotate_speed = BDEG(8), .shoot_cone = BDEG(40),
+    .shots = 1, .targets = HITS_GROUND, .shoot_y = WU(4), .power = 330, .damage = 12, .length = 25,
+};
+static const TurretDef lancer_def = {
+    .kind = TURRET_LASER, .range = WU(165), .reload = 80, .rotate_speed = BDEG(5), .shoot_cone = BDEG(8),
+    .shots = 1, .first_delay = 40, .targets = HITS_GROUND, .shoot_y = WU(8), .power = 600,
+    .damage = 140, .length = WU(173),
+};
+static const TurretDef parallax_def = {
+    .kind = TURRET_TRACTOR, .range = WU(300), .rotate_speed = BDEG(12), .shoot_cone = BDEG(6),
+    .targets = HITS_AIR, .shoot_y = WU(8), .power = 330, .damage = 50, .force = 1600, .scaled_force = 900,
+};
+static const TurretDef segment_def = {
+    .kind = TURRET_POINT, .range = WU(180), .reload = 8, .rotate_speed = BDEG(20), .shoot_cone = BDEG(5),
+    .shoot_y = WU(5), .power = 800, .damage = 30,
+};
+static const TurretDef salvo_def = {
+    .range = WU(190), .reload = 29, .max_ammo = 30, .rotate_speed = BDEG(5), .shoot_cone = BDEG(8),
+    .shots = 4, .shot_delay = 3, .ammo_each = 1, .targets = BOTH, .shoot_y = WU(8),
+    .ammo = { { ITEM_GRAPHITE, BULLET_SALVO_GRAPHITE, 1 }, { ITEM_THORIUM, BULLET_SALVO_THORIUM, 4 },
+              { ITEM_PYRATITE, BULLET_SALVO_PYRATITE, 2 }, { ITEM_SILICON, BULLET_SALVO_SILICON, 3 },
+              { ITEM_COPPER, BULLET_SALVO_COPPER, 0 } },
+};
+static const TurretDef ripple_def = {
+    .range = WU(290), .min_range = WU(50), .reload = 120, .max_ammo = 30, .rotate_speed = BDEG(5),
+    .shoot_cone = BDEG(8), .inaccuracy = BDEG(11), .shots = 4, .targets = HITS_GROUND, .shoot_y = WU(12),
+    .velocity_rnd = 20, .ammo_per_shot = 2,
+    .ammo = { { ITEM_PLASTANIUM, BULLET_RIPPLE_PLASTANIUM, 4 }, { ITEM_PYRATITE, BULLET_RIPPLE_PYRATITE, 2 },
+              { ITEM_GRAPHITE, BULLET_RIPPLE_GRAPHITE, 1 }, { ITEM_SILICON, BULLET_RIPPLE_SILICON, 3 } },
+};
+static const TurretDef fuse_def = {
+    .kind = TURRET_SHRAPNEL, .range = WU(90), .reload = 35, .max_ammo = 30, .rotate_speed = BDEG(5),
+    .shoot_cone = BDEG(30), .shots = 3, .spread = BDEG(20), .targets = BOTH, .shoot_y = WU(12),
+    .ammo = { { ITEM_THORIUM, 1, 1 }, { ITEM_TITANIUM, 0, 0 } },
+};
+static const TurretDef swarmer_def = {
+    .range = WU(240), .reload = 34, .max_ammo = 30, .rotate_speed = BDEG(4), .shoot_cone = BDEG(8),
+    .inaccuracy = BDEG(10), .shots = 4, .shot_delay = 5, .ammo_each = 1, .targets = BOTH, .shoot_y = WU(4.5f),
+    .barrels = 3, .barrel_x = { -WU(4), 0, WU(4) },
+    .ammo = { { ITEM_PYRATITE, BULLET_MISSILE_PYRATITE, 0 } },
+};
+static const TurretDef cyclone_def = {
+    .range = WU(200), .reload = 8, .max_ammo = 30, .rotate_speed = BDEG(7), .shoot_cone = BDEG(30),
+    .inaccuracy = BDEG(10), .shots = 1, .targets = BOTH, .shoot_y = WU(10),
+    .barrels = 3, .barrel_x = { 0, WU(3), -WU(3) },
+    .ammo = { { ITEM_PLASTANIUM, BULLET_FLAK_PLASTANIUM, 0 } },
 };
 
 const TurretDef *turret_def(int block) {
@@ -166,7 +327,48 @@ const TurretDef *turret_def(int block) {
         case BLOCK_DUO:     return &duo_def;
         case BLOCK_SCATTER: return &scatter_def;
         case BLOCK_HAIL:    return &hail_def;
+        case BLOCK_SCORCH:  return &scorch_def;
+        case BLOCK_ARC:     return &arc_def;
+        case BLOCK_LANCER:  return &lancer_def;
+        case BLOCK_PARALLAX: return &parallax_def;
+        case BLOCK_SEGMENT: return &segment_def;
+        case BLOCK_SALVO:   return &salvo_def;
+        case BLOCK_RIPPLE:  return &ripple_def;
+        case BLOCK_FUSE:    return &fuse_def;
+        case BLOCK_SWARMER: return &swarmer_def;
+        case BLOCK_CYCLONE: return &cyclone_def;
         default:            return 0;
+    }
+}
+
+static const DrillDef drills[3] = {
+    { 2, 600, 0 },     /* mechanical */
+    { 3, 400, 0 },     /* pneumatic */
+    { 4, 280, 110 },   /* laser: consumePower(1.1) */
+};
+const DrillDef *drill_def(int block) {
+    switch (block) {
+        case BLOCK_DRILL:           return &drills[0];
+        case BLOCK_PNEUMATIC_DRILL: return &drills[1];
+        case BLOCK_LASER_DRILL:     return &drills[2];
+        default:                    return 0;
+    }
+}
+
+/* GenericCrafter: craftTime 80 when not set */
+static const CrafterDef mixer_def = {
+    { ITEM_COAL, ITEM_LEAD, ITEM_SAND }, { 1, 2, 2 }, 20, 80, ITEM_PYRATITE, 10 };
+/* the original also uses 0.25 oil per tick: there are no liquids here */
+static const CrafterDef compressor_def = {
+    { ITEM_TITANIUM }, { 2 }, 300, 60, ITEM_PLASTANIUM, 10 };
+static const CrafterDef weaver_def = {
+    { ITEM_THORIUM, ITEM_SAND }, { 4, 10 }, 500, 120, ITEM_PHASE_FABRIC, 30 };
+const CrafterDef *crafter_def(int block) {
+    switch (block) {
+        case BLOCK_PYRATITE_MIXER:        return &mixer_def;
+        case BLOCK_PLASTANIUM_COMPRESSOR: return &compressor_def;
+        case BLOCK_PHASE_WEAVER:          return &weaver_def;
+        default:                          return 0;
     }
 }
 
@@ -219,6 +421,8 @@ ItemId content_drop(FloorId floor, OreId ore) {
         case ORE_COPPER: return ITEM_COPPER;
         case ORE_LEAD:   return ITEM_LEAD;
         case ORE_COAL:   return ITEM_COAL;
+        case ORE_TITANIUM: return ITEM_TITANIUM;
+        case ORE_THORIUM:  return ITEM_THORIUM;
         default: break;
     }
     switch (floor) {

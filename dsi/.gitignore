@@ -8,6 +8,7 @@ tests/preview.ppm
 tests/preview_blocks.ppm
 tests/preview_top.ppm
 tests/preview_bottom.ppm
+tests/*.ppm
 tests/preview_bottom.txt
 __pycache__/
 tests/preview_title_*

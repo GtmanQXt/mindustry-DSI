@@ -27,11 +27,19 @@ OUT_DIR = os.path.join(ROOT, "dsi", "source", "nds")
 
 # Must match the enums in dsi/source/core/content.h
 FLOORS = ["stone", "sand-floor", "darksand"]          # FloorId
-ORES = [None, "ore-copper", "ore-lead", "ore-coal"]   # OreId
-ITEMS = ["copper", "lead", "sand", "coal", "graphite", "silicon"]  # ItemId 1..6
-MINABLE = 4                                           # the first 4 items can be mined
+ORES = [None, "ore-copper", "ore-lead", "ore-coal", "ore-titanium", "ore-thorium"]   # OreId
+ITEMS = ["copper", "lead", "sand", "coal", "graphite", "silicon",
+         "titanium", "thorium", "plastanium", "phase-fabric", "pyratite"]  # ItemId 1..11
 ITEM_COLORS = {"copper": "d99d73", "lead": "8c7fa9", "sand": "f7cba4",
-               "coal": "272727", "graphite": "b2c6d2", "silicon": "53565c"}  # Items.java
+               "coal": "272727", "graphite": "b2c6d2", "silicon": "53565c",
+               "titanium": "8da1e3", "thorium": "f9a3c7", "plastanium": "cbd97f",
+               "phase-fabric": "f4ba6e", "pyratite": "ffaa5f"}  # Items.java
+# Drills (sprite, size, item region): the item region is drawn in the marker
+# colour (palette entry SPR_PAL_MARKER), which an extended palette per item
+# turns into that item's colour on the DS
+DRILLS = [("mechanical-drill", 2, "drill-item-2"), ("pneumatic-drill", 2, "drill-item-2"),
+          ("laser-drill", 3, "drill-item-3")]
+MARKER = (255, 0, 255)
 # Conveyor pieces (Autotiler): (sprite index, mirrored across the belt)
 CONVEYOR_SHAPES = [(0, False), (1, False), (1, True), (2, False), (2, True), (3, False), (4, False)]
 TEAM_SHARDED = "ffd37f"                               # Team.java
@@ -42,21 +50,49 @@ DRILL_FRAMES = 8                                      # rotator: 8 steps over 90
 # Team colours (Team.java): unit sprites are drawn with the sharded colours
 # baked in; enemy (crux) units get them swapped.
 CRUX_SWAP = {(0xff, 0xa6, 0x65): (0xf2, 0x55, 0x55), (0xd0, 0x6b, 0x53): (0xa0, 0x45, 0x53)}
-# Bullet colours (Pal.java): (front, back)
-BULLETS = [("eac1a8", "d39169"),   # copperAmmoFront / Back
-           ("dae1ee", "7d89d8"),   # graphiteAmmoFront / Back
-           ("fff8e8", "f9c27a"),   # bulletYellow / bulletYellowBack (default): dagger
-           ("fff8e8", "f9c27a"),   # flare (same look)
-           ("999ba0", "707594")]   # siliconAmmoFront / Back (duo + silicon)
-BULLET_SIZES = [(7, 9), (9, 12), (7, 9), (7, 9), (7, 9)]   # width, height in world units (Blocks.duo, UnitTypes)
-# after the bolt: scatter's lead flak (default colours), hail's graphite and
-# silicon shells (graphiteAmmo / siliconAmmo)
-SHELLS = [("fff8e8", "f9c27a"), ("dae1ee", "7d89d8"), ("999ba0", "707594")]
-SHELL_SIZES = [(6, 8), (11, 11), (11, 11)]
+# Bullets in BulletTypeId order (content.h): (kind, front, back, width, height)
+# with sizes in world units. Colours from Pal.java; kinds: "basic" (bullet
+# sprite), "shell" (flak / artillery), "missile", "flame" (scorch: drawn as
+# a flame puff), "bolt" (the alpha's LaserBoltBulletType, drawn separately)
+BULLETS = [("basic", "eac1a8", "d39169", 7, 9),     # duo copper: copperAmmoFront / Back
+           ("basic", "dae1ee", "7d89d8", 9, 12),    # duo graphite: graphiteAmmo
+           ("basic", "fff8e8", "f9c27a", 7, 9),     # dagger: bulletYellow (default)
+           ("basic", "fff8e8", "f9c27a", 7, 9),     # flare
+           ("basic", "999ba0", "707594", 7, 9),     # duo silicon: siliconAmmo
+           ("bolt", None, None, 0, 0),              # alpha
+           ("shell", "fff8e8", "f9c27a", 6, 8),     # scatter lead flak
+           ("shell", "dae1ee", "7d89d8", 11, 11),   # hail graphite
+           ("shell", "999ba0", "707594", 11, 11),   # hail silicon
+           ("shell", "f8ad42", "f68021", 11, 11),   # hail pyratite: lightishOrange / lightOrange
+           ("flame", "ffdd55", "db401c", 7, 7),     # scorch coal: lightFlame / darkFlame
+           ("flame", "ffb855", "db661c", 7, 7),     # scorch pyratite: lightPyraFlame / darkPyraFlame
+           ("basic", "eac1a8", "d39169", 8, 10),    # salvo copper
+           ("basic", "dae1ee", "7d89d8", 10, 13),   # salvo graphite
+           ("basic", "f8ad42", "f68021", 8, 10),    # salvo pyratite
+           ("basic", "999ba0", "707594", 8, 10),    # salvo silicon
+           ("basic", "ffffff", "f595be", 9, 12),    # salvo thorium: thoriumAmmo
+           ("shell", "dae1ee", "7d89d8", 11, 11),   # ripple graphite
+           ("shell", "999ba0", "707594", 11, 11),   # ripple silicon
+           ("shell", "f8ad42", "f68021", 11, 11),   # ripple pyratite
+           ("shell", "fffac6", "d8d97f", 13, 13),   # ripple plastanium: plastaniumFront / Back
+           ("basic", "fffac6", "d8d97f", 6, 6),     # its fragments
+           ("missile", "f8ad42", "f68021", 8, 8),   # swarmer pyratite missile
+           ("shell", "fffac6", "d8d97f", 8, 10),    # cyclone plastanium flak
+           ("basic", "fffac6", "d8d97f", 6, 6)]     # its fragments
 # the alpha's LaserBoltBulletType is drawn separately (see build_combat)
 BOLT_COLOR = "ffd27e"   # Pal.yellowBoltFront
 TEAM_CRUX = "f25555"
 UNIT_PX = 32       # sprite canvas for units / turret heads (rotated by the DS hardware)
+# rotating turret heads: 32x32 sprites (1x1 and 2x2 turrets), 64x64 (3x3)
+HEADS32 = ["duo", "scatter", "hail", "scorch", "arc", "lancer", "parallax", "segment", "salvo", "swarmer"]
+HEADS64 = ["ripple", "fuse", "cyclone"]
+# beams (BeamKind in world.h), drawn as 32 px pieces of a vertical line:
+# (core colour, edge colour, core width, edge width) in pixels
+BEAMS = [("ffffff", "a9d8ff", 1, 3),   # arc: LightningBulletType, Pal.lancerLaser
+         ("ffffff", "a9d8ff", 3, 7),   # lancer: LaserBulletType, lancerLaser and white
+         ("ffffff", "a9d8ff", 1, 3),   # fuse: ShrapnelBulletType, white to lancerLaser
+         ("ffffff", "c0c0c0", 1, 2),   # parallax: TractorBeamTurret, white
+         ("ffffff", "ffd37f", 1, 2)]   # segment: PointDefenseTurret
 BULLET_PX = 16
 
 # Reserved palette entries used by code-drawn graphics (cursor).
@@ -65,8 +101,12 @@ RESERVED = [
     (124, 242, 124),    # 1 cursor ok
     (255, 85, 85),      # 2 cursor bad
     (255, 255, 255),    # 3 white
+    (217, 157, 115),    # 4 marker: a drill's item region (copper unless an extended palette says otherwise)
+    (40, 40, 48),       # 5 toolbar icon background (set at run time)
+    (40, 40, 48),       # 6 toolbar icon frame (set at run time)
 ]
 MAX_COLORS = 256 - len(RESERVED)
+SPR_PAL_MARKER = 4
 
 
 def load(path):
@@ -184,21 +224,32 @@ def build_images():
     gen = load(find("combustion-generator"))
     imgs["generator"] = [half(gen), half(over(gen, load(find("combustion-generator-top"))))]
 
-    drill_base = load(find("mechanical-drill"))
-    rotator = load(find("mechanical-drill-rotator"))
-    top = load(find("mechanical-drill-top"))
-    item_region = load(find("drill-item-2"))
+    # Drill.draw(): base, rotator (turning), top, then the item region
+    # tinted with the dominant item: here in the marker colour
     drills = []
-    for item in ITEMS[:MINABLE]:
+    for name, size, item_name in DRILLS:
+        base, rotator, top = load(find(name)), load(find(name + "-rotator")), load(find(name + "-top"))
+        item_region = half(load(find(item_name)))
         frames = []
         for fr in range(DRILL_FRAMES):
-            angle = fr * 90.0 / DRILL_FRAMES
-            img = over(drill_base, rotator.rotate(angle, Image.BICUBIC))
-            img = over(img, top)
-            img = over(img, tint(item_region, ITEM_COLORS[item]))
-            frames.append(split16(half(img)))
+            img = over(base, rotator.rotate(fr * 90.0 / DRILL_FRAMES, Image.BICUBIC))
+            img = half(over(img, top))
+            px, ip = img.load(), item_region.load()
+            for y in range(img.size[1]):
+                for x in range(img.size[0]):
+                    if ip[x, y][3] >= 128:
+                        px[x, y] = MARKER + (255,)
+            frames.append(split16(img))
         drills.append(frames)
     imgs["drill"] = drills
+
+    # crafters (GenericCrafter): the plastanium compressor's top glows while
+    # working; the phase weaver: bottom, weave, then its body
+    imgs["mixer"] = split16(half(load(find("pyratite-mixer"))))
+    comp = load(find("plastanium-compressor"))
+    imgs["compressor"] = [split16(half(comp)), split16(half(over(comp, load(find("plastanium-compressor-top")))))]
+    weave = over(over(load(find("phase-weaver-bottom")), load(find("phase-weaver-weave"))), load(find("phase-weaver")))
+    imgs["weaver"] = split16(half(weave))
 
     core = over(load(find("core-shard")), tint(load(find("core-shard-team")), TEAM_SHARDED))
     imgs["core"] = split16(half(core))
@@ -234,16 +285,20 @@ def offset(img, dx, dy, size):
 
 
 def build_combat(imgs):
-    imgs["duo_base"] = half(load(find("block-1")))
-    # Duo head: barrels under the head (DrawTurret parts with under = true)
-    head = over(over(load(find("duo-barrel-l")), load(find("duo-barrel-r"))), load(find("duo")))
-    imgs["duo_head"] = centered(half(head), UNIT_PX)
-    # Scatter (2x2): block-2 base, the head with its "-mid" part on top
-    # (RegionPart, under = false); Hail: block-1 and its head
-    imgs["scatter_base"] = split16(half(load(find("block-2"))))
-    imgs["scatter_head"] = centered(half(over(load(find("scatter")), load(find("scatter-mid")))), UNIT_PX)
-    imgs["hail_base"] = half(load(find("block-1")))
-    imgs["hail_head"] = centered(half(load(find("hail"))), UNIT_PX)
+    # turret bases (BaseTurret.baseRegion = "block-" + size), shared
+    imgs["turret_base"] = [[half(load(find("block-1")))], split16(half(load(find("block-2")))),
+                           split16(half(load(find("block-3"))))]
+    # Duo head: barrels under the head (DrawTurret parts with under = true);
+    # Scatter: the head with its "-mid" part on top (RegionPart, under = false);
+    # salvo and cyclone: their "-preview" sprites (head with all its parts)
+    duo = over(over(load(find("duo-barrel-l")), load(find("duo-barrel-r"))), load(find("duo")))
+    heads = {"duo": duo, "scatter": over(load(find("scatter")), load(find("scatter-mid"))),
+             "salvo": load(find("salvo-preview")), "cyclone": load(find("cyclone-preview"))}
+    for name in HEADS32 + HEADS64:
+        if name not in heads:
+            heads[name] = load(find(name))
+    imgs["heads32"] = [centered(half(heads[n]), UNIT_PX) for n in HEADS32]
+    imgs["heads64"] = [centered(half(heads[n]), 64) for n in HEADS64]
     imgs["spawn"] = half(load(find("spawn")))
 
     # Dagger (MechUnit) at rest: both legs, base, weapons (top = false, so
@@ -284,15 +339,29 @@ def build_combat(imgs):
     imgs["alpha"] = centered(half(img), UNIT_PX)
 
     # BasicBulletType.draw(): back region tinted backColor, then front tinted
-    # frontColor, both stretched to width x height (here 1.3 px per unit).
-    back, front = load(find("bullet-back")), load(find("bullet"))
+    # frontColor, both stretched to width x height (here 1.3 px per unit);
+    # shells and missiles the same with their own sprites
+    sprites = {"basic": (load(find("bullet-back")), load(find("bullet"))),
+               "shell": (load(find("shell-back")), load(find("shell"))),
+               "missile": (load(find("missile-back")), load(find("missile")))}
     bullets = []
-    for (fc, bc), (wu, hu) in zip(BULLETS, BULLET_SIZES):
-        w, h = round(wu * 1.3), round(hu * 1.3)
-        b = over(tint(back, bc), tint(front, fc)).resize((w, h), Image.BOX)
-        bullets.append(centered(b, BULLET_PX))
-    # LaserBoltBulletType.draw(): a yellow line (width 1.5, length 4.5) with
-    # a white core half as long; drawn a bit larger so it reads on the DS.
+    for kind, fc, bc, wu, hu in BULLETS:
+        if kind == "bolt":
+            bullets.append(bolt_sprite())
+        elif kind == "flame":
+            bullets.append(flame_sprite(fc, bc, wu))
+        else:
+            back, front = sprites[kind]
+            w, h = round(wu * 1.3), round(hu * 1.3)
+            b = over(tint(back, bc), tint(front, fc)).resize((w, h), Image.BOX)
+            bullets.append(centered(b, BULLET_PX))
+    imgs["bullets"] = bullets
+    imgs["beams"] = [beam_sprite(*b) for b in BEAMS]
+
+
+def bolt_sprite():
+    """LaserBoltBulletType.draw(): a yellow line (width 1.5, length 4.5) with
+    a white core half as long; drawn a bit larger so it reads on the DS."""
     bolt = Image.new("RGBA", (BULLET_PX, BULLET_PX), (0, 0, 0, 0))
     bp = bolt.load()
     c = BULLET_PX // 2
@@ -300,14 +369,34 @@ def build_combat(imgs):
         for x in range(c - 1, c + 2):
             core = abs(x - c + 0.5) < 1 and c - 3 <= y < c + 3
             bp[x, y] = (255, 255, 255, 255) if core else hex_rgb(BOLT_COLOR) + (255,)
-    bullets.append(bolt)
-    # flak and artillery shells use the "shell" sprites (BulletType sprite)
-    sback, sfront = load(find("shell-back")), load(find("shell"))
-    for (fc, bc), (wu, hu) in zip(SHELLS, SHELL_SIZES):
-        w, h = round(wu * 1.3), round(hu * 1.3)
-        b = over(tint(sback, bc), tint(sfront, fc)).resize((w, h), Image.BOX)
-        bullets.append(centered(b, BULLET_PX))
-    imgs["bullets"] = bullets
+    return bolt
+
+
+def flame_sprite(light, dark, size):
+    """Scorch's bullets are invisible; their Fx.shootSmallFlame puffs show
+    instead: a dark flame ring around a light core."""
+    img, d = fx_canvas(BULLET_PX)
+    c = BULLET_PX / 2
+    r = size * 1.3 / 2
+    d.ellipse((c - r, c - r, c + r, c + r), fill=hex_rgb(dark) + (255,))
+    r *= 0.55
+    d.ellipse((c - r, c - r, c + r, c + r), fill=hex_rgb(light) + (255,))
+    return img
+
+
+def beam_sprite(core, edge, core_w, edge_w):
+    """A 32 px long piece of a beam, vertical (sprites face up)."""
+    img = Image.new("RGBA", (UNIT_PX, UNIT_PX), (0, 0, 0, 0))
+    px = img.load()
+    c = UNIT_PX / 2
+    for y in range(UNIT_PX):
+        for x in range(UNIT_PX):
+            d = abs(x + 0.5 - c)
+            if d <= core_w / 2:
+                px[x, y] = hex_rgb(core) + (255,)
+            elif d <= edge_w / 2:
+                px[x, y] = hex_rgb(edge) + (255,)
+    return img
 
 
 def flatten(obj):
@@ -328,7 +417,7 @@ def build_palette(images):
     for im in images:
         raw = im.tobytes()
         for i in range(0, len(raw), 4):
-            if raw[i + 3] >= 128:
+            if raw[i + 3] >= 128 and (raw[i], raw[i + 1], raw[i + 2]) != MARKER:
                 colors.append((raw[i], raw[i + 1], raw[i + 2]))
     unique = sorted(set(colors))
     if len(unique) <= MAX_COLORS:
@@ -366,7 +455,12 @@ def to_indices(im, pal, cache):
             for y in range(8):
                 for x in range(8):
                     r, g, b, a = px[tx + x, ty + y]
-                    out.append(0 if a < 128 else nearest(pal, cache, (r, g, b)))
+                    if a < 128:
+                        out.append(0)
+                    elif (r, g, b) == MARKER:
+                        out.append(SPR_PAL_MARKER)
+                    else:
+                        out.append(nearest(pal, cache, (r, g, b)))
     return out
 
 
@@ -618,16 +712,20 @@ def main():
         ("spr_power_node", [256], conv(imgs["power_node"])),
         ("spr_smelter", [2, 4, 256], conv(imgs["smelter"])),
         ("spr_generator", [2, 256], conv(imgs["generator"])),
-        ("spr_drill", [MINABLE, DRILL_FRAMES, 4, 256], conv(imgs["drill"])),
+        ("spr_drill2", [2, DRILL_FRAMES, 4, 256], conv(imgs["drill"][:2])),
+        ("spr_drill3", [DRILL_FRAMES, 9, 256], conv(imgs["drill"][2])),
+        ("spr_mixer", [4, 256], conv(imgs["mixer"])),
+        ("spr_compressor", [2, 4, 256], conv(imgs["compressor"])),
+        ("spr_weaver", [4, 256], conv(imgs["weaver"])),
         ("spr_core", [9, 256], conv(imgs["core"])),
         ("spr_items", [nitems, 64], conv(imgs["items"])),
-        ("spr_duo_base", [256], conv(imgs["duo_base"])),
+        ("spr_turret_base1", [256], conv(imgs["turret_base"][0])),
+        ("spr_turret_base2", [4, 256], conv(imgs["turret_base"][1])),
+        ("spr_turret_base3", [9, 256], conv(imgs["turret_base"][2])),
         ("spr_spawn", [256], conv(imgs["spawn"])),
-        ("spr_duo_head", [UNIT_PX * UNIT_PX], conv(imgs["duo_head"])),
-        ("spr_scatter_base", [4, 256], conv(imgs["scatter_base"])),
-        ("spr_scatter_head", [UNIT_PX * UNIT_PX], conv(imgs["scatter_head"])),
-        ("spr_hail_base", [256], conv(imgs["hail_base"])),
-        ("spr_hail_head", [UNIT_PX * UNIT_PX], conv(imgs["hail_head"])),
+        ("spr_heads32", [len(HEADS32), UNIT_PX * UNIT_PX], conv(imgs["heads32"])),
+        ("spr_heads64", [len(HEADS64), 64 * 64], conv(imgs["heads64"])),
+        ("spr_beams", [len(BEAMS), UNIT_PX * UNIT_PX], conv(imgs["beams"])),
         ("spr_dagger", [UNIT_PX * UNIT_PX], conv(imgs["dagger"])),
         ("spr_crawler", [UNIT_PX * UNIT_PX], conv(imgs["crawler"])),
         ("spr_flare", [UNIT_PX * UNIT_PX], conv(imgs["flare"])),
@@ -651,11 +749,16 @@ def main():
     h.append(f"#define SPR_CONVEYOR_FRAMES {CONVEYOR_FRAMES}\n")
     h.append(f"#define SPR_DRILL_FRAMES {DRILL_FRAMES}\n")
     h.append(f"#define SPR_ITEMS {nitems}\n")
-    h.append(f"#define SPR_MINABLE {MINABLE}\n")
     h.append(f"#define SPR_CONVEYOR_SHAPES {len(CONVEYOR_SHAPES)}\n")
     h.append(f"#define SPR_UNIT_PX {UNIT_PX}\n#define SPR_BULLET_PX {BULLET_PX}\n")
     h.append(f"#define SPR_FX_EXPLOSION_FRAMES {FX_EXPLOSION_FRAMES}\n#define SPR_FX_HIT_FRAMES {FX_HIT_FRAMES}\n")
     h.append("#define SPR_PAL_CURSOR_OK 1\n#define SPR_PAL_CURSOR_BAD 2\n#define SPR_PAL_WHITE 3\n")
+    h.append(f"#define SPR_PAL_MARKER {SPR_PAL_MARKER}\n#define SPR_PAL_ICON_BG 5\n#define SPR_PAL_ICON_EDGE 6\n")
+    h.append(f"#define SPR_PAL_FIRST {len(RESERVED)}   /* first colour of the sprites */\n")
+    for i, name in enumerate(HEADS32):
+        h.append(f"#define SPR_HEAD32_{name.upper()} {i}\n")
+    for i, name in enumerate(HEADS64):
+        h.append(f"#define SPR_HEAD64_{name.upper()} {i}\n")
     h.append("/* spr_ui_icons: 16x16 masks (1 = icon) */\n")
     for i, name in enumerate(UI_ICONS):
         h.append(f"#define SPR_UI_{name.upper()} {i}\n")

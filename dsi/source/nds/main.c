@@ -46,10 +46,11 @@
 #define PANEL_W    (32 - PANEL_COL)
 #define TAB_ROW    0                         /* category buttons, then rotate */
 #define ROTATE_COL (PANEL_COL + CAT_COUNT * 2)
-#define ICON_COL   PANEL_COL                 /* blocks of the category: 4 x 3, 3 cells apart */
+#define ICON_COL   PANEL_COL                 /* blocks of the category: 7 x 3, 2 cells apart, 3 rows apart */
 #define ICON_ROW   3
+#define ICON_PITCH_X 2
 #define ICON_PITCH 3
-#define ICON_COLS  4
+#define ICON_COLS  7
 #define ICON_ROWS  3
 #define ICON_SLOTS (ICON_COLS * ICON_ROWS)
 #define PANEL_TEXT_ROW (ICON_ROW + ICON_ROWS * ICON_PITCH)   /* 12 */
@@ -74,9 +75,9 @@ static u16 *map_floor, *map_block, *map_ui;
 static PrintConsole bottom_console;
 static int bg_sub, bg_over;
 static u16 *map_sub, *map_over, *sub_tiles;
-#define SUB_TILE(gfx, k) ((u16)(((gfx) - GFX_BAR) * 4 + (k)))   /* interface gfx in the sub tile set */
-#define SUB_STRIP(k)     ((u16)((GFX_STRIP - GFX_BAR) * 4 + (k)))
-#define SUB_MINI_TILE0   ((GFX_COUNT - GFX_BAR) * 4)
+#define SUB_TILE(gfx, k) gfx_sub_entry(gfx, k)   /* interface gfx in the sub tile set */
+#define SUB_STRIP(k)     STRIP_SUB(k)
+#define SUB_MINI_TILE0   ((GFX_COUNT - GFX_STRIP) * 4)
 /* after the minimap: the tech tree's frames, a clear tile, item icons on
  * black, node pictures and the line pieces in use */
 #define SUB_FRAME_TILE0  (SUB_MINI_TILE0 + MINI_CELLS * MINI_CELLS)
@@ -89,6 +90,8 @@ static u16 *map_sub, *map_over, *sub_tiles;
 #define SUB_LINE_TILES   64
 _Static_assert(SUB_LINE_TILE0 + SUB_LINE_TILES <= 1024, "bottom screen tiles do not fit");
 static u16 *sub_dot[3], *sub_frame;   /* dots: ours, enemy, the player's ship */
+static u16 *sub_select;               /* frame around the selected toolbar icon */
+static int select_col = -1, select_row;   /* its cell, -1 = hidden */
 static int minimap_row;               /* next world row to refresh */
 
 /* Sprite graphics in VRAM. */
@@ -178,15 +181,18 @@ static ItemId sorter_filter = ITEM_COPPER; /* item for new/configured sorters */
 /* every buildable block, by category in the original's order (X/Y go
  * through this list); the panel shows the blocks of one category */
 static const BlockId build_menu[] = {
-    BLOCK_DUO, BLOCK_SCATTER, BLOCK_HAIL,
-    BLOCK_DRILL,
+    BLOCK_DUO, BLOCK_SCATTER, BLOCK_SCORCH, BLOCK_HAIL, BLOCK_LANCER, BLOCK_ARC, BLOCK_PARALLAX,
+    BLOCK_SWARMER, BLOCK_SALVO, BLOCK_SEGMENT, BLOCK_FUSE, BLOCK_RIPPLE, BLOCK_CYCLONE,
+    BLOCK_DRILL, BLOCK_PNEUMATIC_DRILL, BLOCK_LASER_DRILL,
     BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_SORTER,
     BLOCK_BRIDGE, BLOCK_OVERFLOW_GATE, BLOCK_UNDERFLOW_GATE,
     BLOCK_COMBUSTION_GENERATOR, BLOCK_POWER_NODE,
     BLOCK_WALL_COPPER, BLOCK_WALL_COPPER_LARGE,
-    BLOCK_GRAPHITE_PRESS, BLOCK_SILICON_SMELTER,
+    BLOCK_GRAPHITE_PRESS, BLOCK_SILICON_SMELTER, BLOCK_PLASTANIUM_COMPRESSOR, BLOCK_PHASE_WEAVER,
+    BLOCK_PYRATITE_MIXER,
 };
 #define MENU_COUNT ((int)(sizeof(build_menu) / sizeof(build_menu[0])))
+_Static_assert(MENU_COUNT == BUILDABLE_COUNT, "a buildable block is missing from the build menu");
 static int cat_last[CAT_COUNT] = { -1, -1, -1, -1, -1, -1 };   /* last block chosen in each category */
 _Static_assert(ROTATE_COL + 2 <= 32, "category buttons do not fit");
 
@@ -266,7 +272,7 @@ static void video_init_sub(void) {
     bgSetPriority(bg_sub, 2);
     map_sub = bgGetMapPtr(bg_sub);
     sub_tiles = bgGetGfxPtr(bg_sub);
-    vram_copy(sub_tiles, tiles + GFX_BAR * GFX_BYTES, (GFX_COUNT - GFX_BAR) * GFX_BYTES);
+    vram_copy(sub_tiles, tiles + GFX_STRIP * GFX_BYTES, (GFX_COUNT - GFX_STRIP) * GFX_BYTES);
     dmaFillHalfWords(0, sub_tiles + SUB_MINI_TILE0 * 32, MINI_CELLS * MINI_CELLS * 64);
     static u8 tbuf[9 * 64];
     for (int k = 0; k < FRAME_KINDS; k++) {
@@ -285,10 +291,15 @@ static void video_init_sub(void) {
     map_over = bgGetMapPtr(bg_over);
     dmaFillHalfWords(SUB_CLEAR_TILE, map_over, 32 * 32 * 2);
 
-    /* BG1 and BG2 take their colours from extended palette slots 1 and 2 */
+    /* BG1 and BG2 take their colours from extended palette slots 1 and 2:
+     * palette ICON_* for the toolbar icons */
     vramSetBankH(VRAM_H_LCD);
-    dmaCopy(pal, VRAM_H_EXT_PALETTE[1][0], sizeof(pal));
-    dmaCopy(pal, VRAM_H_EXT_PALETTE[2][0], sizeof(pal));
+    static u16 ext[256];
+    for (int st = 0; st < ICON_STATES; st++) {
+        gfx_ext_palette_sub(ext, st);
+        dmaCopy(ext, VRAM_H_EXT_PALETTE[1][st], sizeof(ext));
+        dmaCopy(ext, VRAM_H_EXT_PALETTE[2][st], sizeof(ext));
+    }
     vramSetBankH(VRAM_H_SUB_BG_EXT_PALETTE);
     bgExtPaletteEnableSub();
 
@@ -314,6 +325,14 @@ static void video_init_sub(void) {
                 buf[((y / 8) * 4 + x / 8) * 64 + (y % 8) * 8 + x % 8] = SPR_PAL_WHITE;
     sub_frame = oamAllocateGfx(&oamSub, SpriteSize_32x32, SpriteColorFormat_256Color);
     vram_copy(sub_frame, buf, 32 * 32);
+    /* the selected icon's frame: its 16x16 edge in the cursor colour */
+    memset(buf, 0, 256);
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 16; x++)
+            if (x == 0 || y == 0 || x == 15 || y == 15)
+                buf[((y / 8) * 2 + x / 8) * 64 + (y % 8) * 8 + x % 8] = SPR_PAL_CURSOR_OK;
+    sub_select = oamAllocateGfx(&oamSub, SpriteSize_16x16, SpriteColorFormat_256Color);
+    vram_copy(sub_select, buf, 256);
 }
 
 static void video_init(void) {
@@ -323,7 +342,9 @@ static void video_init(void) {
     lcdMainOnTop();   /* the world on the top screen */
 
     /* 512x256 maps so a 17x13-tile view can scroll with wrap-around. */
-    bg_block = bgInit(0, BgType_Text8bpp, BgSize_T_512x256, 0, 1);
+    /* tile sets: the floor set at 16 KB (floor, decals, items strip), the
+     * block set at 48 KB */
+    bg_block = bgInit(0, BgType_Text8bpp, BgSize_T_512x256, 0, 3);
     bg_floor = bgInit(1, BgType_Text8bpp, BgSize_T_512x256, 2, 1);
     bg_decal = bgInit(2, BgType_Text8bpp, BgSize_T_512x256, 4, 1);
     bg_ui = bgInit(3, BgType_Text8bpp, BgSize_T_256x256, 6, 1);
@@ -342,10 +363,22 @@ static void video_init(void) {
     gfx_palette(pal);
     dmaCopy(pal, BG_PALETTE, sizeof(pal));
     dmaCopy(pal, SPRITE_PALETTE, sizeof(pal));
+    /* extended palettes (VRAM E): BG0 (blocks) has one per item, for the
+     * item region of drills; the other layers use the shared palette */
+    vramSetBankE(VRAM_E_LCD);
+    static u16 ext[256];
+    for (int i = 0; i < ITEM_COUNT; i++) {
+        gfx_ext_palette_main(ext, i);
+        dmaCopy(ext, VRAM_E_EXT_PALETTE[0][i], sizeof(ext));
+    }
+    for (int slot = 1; slot < 4; slot++) dmaCopy(pal, VRAM_E_EXT_PALETTE[slot][0], sizeof(pal));
+    vramSetBankE(VRAM_E_BG_EXT_PALETTE);
+    bgExtPaletteEnable();
 
     gfx_build_tiles(tiles);
-    bg_tiles = bgGetGfxPtr(bg_floor);
-    vram_copy(bg_tiles, tiles, sizeof(tiles));
+    bg_tiles = bgGetGfxPtr(bg_block);
+    vram_copy(bg_tiles, tiles, GFX_FLOOR_SET * GFX_BYTES);
+    vram_copy(bgGetGfxPtr(bg_floor), tiles + GFX_FLOOR_SET * GFX_BYTES, (GFX_BAR - GFX_FLOOR_SET) * GFX_BYTES);
 
     /* 1D mapping with 128-byte steps: up to 128 KB of sprite graphics (the
      * explosion frames alone take 32 KB, the limit of the 32-byte mode) */
@@ -368,9 +401,11 @@ static void video_init(void) {
         vram_copy(vram_unit[i], gfx_unit_sprite(i), SPR_UNIT_PX * SPR_UNIT_PX);
     }
     for (int b = 0; b < BLOCK_COUNT; b++) {
-        if (!gfx_turret_head_sprite(b)) continue;
-        vram_head[b] = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
-        vram_copy(vram_head[b], gfx_turret_head_sprite(b), SPR_UNIT_PX * SPR_UNIT_PX);
+        int px;
+        const uint8_t *head = gfx_turret_head_sprite(b, &px);
+        if (!head) continue;
+        vram_head[b] = oamAllocateGfx(&oamMain, px == 64 ? SpriteSize_64x64 : SpriteSize_32x32, SpriteColorFormat_256Color);
+        vram_copy(vram_head[b], head, px * px);
     }
     for (int i = 0; i < 2; i++) {
         vram_bridge_seg[i] = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
@@ -400,11 +435,10 @@ static inline int map_index(int hx, int hy) {
 
 static void put_gfx(u16 *map, int tx, int ty, int gfx) {
     int hx = tx * 2, hy = ty * 2;
-    u16 base = (u16)(gfx * 4);
-    map[map_index(hx, hy)]         = base;
-    map[map_index(hx + 1, hy)]     = base + 1;
-    map[map_index(hx, hy + 1)]     = base + 2;
-    map[map_index(hx + 1, hy + 1)] = base + 3;
+    map[map_index(hx, hy)]         = gfx_main_entry(gfx, 0);
+    map[map_index(hx + 1, hy)]     = gfx_main_entry(gfx, 1);
+    map[map_index(hx, hy + 1)]     = gfx_main_entry(gfx, 2);
+    map[map_index(hx + 1, hy + 1)] = gfx_main_entry(gfx, 3);
 }
 
 /* Swap the animated tiles (conveyor belts, drill rotators) when their
@@ -420,9 +454,10 @@ static void animate_tiles(void) {
     f = gfx_drill_frame(world.tick);
     if (f != drill_frame) {
         drill_frame = f;
-        for (int i = 0; i < SPR_MINABLE; i++)
-            dmaCopy(gfx_drill_data(i, f), bg_tiles + (GFX_DRILL_SPIN + i * 4) * GFX_BYTES / 2,
-                    GFX_DRILL_ANIM_BYTES);
+        for (int k = 0; k < GFX_DRILL_KINDS; k++) {
+            int bytes, slot = gfx_drill_slot(k, &bytes);
+            dmaCopy(gfx_drill_data(k, f), bg_tiles + slot * GFX_BYTES / 2, bytes);
+        }
     }
 }
 
@@ -449,15 +484,18 @@ static void draw_strip(void) {
         for (int c = 0; c < 32; c++) row[c] = 0;
         return;
     }
-    for (int c = 0; c < 32; c++) row[c] = STRIP_FIRST_TILE + STRIP_BLANK;
+    for (int c = 0; c < 32; c++) row[c] = STRIP_MAIN(STRIP_BLANK);
+    /* the items the core has, as many as fit */
+    int col = 1;
     for (int i = ITEM_COPPER; i < ITEM_COUNT; i++) {
-        int col = 1 + (i - 1) * 5;
+        if (!world.core_items[i]) continue;
         unsigned n = world.core_items[i] > 9999 ? 9999 : (unsigned)world.core_items[i];
         char digits[8];
         int len = snprintf(digits, sizeof(digits), "%u", n);
-        row[col] = (u16)(STRIP_FIRST_TILE + STRIP_ITEM + i);
-        for (int k = 0; k < len; k++)
-            row[col + 1 + k] = (u16)(STRIP_FIRST_TILE + STRIP_DIGIT + digits[k] - '0');
+        if (col + 1 + len > 32) break;
+        row[col] = STRIP_MAIN(STRIP_ITEM + i);
+        for (int k = 0; k < len; k++) row[col + 1 + k] = STRIP_MAIN(STRIP_DIGIT + digits[k] - '0');
+        col += len + 2;
     }
 }
 
@@ -480,7 +518,8 @@ static void put_rotated(u16 *gfx, int size_px, int px, int py, int angle, int pr
     if (sprite_id >= MAX_SPRITES || sx < -size_px || sy < -size_px || sx >= SCREEN_W || sy >= MAP_H)
         return;
     oamSet(&oamMain, sprite_id++, sx, sy, priority, 0,
-           size_px == 32 ? SpriteSize_32x32 : SpriteSize_16x16, SpriteColorFormat_256Color,
+           size_px == 64 ? SpriteSize_64x64 : size_px == 32 ? SpriteSize_32x32 : SpriteSize_16x16,
+           SpriteColorFormat_256Color,
            gfx, gfx_rotation_index(angle), false, false, false, false, false);
 }
 
@@ -522,12 +561,13 @@ static void draw_sprites(void) {
         }
     int tx0 = cam_x / TILE_PX, ty0 = cam_y / TILE_PX;
     /* turret heads, from the origin tile (2x2 turrets start off screen) */
-    for (int ty = ty0 - 1; ty < ty0 + VIEW_TH; ty++)
-        for (int tx = tx0 - 1; tx < tx0 + VIEW_TW; tx++) {
+    for (int ty = ty0 - 2; ty < ty0 + VIEW_TH; ty++)
+        for (int tx = tx0 - 2; tx < tx0 + VIEW_TW; tx++) {
             Tile *t = world_tile(&world, tx, ty);
             if (!t || t->part || !vram_head[t->block]) continue;
             int half = block_defs[t->block].size * TILE_PX / 2;
-            put_rotated(vram_head[t->block], SPR_UNIT_PX, tx * TILE_PX + half, ty * TILE_PX + half, t->rot, 1);
+            put_rotated(vram_head[t->block], block_defs[t->block].size == 3 ? 64 : SPR_UNIT_PX,
+                        tx * TILE_PX + half, ty * TILE_PX + half, t->rot, 1);
         }
 
     /* the bridge between two linked bridge conveyors (over other blocks);
@@ -587,7 +627,7 @@ static void draw_sprites(void) {
 /* ------------------------------------------------------------------ */
 
 static const char *rot_text[4] = { "->", "^ ", "<-", "v " };
-static const char *item_short[ITEM_COUNT] = { "", "Cu", "Pb", "Ar", "Ca", "Gr", "Si" };
+static const char *item_short[ITEM_COUNT] = { "", "Cu", "Pb", "Ar", "Ca", "Gr", "Si", "Ti", "To", "Pl", "Fa", "Pi" };
 
 /* ------------------------------------------------------------------ */
 /* Bottom screen                                                       */
@@ -648,12 +688,14 @@ static void draw_sub_layer(int screen) {
     int cat = current_category();
     for (int c = 0; c < CAT_COUNT; c++) sub_icon(PANEL_COL + c * 2, TAB_ROW, GFX_TAB + c * 2 + (c == cat));
     sub_icon(ROTATE_COL, TAB_ROW, GFX_ROTATE);
+    select_col = -1;
     for (int s = 0; s < ICON_SLOTS; s++) {
         int i = category_block(cat, s);
         if (i < 0) break;
-        int col = ICON_COL + (s % ICON_COLS) * ICON_PITCH, row = ICON_ROW + (s / ICON_COLS) * ICON_PITCH;
+        int col = ICON_COL + (s % ICON_COLS) * ICON_PITCH_X, row = ICON_ROW + (s / ICON_COLS) * ICON_PITCH;
         BlockId b = build_menu[i];
         sub_icon(col, row, gfx_icon(b, icon_state(b, i == selected)));
+        if (i == selected) { select_col = col; select_row = row; }
     }
 }
 
@@ -678,6 +720,9 @@ static void draw_sub_sprites(void) {
     oamClear(&oamSub, 0, 128);
     if (paused || tech_open || app_state != ST_GAME) return;
     int id = 0, ox = MINI_COL * 8, oy = MINI_ROW * 8;
+    if (select_col >= 0)
+        oamSet(&oamSub, id++, select_col * 8, select_row * 8, 0, 0, SpriteSize_16x16, SpriteColorFormat_256Color,
+               sub_select, -1, false, false, false, false, false);
     oamSet(&oamSub, id++, ox + cam_x / 8, oy + cam_y / 8, 0, 0, SpriteSize_32x32, SpriteColorFormat_256Color,
            sub_frame, -1, false, false, false, false, false);
     for (int i = 0; i < MAX_UNITS && id < 128; i++) {
@@ -932,13 +977,12 @@ static void draw_game_text(void) {
     cell(ICON_ROW - 1, PANEL_COL, PANEL_W, "");
     cell(PANEL_TEXT_ROW - 1, PANEL_COL, PANEL_W, category_labels[current_category()]);
     cell(PANEL_TEXT_ROW, PANEL_COL, PANEL_W, block_defs[sel].label);
+    /* the cost in up to two lines */
     cost_text(buf, sizeof(buf), block_defs[sel].cost);
-    cell(PANEL_TEXT_ROW + 1, PANEL_COL, PANEL_W, buf);
+    wrapped(PANEL_TEXT_ROW + 1, PANEL_COL, PANEL_W, buf);
     if (!world_unlocked(&world, sel)) snprintf(buf, sizeof(buf), "Bloqueado");
+    else if (sel == BLOCK_SORTER) snprintf(buf, sizeof(buf), "Filtro %s", item_defs[sorter_filter].label);
     else snprintf(buf, sizeof(buf), "Rotar %s", rot_text[rotation]);
-    cell(PANEL_TEXT_ROW + 2, PANEL_COL, PANEL_W, buf);
-    if (sel == BLOCK_SORTER) snprintf(buf, sizeof(buf), "Filtro %s", item_defs[sorter_filter].label);
-    else buf[0] = 0;
     cell(PANEL_TEXT_ROW + 3, PANEL_COL, PANEL_W, buf);
     /* panel, under the line: the block under the cursor */
     block_info(info);
@@ -1687,8 +1731,8 @@ static void handle_touch(u32 down, u32 held) {
         return;
     }
     int c = col - ICON_COL, r = row - ICON_ROW;
-    if (c < 0 || r < 0 || c % ICON_PITCH == 2 || r % ICON_PITCH == 2) return;
-    c /= ICON_PITCH;
+    if (c < 0 || r < 0 || r % ICON_PITCH == 2) return;
+    c /= ICON_PITCH_X;
     r /= ICON_PITCH;
     if (c >= ICON_COLS || r >= ICON_ROWS) return;
     int i = category_block(current_category(), r * ICON_COLS + c);

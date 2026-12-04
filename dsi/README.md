@@ -16,13 +16,16 @@ original, que usamos como base y referencia.
 
 ![Bloques de distribución, energía y la fundidora de silicio](docs/preview_blocks.png)
 
+![Las torretas nuevas en combate: rayos de Arc y Lancer, Salvo, Ripple, Fuse, Swarmer y Cyclone, y los taladros neumático y láser](docs/preview_turrets.png)
+
 *Vista previa generada en PC con el mismo código del mundo y de gráficos que usa la ROM (`make -C tests preview`).*
 
 ## Estado: pre-alfa
 
 Lo que ya funciona:
 
-- Mapa de 64x64 casillas generado por semilla: piedra, arena, arena oscura, rocas, vetas de cobre, plomo y carbón.
+- Mapa de 64x64 casillas generado por semilla: piedra, arena, arena oscura, rocas, vetas de cobre, plomo,
+  carbón, titanio y torio (estas dos, lejos del núcleo).
 - Núcleo (core shard) de 3x3 que recibe los recursos.
 - Bloques, con los costos del original:
   - **Cinta transportadora**, con las piezas curvas y en T del original (autotiling de `Autotiler.java`).
@@ -30,13 +33,18 @@ Lo que ya funciona:
   - **Enrutador**.
   - **Clasificador** (`sorter`): el item elegido sigue recto, los demás salen por los lados alternando.
     En el centro se ve el color del item configurado, como en el original.
-  - **Taladro mecánico** (2x2).
+  - **Taladro mecánico** (2x2, nivel 2), **taladro neumático** (2x2, nivel 3: también titanio) y
+    **taladro láser** (3x3, nivel 4: también torio; usa 1,1 de energía por tick). En el centro se ve el
+    color del mineral que extraen.
   - **Prensa de grafito** (2x2): 2 de carbón → 1 de grafito cada 90 ticks.
   - **Puente de cintas**: salta hasta 4 casillas por encima de lo que haya en medio. Se enlaza solo al
     colocar el segundo puente en la dirección elegida. Cada item tarda 74 ticks en cruzar, como el original.
   - **Compuerta de desborde**: manda los items de frente y, si el frente está lleno, a los lados.
     La **compuerta inversa** (`underflow-gate`) hace lo contrario.
   - **Fundidora de silicio** (2x2): 1 carbón + 2 arena → 1 silicio cada 40 ticks, con 0,5 de energía por tick.
+  - **Mezcladora de pirotita** (2x2): 1 carbón + 2 plomo + 2 arena → 1 pirotita cada 80 ticks (0,2 de energía).
+  - **Compresor de plastanio** (2x2): 2 titanio → 1 plastanio cada 60 ticks (3 de energía).
+  - **Tejedor de fase** (2x2): 4 torio + 10 arena → 1 tejido de fase cada 120 ticks (5 de energía).
   - **Generador de combustión**: quema carbón (1 cada 120 ticks) y da 1 de energía por tick, suficiente
     para dos fundidoras.
   - **Nodo de energía**: une todo lo que esté a 6 casillas o menos (hasta 10 enlaces). Los edificios
@@ -48,8 +56,21 @@ Lo que ya funciona:
     cerca de una (`FlakBulletType`) y hace daño de área en el aire.
   - **Hail** (artillería): dispara proyectiles de grafito o silicio solo a unidades de tierra; caen donde
     apuntó (`scaleLife`) y hacen daño de área al tocar el suelo.
-- Items: cobre, plomo, arena, carbón, grafito y silicio. Cadenas de producción: carbón → prensa → grafito,
-  y carbón + arena + energía → fundidora → silicio.
+- **Diez torretas más**, con los valores de `Blocks.java` (alcance, recarga, ráfagas, munición, daño):
+  - **Scorch**: lanzallamas de carbón o pirotita, corto alcance, atraviesa a los enemigos de tierra.
+  - **Arc**: rayo eléctrico (`LightningBulletType`) que salta entre enemigos; usa energía.
+  - **Lancer**: carga y dispara un láser que atraviesa hasta 4 enemigos; usa energía.
+  - **Parallax**: rayo tractor que atrae y daña a las unidades aéreas.
+  - **Segment**: defensa puntual que derriba las balas enemigas.
+  - **Salvo**: ráfagas de 4 (cobre, grafito, pirotita, silicio teledirigido, torio).
+  - **Ripple** (3x3): artillería de 4 proyectiles; el plastanio se parte en fragmentos.
+  - **Fuse** (3x3): escopeta de metralla, 3 líneas de daño instantáneo (titanio, torio).
+  - **Swarmer**: misiles de pirotita teledirigidos con daño de área.
+  - **Cyclone** (3x3): flak de plastanio contra aire y tierra, con fragmentos.
+  Las de energía van más lentas si la red no da abasto. Los rayos se dibujan con sprites rotados.
+- Items: cobre, plomo, arena, carbón, grafito, silicio, titanio, torio, plastanio, tejido de fase y
+  pirotita. Cadenas de producción: carbón → prensa → grafito, carbón + arena + energía → silicio,
+  titanio → plastanio, torio + arena → tejido de fase y carbón + plomo + arena → pirotita.
 - **Combate**:
   - Oleadas cada 2 minutos (la primera a los 4). Qué sale, cuántos y con cuánto escudo sigue los grupos
     de `Waves.java` del original para estas tres unidades:
@@ -81,8 +102,8 @@ Lo que ya funciona:
     por cobre (daño 9) o 4 por grafito (daño 18, más alcance). Gira la cabeza hacia el objetivo.
   - **Scatter**: alcance 220, recarga 18, ráfagas de 2 disparos (5 ticks entre ellos), imprecisión 17°,
     4 disparos por plomo, 40 de daño de área en radio 15. **Hail**: alcance 235, recarga 60, 2 disparos
-    por grafito o 3 por silicio (recarga ×1,2), 33 de daño de área en radio 18,75. No se portan el
-    *homing* del silicio ni el piratita ni el metavidrio y la chatarra (aún no existen esos items).
+    por grafito, 3 por silicio (recarga ×1,2, teledirigido) o 4 por pirotita, 33 de daño de área en radio
+    18,75. El metavidrio y la chatarra aún no existen.
   - Cada bloque tiene la vida del original (cinta 45, cruce 30, taladro 160, Duo 250, núcleo 1100...).
     Si destruyen el núcleo, se acaba la partida.
   - Las unidades, las cabezas de las torretas y las balas giran con la **rotación por hardware** de la DS
@@ -98,15 +119,16 @@ Lo que ya funciona:
   - Guardado automático al llegar cada oleada, como el autoguardado del original.
   - Al encender, se carga la última partida guardada.
   - El archivo se escribe primero en uno temporal, así un apagón no deja un guardado a medias. Un
-    archivo dañado o de otra versión se rechaza sin tocar la partida en curso.
+    archivo dañado o de otra versión se rechaza sin tocar la partida en curso. Las partidas de versiones
+    anteriores (desde la 4) se convierten al cargarlas.
 - **Menú de inicio**, como el del original: el logo de Mindustry sobre el mapa, que la cámara recorre
   despacio, y los botones con los iconos del juego: continuar la última partida, nueva partida, cargar,
   opciones, acerca de y salir.
 - **Opciones** (se guardan en `mindustry-dsi.cfg` en la tarjeta): volumen de los efectos, autoguardado,
   jugar con el juego en la pantalla táctil (entonces se construye tocando el mapa y arrastrando, y el
   panel pasa arriba), mostrar los FPS y la velocidad del cursor. Se abren desde el inicio o la pausa.
-- **Pantalla superior**: el juego, con scroll suave, y abajo una franja con la cantidad de cada material
-  del núcleo.
+- **Pantalla superior**: el juego, con scroll suave, y abajo una franja con los materiales que tiene el
+  núcleo (los que caben).
 - **Pantalla inferior (táctil)**:
   - **Minimapa** (izquierda) de todo el mapa, con las unidades y el recuadro de lo que se ve arriba, como
     el minimapa del original. Tocarlo o arrastrar sobre él lleva el cursor y la cámara ahí.
@@ -216,8 +238,8 @@ La lógica (`source/core`) no incluye `nds.h`, así que se prueba en PC y se pue
 
 Los gráficos salen de los sprites originales en `core/assets-raw/sprites`. `tools/convert_sprites.py`:
 
-1. Combina las capas igual que el juego: taladro = base + rotor girado + tapa + `drill-item-2` teñido
-   con el color del mineral; núcleo = `core-shard` + `core-shard-team` con el color del equipo
+1. Combina las capas igual que el juego: taladro = base + rotor girado + tapa + `drill-item-2/3` en un
+   color marcador; núcleo = `core-shard` + `core-shard-team` con el color del equipo
    (`ffd37f`); suelo + mena.
 2. Reduce de 32 a 16 píxeles por casilla. El arte de Mindustry está dibujado a escala 2x,
    así que casi no se pierde detalle.
@@ -233,12 +255,18 @@ python3 dsi/tools/convert_sprites.py
 Las animaciones (cintas y rotor del taladro) se hacen cambiando los tiles en VRAM, así que no
 cuestan nada por cada bloque en pantalla.
 
+Para que todo quepa, la pantalla superior usa dos juegos de tiles (bloques, hasta 1024; suelo, escombros
+y franja de materiales, hasta 512) y la inferior el suyo para la interfaz. Las **paletas extendidas** de la
+DS hacen el resto sin tiles extra: el color marcador del taladro se convierte en el del mineral que extrae
+(una paleta por item), y cada icono del panel tiene una sola copia que se ve normal, oscura (bloqueado) o
+iluminada (elegido) según su paleta.
+
 ## Diferencias con el original (por las limitaciones de la DSi)
 
 La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual de Java, así que:
 
 - Todo es aritmética entera, sin `float`.
-- Sin memoria dinámica: el mundo es una estructura fija de unos 92 KB.
+- Sin memoria dinámica: el mundo es una estructura fija de unos 100 KB.
 - El guardado copia esa estructura tal cual (con cabecera y suma de comprobación), en vez del formato
   por bloques de `SaveIO`; sirve solo para la misma versión del juego, no para mapas del original.
 - Cada casilla de cinta lleva un solo item, no una cola de hasta 4.
@@ -254,7 +282,9 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
   del bloque bajo el cursor.
 - Puentes: como mucho 64 en el mapa, y el buffer guarda 14 items en total (en el original, 14 en tránsito
   más 10 esperando).
-- La bala de silicio no persigue al objetivo (`homingPower`).
+- El compresor de plastanio no consume petróleo (no hay líquidos todavía); por lo mismo faltan la Wave y
+  la Tsunami. Meltdown, Spectre y Foreshadow necesitan aleación de surge, que tampoco existe aún.
+- Las balas incendiarias (pirotita) no prenden fuego, y no hay efectos de estado.
 - Los requisitos de sector del árbol (p. ej. la fundidora de silicio pide completar Frozen Forest, y la Hail, Craters) no
   están, porque no hay sectores.
 - La investigación es por partida (se guarda con ella) y no hay campaña: en el original lo investigado
@@ -267,7 +297,8 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 ## Próximos pasos
 
 1. Probar la ROM en hardware real (DSi con TWiLight Menu++) y en melonDS.
-2. Más unidades de las oleadas (mace, horizon) y más bloques (mender, muros de titanio, contenedor...).
+2. Más unidades de las oleadas (mace, horizon) y más bloques (mender, muros de titanio, contenedor,
+   líquidos para la Wave y el petróleo del plastanio...).
 3. Música.
 
 ## Licencia y créditos

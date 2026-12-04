@@ -334,25 +334,32 @@ static void target_core(World *w, Unit *u) {
 /* Bullets and damage                                                  */
 /* ------------------------------------------------------------------ */
 
-static int spawn_bullet(World *w, int32_t x, int32_t y, int angle, BulletTypeId type,
-                        TeamId team, int aim_x, int aim_y) {
+/* speed_pct: the speed in percent (velocityRnd) */
+static int spawn_bullet_scaled(World *w, int32_t x, int32_t y, int angle, BulletTypeId type,
+                               TeamId team, int aim_x, int aim_y, int speed_pct) {
     for (int i = 0; i < MAX_BULLETS; i++) {
         Bullet *b = &w->bullets[i];
         if (b->alive) continue;
         const BulletType *bt = &bullet_types[type];
+        memset(b, 0, sizeof(*b));
         b->alive = 1;
         b->type = (uint8_t)type;
         b->team = (uint8_t)team;
         b->life = (uint8_t)bt->lifetime;
         b->x = x;
         b->y = y;
-        b->vx = trig_cos(angle) * bt->speed / TRIG_ONE;
-        b->vy = -trig_sin(angle) * bt->speed / TRIG_ONE;
+        b->vx = trig_cos(angle) * bt->speed / TRIG_ONE * speed_pct / 100;
+        b->vy = -trig_sin(angle) * bt->speed / TRIG_ONE * speed_pct / 100;
         b->aim_x = (int8_t)aim_x;
         b->aim_y = (int8_t)aim_y;
         return i;
     }
     return -1;
+}
+
+static int spawn_bullet(World *w, int32_t x, int32_t y, int angle, BulletTypeId type,
+                        TeamId team, int aim_x, int aim_y) {
+    return spawn_bullet_scaled(w, x, y, angle, type, team, aim_x, aim_y, 100);
 }
 
 static void explode(World *w, Unit *u);
@@ -471,16 +478,56 @@ static void splash_units(World *w, int32_t x, int32_t y, int team, int32_t r, in
     }
 }
 
-/* Bullet.hit(): the hit effect and the splash damage */
+/* fragBullets: fragments flying off in random directions */
+static void bullet_frag(World *w, Bullet *b) {
+    const BulletType *bt = &bullet_types[b->type];
+    for (int i = 0; i < bt->frag_count; i++)
+        spawn_bullet_scaled(w, b->x, b->y, rnd(w, 256), (BulletTypeId)bt->frag, (TeamId)b->team, -1, -1,
+                            20 + rnd(w, 81));
+}
+
+/* Bullet.hit(): the hit effect, the splash damage and the fragments */
 static void bullet_hit(World *w, Bullet *b) {
     const BulletType *bt = &bullet_types[b->type];
     world_emit(EV_HIT, b->x, b->y, bt->splash_damage ? 1 : 0, 0);
     if (bt->splash_damage)
         splash_units(w, b->x, b->y, b->team, bt->splash_radius, bt->splash_damage, bt->splash_hits);
+    if (bt->frag) bullet_frag(w, b);
+}
+
+static int bullet_hits_unit(const Bullet *b, const Unit *u, int hits) {
+    return u->alive && u->team != b->team && (hits & (unit_defs[u->type].flying ? HITS_AIR : HITS_GROUND));
+}
+
+/* homingPower: turns towards the closest enemy it can hurt in homingRange */
+static void bullet_home(World *w, Bullet *b, const BulletType *bt) {
+    int hits = bt->hits | bt->splash_hits;
+    Unit *best = 0;
+    int32_t best_d = bt->homing_range * bt->homing_range;
+    for (int i = 0; i < MAX_UNITS; i++) {
+        Unit *u = &w->units[i];
+        if (!bullet_hits_unit(b, u, hits)) continue;
+        int32_t d = dist2(u->x, u->y, b->x, b->y);
+        if (d < best_d) { best_d = d; best = u; }
+    }
+    if (!best) return;
+    int32_t speed = isqrt((uint32_t)(b->vx * b->vx + b->vy * b->vy));
+    int cur = angle_to(0, 0, b->vx, b->vy);
+    /* homingPower: moveToward the wanted angle by homingPower * 50 degrees a tick */
+    int want = angle_to(b->x, b->y, best->x, best->y);
+    int max = bt->homing * 50 * 256 / 360 / 100;
+    if (max < 1) max = 1;
+    int step = (int8_t)(uint8_t)(want - cur);
+    if (step > max) step = max;
+    if (step < -max) step = -max;
+    int a = (cur + step) & 255;
+    b->vx = trig_cos(a) * speed / TRIG_ONE;
+    b->vy = -trig_sin(a) * speed / TRIG_ONE;
 }
 
 static void bullet_update(World *w, Bullet *b) {
     const BulletType *bt = &bullet_types[b->type];
+    if (bt->homing && bt->homing_range) bullet_home(w, b, bt);
     b->x += b->vx;
     b->y += b->vy;
     if (b->x < 0 || b->y < 0 || b->x >= MAP_W_SUB || b->y >= MAP_H_SUB) {
@@ -488,16 +535,17 @@ static void bullet_update(World *w, Bullet *b) {
         return;
     }
     if (--b->life == 0) {
-        /* despawnHit: bullets with splash damage explode where they end */
+        /* despawnHit: bullets with splash damage or fragments explode where they end */
         b->alive = 0;
-        if (bt->splash_damage) bullet_hit(w, b);
+        if (bt->splash_damage || bt->frag) bullet_hit(w, b);
         return;
     }
     if (bt->flak && b->life > FLAK_DELAY && b->life % FLAK_INTERVAL == 0) {
+        int32_t range = bt->explode_range ? bt->explode_range : FLAK_EXPLODE_RANGE;
         for (int i = 0; i < MAX_UNITS; i++) {
             Unit *u = &w->units[i];
-            if (!u->alive || u->team == b->team || !unit_defs[u->type].flying) continue;
-            int32_t r = FLAK_EXPLODE_RANGE + unit_defs[u->type].hit_size / 2;
+            if (!bullet_hits_unit(b, u, bt->splash_hits)) continue;
+            int32_t r = range + unit_defs[u->type].hit_size / 2;
             if (dist2(u->x, u->y, b->x, b->y) < r * r) {
                 b->life = FLAK_DELAY;   /* primed */
                 break;
@@ -506,15 +554,22 @@ static void bullet_update(World *w, Bullet *b) {
     }
     for (int i = 0; bt->hits && i < MAX_UNITS; i++) {
         Unit *u = &w->units[i];
-        if (!u->alive || u->team == b->team) continue;
-        if (!(bt->hits & (unit_defs[u->type].flying ? HITS_AIR : HITS_GROUND))) continue;
-        int r = hit_radius(u);
-        if (dist2(u->x, u->y, b->x, b->y) < r * r) {
-            b->alive = 0;
+        if (!bullet_hits_unit(b, u, bt->hits)) continue;
+        int r = bt->hit_size ? unit_defs[u->type].hit_size / 2 + bt->hit_size / 2 : hit_radius(u);
+        if (dist2(u->x, u->y, b->x, b->y) >= r * r) continue;
+        if (bt->pierce) {
+            uint32_t *mask = i < 32 ? &b->hit_lo : &b->hit_hi;
+            uint32_t bit = 1u << (i & 31);
+            if (*mask & bit) continue;
+            *mask |= bit;
             damage_unit(w, u, bt->damage);
-            bullet_hit(w, b);
-            return;
+            world_emit(EV_HIT, b->x, b->y, 0, 0);
+            continue;
         }
+        b->alive = 0;
+        damage_unit(w, u, bt->damage);
+        bullet_hit(w, b);
+        return;
     }
     if (b->team == TEAM_CRUX) {
         int tx = b->x / SUB_PER_TILE, ty = b->y / SUB_PER_TILE;
@@ -967,87 +1022,311 @@ int world_unit_count(const World *w, TeamId team) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Item turrets (ItemTurret): duo, scatter, hail                       */
+/* Turrets: item turrets (ItemTurret), power turrets (PowerTurret:     */
+/* lightning, laser), the tractor beam and point defense               */
 /* ------------------------------------------------------------------ */
 
-/* Tile state of a turret (origin tile): slot_item[0], [1], [3] ammo (see
- * TurretDef), [2] target unit + 1; slot_time[0] retarget timer, [1] next
- * barrel, [2] ticks to the next shot of a salvo, [3] shots left in it. */
-static int total_ammo(const Tile *t) { return t->slot_item[0] + t->slot_item[1] + t->slot_item[3]; }
+/* Tile state of a turret (origin tile): ammo slots 0..3 in slot_item,
+ * slot 4 in `progress`; aux = target (unit + 1, bullet + 1 for point
+ * defense); item = ammo entry of the salvo being fired; timer = reload
+ * x100; slot_time[0] retarget timer, [1] next barrel, [2] ticks to the
+ * next shot of a salvo, [3] shots left in it. */
+static int ammo_count(const Tile *t, int slot) { return slot < 4 ? t->slot_item[slot] : t->progress; }
+
+static void ammo_add(Tile *t, int slot, int n) {
+    if (slot < 4) t->slot_item[slot] = (uint8_t)(t->slot_item[slot] + n);
+    else t->progress = (uint8_t)(t->progress + n);
+}
+
+static int total_ammo(const Tile *t) {
+    return t->slot_item[0] + t->slot_item[1] + t->slot_item[2] + t->slot_item[3] + t->progress;
+}
+
+static int ammo_multiplier(const TurretDef *def, const TurretAmmo *a) {
+    return def->kind == TURRET_SHRAPNEL ? shrapnel_types[a->bullet].ammo_multiplier
+                                        : bullet_types[a->bullet].ammo_multiplier;
+}
+
+static int ammo_reload(const TurretDef *def, const TurretAmmo *a) {
+    if (!a) return 100;
+    return def->kind == TURRET_SHRAPNEL ? shrapnel_types[a->bullet].reload_percent
+                                        : bullet_types[a->bullet].reload_percent;
+}
 
 int turret_accept(Tile *t, ItemId item, int commit) {
     const TurretDef *def = turret_def(t->block);
     if (!def || item == ITEM_NONE) return 0;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < TURRET_AMMO_KINDS; i++) {
         const TurretAmmo *a = &def->ammo[i];
-        if (a->item != item) continue;
-        int mult = bullet_types[a->bullet].ammo_multiplier;
+        if (!a->item || a->item != item) continue;
+        int mult = ammo_multiplier(def, a);
         if (total_ammo(t) + mult > def->max_ammo) return 0;
-        if (commit) t->slot_item[a->slot] = (uint8_t)(t->slot_item[a->slot] + mult);
+        if (commit) ammo_add(t, a->slot, mult);
         return 1;
     }
     return 0;
 }
 
-/* the ammo a turret shoots now: the first kind it has, by preference */
-static const TurretAmmo *peek_ammo(const TurretDef *def, const Tile *t) {
-    for (int i = 0; i < 3; i++)
-        if (def->ammo[i].item && t->slot_item[def->ammo[i].slot]) return &def->ammo[i];
-    return 0;
+static int per_shot(const TurretDef *def) { return def->ammo_per_shot ? def->ammo_per_shot : 1; }
+
+/* the ammo a turret shoots now: the first kind it has enough of, by
+ * preference (index in def->ammo, or -1) */
+static int peek_ammo(const TurretDef *def, const Tile *t) {
+    for (int i = 0; i < TURRET_AMMO_KINDS; i++)
+        if (def->ammo[i].item && ammo_count(t, def->ammo[i].slot) >= per_shot(def)) return i;
+    return -1;
 }
 
-static int can_target(const TurretDef *def, const Unit *u) {
-    return def->targets & (unit_defs[u->type].flying ? HITS_AIR : HITS_GROUND);
+static void use_ammo(const TurretDef *def, Tile *t, const TurretAmmo *a) {
+    int n = per_shot(def);
+    if (ammo_count(t, a->slot) < n) n = ammo_count(t, a->slot);
+    ammo_add(t, a->slot, -n);
 }
 
-/* one bullet from the barrel; uses one ammo */
+static int is_flying(const Unit *u) { return unit_defs[u->type].flying; }
+static int hits_unit(int hits, const Unit *u) { return hits & (is_flying(u) ? HITS_AIR : HITS_GROUND); }
+
+static int can_target(const TurretDef *def, const Unit *u) { return hits_unit(def->targets, u); }
+
+/* Damage.collideLine(): units of other teams touching a line, the closest
+ * first, at most `cap` (0 = all) */
+static void line_damage(World *w, int32_t x, int32_t y, int angle, int32_t length, int damage,
+                        int hits, int cap, int32_t width) {
+    int32_t cx = trig_cos(angle), cy = -trig_sin(angle);
+    uint64_t done = 0;
+    for (int n = 0; cap == 0 || n < cap; n++) {
+        int best = -1;
+        int32_t best_t = length + 1;
+        for (int i = 0; i < MAX_UNITS; i++) {
+            Unit *u = &w->units[i];
+            if (!u->alive || u->team == TEAM_SHARDED || !hits_unit(hits, u) || (done >> i & 1)) continue;
+            int32_t dx = u->x - x, dy = u->y - y;
+            int32_t along = (dx * cx + dy * cy) / TRIG_ONE;
+            int32_t across = (dx * cy - dy * cx) / TRIG_ONE;
+            int32_t r = unit_defs[u->type].hit_size / 2 + width / 2;
+            if (along < -r || along > length + r || across > r || across < -r) continue;
+            if (along < best_t) { best_t = along; best = i; }
+        }
+        if (best < 0) break;
+        done |= (uint64_t)1 << best;
+        damage_unit(w, &w->units[best], damage);
+    }
+}
+
+/* Lightning.create(): a jagged line of length / 2 steps; every step hurts
+ * the units it touches (once each) and jumps to the furthest unit within
+ * hitRange (30), or goes on turning by up to 20 degrees */
+#define LIGHTNING_HIT_RANGE WU(30)
+static void lightning(World *w, int32_t x, int32_t y, int angle, int damage, int length, int hits, int pierce_cap) {
+    uint64_t hurt = 0;
+    int chained = 0;
+    int32_t px = x, py = y;
+    for (int i = 0; i < length / 2; i++) {
+        int32_t lx = x + rnd(w, WU(6) + 1) - WU(3), ly = y + rnd(w, WU(6) + 1) - WU(3);
+        if (i > 0) world_emit_beam(BEAM_LIGHTNING, px, py, lx, ly);
+        px = lx;
+        py = ly;
+        for (int k = 0; k < MAX_UNITS; k++) {
+            Unit *u = &w->units[k];
+            if (!u->alive || u->team == TEAM_SHARDED || !hits_unit(hits, u) || (hurt >> k & 1)) continue;
+            int32_t r = unit_defs[u->type].hit_size / 2 + WU(2);
+            if (dist2(u->x, u->y, x, y) < r * r) { hurt |= (uint64_t)1 << k; damage_unit(w, u, damage); }
+        }
+        if (pierce_cap && chained >= pierce_cap) break;
+        /* the furthest unit not chained yet in a hitRange box around the point */
+        int best = -1;
+        int32_t best_d = -1;
+        for (int k = 0; k < MAX_UNITS && chained < 8; k++) {
+            Unit *u = &w->units[k];
+            if (!u->alive || u->team == TEAM_SHARDED || !hits_unit(hits, u) || (hurt >> k & 1)) continue;
+            int32_t dx = u->x - x, dy = u->y - y;
+            if (dx > LIGHTNING_HIT_RANGE / 2 || dx < -LIGHTNING_HIT_RANGE / 2 ||
+                dy > LIGHTNING_HIT_RANGE / 2 || dy < -LIGHTNING_HIT_RANGE / 2) continue;
+            int32_t d = dx * dx + dy * dy;
+            if (d > best_d) { best_d = d; best = k; }
+        }
+        if (best >= 0) {
+            chained++;
+            x = w->units[best].x;
+            y = w->units[best].y;
+        } else {
+            angle += rnd(w, 2 * 14 + 1) - 14;   /* random.range(20 degrees) */
+            x += trig_cos(angle) * (LIGHTNING_HIT_RANGE / 2) / TRIG_ONE;
+            y -= trig_sin(angle) * (LIGHTNING_HIT_RANGE / 2) / TRIG_ONE;
+        }
+    }
+}
+
+/* one shot from the current barrel at angle rot + offset */
 static void turret_fire(World *w, Tile *t, const TurretDef *def, const TurretAmmo *ammo,
-                        int32_t cx, int32_t cy, int32_t ax, int32_t ay) {
+                        int32_t cx, int32_t cy, int32_t ax, int32_t ay, int offset) {
     int32_t bx = cx + trig_cos(t->rot) * def->shoot_y / TRIG_ONE;
     int32_t by = cy - trig_sin(t->rot) * def->shoot_y / TRIG_ONE;
-    if (def->alternate) {
-        /* ShootAlternate: barrels to the left and right of the head */
-        int side = t->slot_time[1] ? 1 : -1;
+    if (def->barrels) {
+        /* ShootAlternate / ShootBarrel: the barrels take turns */
+        int side = def->barrel_x[t->slot_time[1] % def->barrels];
         int perp = t->rot - 64;
-        bx += side * trig_cos(perp) * def->alternate / TRIG_ONE;
-        by -= side * trig_sin(perp) * def->alternate / TRIG_ONE;
-        t->slot_time[1] ^= 1;
+        bx += trig_cos(perp) * side / TRIG_ONE;
+        by -= trig_sin(perp) * side / TRIG_ONE;
+        t->slot_time[1] = (uint8_t)((t->slot_time[1] + 1) % def->barrels);
     }
-    int angle = t->rot;
+    int angle = t->rot + offset;
     if (def->inaccuracy) angle += rnd(w, 2 * def->inaccuracy + 1) - def->inaccuracy;
-    int bi = spawn_bullet(w, bx, by, angle & 255, (BulletTypeId)ammo->bullet, TEAM_SHARDED, -1, -1);
-    const BulletType *bt = &bullet_types[ammo->bullet];
-    if (bi >= 0 && bt->scale_life) {
-        /* scaleLife: the shell comes down where the turret aimed */
-        int32_t d = isqrt((uint32_t)dist2(bx, by, ax, ay));
-        int life = d / bt->speed;
-        if (life < 1) life = 1;
-        if (life < w->bullets[bi].life) w->bullets[bi].life = (uint8_t)life;
+    angle &= 255;
+    switch (def->kind) {
+        case TURRET_LIGHTNING:
+            lightning(w, bx, by, angle, def->damage, def->length, def->targets, 5);
+            break;
+        case TURRET_LASER: {
+            int32_t ex = bx + trig_cos(angle) * (def->length / 16) / TRIG_ONE * 16;
+            int32_t ey = by - trig_sin(angle) * (def->length / 16) / TRIG_ONE * 16;
+            line_damage(w, bx, by, angle, def->length, def->damage, def->targets, 4, WU(4));
+            world_emit_beam(BEAM_LASER, bx, by, ex, ey);
+            break;
+        }
+        case TURRET_SHRAPNEL: {
+            const ShrapnelType *st = &shrapnel_types[ammo->bullet];
+            int32_t ex = bx + trig_cos(angle) * (st->length / 16) / TRIG_ONE * 16;
+            int32_t ey = by - trig_sin(angle) * (st->length / 16) / TRIG_ONE * 16;
+            line_damage(w, bx, by, angle, st->length, st->damage, def->targets, 0, WU(4));
+            world_emit_beam(BEAM_SHRAPNEL, bx, by, ex, ey);
+            break;
+        }
+        default: {
+            const BulletType *bt = &bullet_types[ammo->bullet];
+            /* velocityRnd: the speed is scaled by 1 - rnd .. 1 */
+            int speed_pct = def->velocity_rnd ? 100 - rnd(w, def->velocity_rnd + 1) : 100;
+            int bi = spawn_bullet_scaled(w, bx, by, angle, (BulletTypeId)ammo->bullet, TEAM_SHARDED, -1, -1, speed_pct);
+            if (bi >= 0 && bt->scale_life) {
+                /* scaleLife: the shell comes down where the turret aimed,
+                 * between minRange and the range */
+                int32_t d = isqrt((uint32_t)dist2(bx, by, ax, ay));
+                if (d < def->min_range) d = def->min_range;
+                if (d > def->range) d = def->range;
+                int life = d / bt->speed;
+                w->bullets[bi].life = (uint8_t)(life < 1 ? 1 : life > 255 ? 255 : life);
+            }
+            if (def->ammo_each) use_ammo(def, t, ammo);
+            break;
+        }
     }
     world_emit(EV_SHOOT, bx, by, UNIT_TYPE_COUNT, t->block);
-    t->slot_item[ammo->slot]--;
+}
+
+/* TractorBeamTurret: pulls the closest air unit in and hurts it slowly */
+static void tractor_update(World *w, Tile *t, const TurretDef *def, int x, int y, int32_t cx, int32_t cy) {
+    Unit *target = t->aux ? &w->units[t->aux - 1] : 0;
+    if (++t->slot_time[0] >= 5 || (target && !target->alive)) {
+        t->slot_time[0] = 0;
+        target = 0;
+        t->aux = 0;
+        int32_t best = def->range * def->range;
+        for (int i = 0; i < MAX_UNITS; i++) {
+            Unit *u = &w->units[i];
+            if (!u->alive || u->team == TEAM_SHARDED || !can_target(def, u)) continue;
+            int32_t d = dist2(cx, cy, u->x, u->y);
+            if (d <= best) { best = d; target = u; t->aux = (uint8_t)(i + 1); }
+        }
+    }
+    if (!target) return;
+    int32_t r = def->range + unit_defs[target->type].hit_size / 2;
+    int32_t d2 = dist2(cx, cy, target->x, target->y);
+    if (!target->alive || d2 > r * r) { t->aux = 0; return; }
+    int eff = world_power_use(w, x, y, def->power);
+    if (eff <= 2) return;
+    int aim = angle_to(cx, cy, target->x, target->y);
+    t->rot = turn_towards(t->rot, aim, def->rotate_speed * eff / 100 + 1);
+    if (angle_diff(t->rot, aim) > def->shoot_cone) return;
+    /* damageContinuousPierce: x100 in timer */
+    t->timer = (uint16_t)(t->timer + def->damage * eff / 100);
+    if (t->timer >= 100) {
+        damage_unit(w, target, t->timer / 100);
+        t->timer %= 100;
+    }
+    if (!target->alive) { t->aux = 0; return; }
+    /* impulseNet((force + (1 - dst / range) * scaledForce) * efficiency)
+     * on a unit of mass hitSize^2 * pi */
+    int32_t d = isqrt((uint32_t)d2);
+    int32_t force = (def->force + (def->range - d) * def->scaled_force / def->range) * eff / 100;   /* x100 wu */
+    int32_t hs = unit_defs[target->type].hit_size / 32;   /* wu */
+    int32_t mass = hs * hs * 314 / 100;
+    if (mass < 1) mass = 1;
+    int32_t dv = force * 32 / 100 / mass;   /* sub per tick */
+    if (dv < 1) dv = 1;
+    if (d > 0) {
+        target->vx = (int16_t)(target->vx + (cx - target->x) * dv / d);
+        target->vy = (int16_t)(target->vy + (cy - target->y) * dv / d);
+    }
+    int32_t hx = cx + trig_cos(t->rot) * def->shoot_y / TRIG_ONE, hy = cy - trig_sin(t->rot) * def->shoot_y / TRIG_ONE;
+    world_emit_beam(BEAM_TRACTOR, hx, hy, target->x, target->y);
+}
+
+/* PointDefenseTurret: shoots down enemy bullets (bulletDamage more than
+ * any of them: they are removed) */
+static void point_update(World *w, Tile *t, const TurretDef *def, int x, int y, int32_t cx, int32_t cy) {
+    Bullet *target = t->aux ? &w->bullets[t->aux - 1] : 0;
+    int32_t range2 = def->range * def->range;
+    if (target && (!target->alive || target->team == TEAM_SHARDED || dist2(cx, cy, target->x, target->y) > range2)) {
+        target = 0;
+        t->aux = 0;
+    }
+    if (++t->slot_time[0] >= 5 || !target) {   /* retargetTime 5 */
+        t->slot_time[0] = 0;
+        int32_t best = range2;
+        for (int i = 0; i < MAX_BULLETS; i++) {
+            Bullet *b = &w->bullets[i];
+            if (!b->alive || b->team == TEAM_SHARDED) continue;
+            int32_t d = dist2(cx, cy, b->x, b->y);
+            if (d <= best) { best = d; target = b; t->aux = (uint8_t)(i + 1); }
+        }
+    }
+    int full = def->reload * 100;
+    if (!target) {
+        if (t->timer < full) t->timer = (uint16_t)(t->timer + world_power_use(w, x, y, def->power));
+        return;
+    }
+    int eff = world_power_use(w, x, y, def->power);
+    t->timer = (uint16_t)(t->timer + eff > full ? full : t->timer + eff);
+    int aim = angle_to(cx, cy, target->x, target->y);
+    t->rot = turn_towards(t->rot, aim, def->rotate_speed);
+    if (t->timer < full || angle_diff(t->rot, aim) > def->shoot_cone) return;
+    if (bullet_types[target->type].damage <= def->damage) target->alive = 0;
+    int32_t hx = cx + trig_cos(t->rot) * def->shoot_y / TRIG_ONE, hy = cy - trig_sin(t->rot) * def->shoot_y / TRIG_ONE;
+    world_emit_beam(BEAM_POINT, hx, hy, target->x, target->y);
+    world_emit(EV_HIT, target->x, target->y, 0, 0);
+    world_emit(EV_SHOOT, hx, hy, UNIT_TYPE_COUNT, t->block);
+    t->aux = 0;
+    t->timer = 0;
 }
 
 void turret_update(World *w, Tile *t, int x, int y) {
     const TurretDef *def = turret_def(t->block);
-    const TurretAmmo *ammo = peek_ammo(def, t);
-    if (!ammo) { t->slot_time[3] = 0; return; }
-    const BulletType *bt = &bullet_types[ammo->bullet];
-    int32_t range = def->range + bt->range_change;
     int32_t half = block_defs[t->block].size * HALF_TILE;
     int32_t cx = x * SUB_PER_TILE + half, cy = y * SUB_PER_TILE + half;
+    if (def->kind == TURRET_TRACTOR) { tractor_update(w, t, def, x, y, cx, cy); return; }
+    if (def->kind == TURRET_POINT) { point_update(w, t, def, x, y, cx, cy); return; }
 
-    /* reload builds up while there is ammo */
-    int full = def->reload * 100;
-    t->timer = (uint16_t)(t->timer + bt->reload_percent > full ? full : t->timer + bt->reload_percent);
+    int power = def->power != 0;
+    int ai = -1;
+    if (!power) {
+        ai = t->slot_time[3] ? t->item : peek_ammo(def, t);
+        if (ai < 0) { t->slot_time[3] = 0; return; }
+    }
+    const TurretAmmo *ammo = ai >= 0 ? &def->ammo[ai] : 0;
+    int lead_speed = 0;
+    int32_t range = def->range;
+    if (ammo && def->kind == TURRET_ITEM) {
+        lead_speed = bullet_types[ammo->bullet].speed;
+        range += bullet_types[ammo->bullet].range_change;
+    }
 
     /* target: the closest enemy unit in range that it can shoot at,
      * searched every 20 ticks */
-    Unit *target = t->slot_item[2] ? &w->units[t->slot_item[2] - 1] : 0;
+    Unit *target = t->aux && t->aux <= MAX_UNITS ? &w->units[t->aux - 1] : 0;
     if (target && (!target->alive || target->team == TEAM_SHARDED || !can_target(def, target) ||
                    dist2(cx, cy, target->x, target->y) > range * range)) {
         target = 0;
-        t->slot_item[2] = 0;
+        t->aux = 0;
     }
     if (++t->slot_time[0] >= RETARGET_TIME || !target) {
         t->slot_time[0] = 0;
@@ -1056,16 +1335,34 @@ void turret_update(World *w, Tile *t, int x, int y) {
             Unit *u = &w->units[i];
             if (!u->alive || u->team == TEAM_SHARDED || !can_target(def, u)) continue;
             int32_t d = dist2(cx, cy, u->x, u->y);
-            if (d <= best) { best = d; target = u; t->slot_item[2] = (uint8_t)(i + 1); }
+            if (d <= best) { best = d; target = u; t->aux = (uint8_t)(i + 1); }
         }
     }
-    int32_t ax = cx, ay = cy;
-    if (target) lead(cx, cy, target, bt->speed, &ax, &ay);
 
-    /* the rest of a salvo (shoot.shots, shotDelay apart) */
+    /* reload builds up while there is ammo (power turrets: as fast as
+     * their power allows, and they only use it while busy) */
+    int full = def->reload * 100;
+    int eff = 100;
+    if (power) {
+        if (!target && t->timer >= full && !t->slot_time[3]) return;
+        eff = world_power_use(w, x, y, def->power);
+    }
+    int step = ammo_reload(def, ammo) * eff / 100;
+    t->timer = (uint16_t)(t->timer + step > full ? full : t->timer + step);
+
+    int32_t ax = cx, ay = cy;
+    if (target) {
+        if (lead_speed) lead(cx, cy, target, lead_speed, &ax, &ay);
+        else { ax = target->x; ay = target->y; }
+    }
+
+    /* the rest of a salvo (shoot.shots, shotDelay apart), or the shot after
+     * the lancer's charge (it does not turn meanwhile) */
     if (t->slot_time[3]) {
-        if (--t->slot_time[2] == 0) {
-            turret_fire(w, t, def, ammo, cx, cy, ax, ay);
+        if (t->slot_time[2] > 0) t->slot_time[2]--;
+        if (t->slot_time[2] == 0) {
+            if (power && eff < 100 && rnd(w, 100) >= eff) { t->slot_time[2] = 1; return; }
+            turret_fire(w, t, def, ammo, cx, cy, ax, ay, 0);
             if (--t->slot_time[3]) t->slot_time[2] = def->shot_delay;
         }
         return;
@@ -1076,10 +1373,25 @@ void turret_update(World *w, Tile *t, int x, int y) {
     t->rot = turn_towards(t->rot, aim, def->rotate_speed);
     if (t->timer < full || angle_diff(t->rot, aim) > def->shoot_cone) return;
 
-    turret_fire(w, t, def, ammo, cx, cy, ax, ay);
     t->timer = 0;
-    if (def->shots > 1) {
-        t->slot_time[3] = (uint8_t)(def->shots - 1);
+    t->item = (uint8_t)(ai < 0 ? 0 : ai);
+    if (ammo && !def->ammo_each) use_ammo(def, t, ammo);
+    int shots = def->shots ? def->shots : 1;
+    if (def->first_delay) {
+        t->slot_time[3] = (uint8_t)shots;
+        t->slot_time[2] = def->first_delay;
+        world_emit(EV_SHOOT, cx, cy, UNIT_TYPE_COUNT, t->block);   /* the charge begins */
+        return;
+    }
+    if (def->spread || def->shot_delay == 0) {
+        /* ShootSpread, or all the shots at once */
+        for (int i = 0; i < shots; i++)
+            turret_fire(w, t, def, ammo, cx, cy, ax, ay, def->spread * (2 * i - (shots - 1)) / 2);
+        return;
+    }
+    turret_fire(w, t, def, ammo, cx, cy, ax, ay, 0);
+    if (shots > 1) {
+        t->slot_time[3] = (uint8_t)(shots - 1);
         t->slot_time[2] = def->shot_delay;
     }
 }

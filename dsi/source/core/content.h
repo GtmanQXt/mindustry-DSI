@@ -22,10 +22,13 @@ typedef enum {
     ITEM_COAL,
     ITEM_GRAPHITE,    /* crafted only, like everything after it (drills never mine them) */
     ITEM_SILICON,
+    ITEM_TITANIUM,    /* mined (hardness 3: pneumatic drill) */
+    ITEM_THORIUM,     /* mined (hardness 4: laser drill) */
+    ITEM_PLASTANIUM,
+    ITEM_PHASE_FABRIC,
+    ITEM_PYRATITE,
     ITEM_COUNT
 } ItemId;
-
-#define ITEM_MINABLE_COUNT (ITEM_GRAPHITE - 1)  /* copper, lead, sand, coal */
 
 typedef enum {
     FLOOR_STONE = 0,
@@ -39,6 +42,8 @@ typedef enum {
     ORE_COPPER,
     ORE_LEAD,
     ORE_COAL,
+    ORE_TITANIUM,
+    ORE_THORIUM,
     ORE_COUNT
 } OreId;
 
@@ -64,6 +69,21 @@ typedef enum {
     BLOCK_SILICON_SMELTER,   /* 2x2, coal + 2 sand + power -> silicon */
     BLOCK_SCATTER,    /* 2x2 turret, air only: flak from lead */
     BLOCK_HAIL,       /* artillery turret, ground only: graphite or silicon shells */
+    BLOCK_PNEUMATIC_DRILL,   /* 2x2, tier 3 (titanium) */
+    BLOCK_LASER_DRILL,       /* 3x3, tier 4 (thorium), needs power */
+    BLOCK_PYRATITE_MIXER,    /* 2x2: coal + 2 lead + 2 sand + power -> pyratite */
+    BLOCK_PLASTANIUM_COMPRESSOR, /* 2x2: 2 titanium + power -> plastanium */
+    BLOCK_PHASE_WEAVER,      /* 2x2: 4 thorium + 10 sand + power -> phase fabric */
+    BLOCK_SCORCH,     /* flamethrower, coal */
+    BLOCK_ARC,        /* lightning, power */
+    BLOCK_LANCER,     /* 2x2, charged laser, power */
+    BLOCK_PARALLAX,   /* 2x2, tractor beam on air units, power */
+    BLOCK_SEGMENT,    /* 2x2, point defense: shoots down bullets, power */
+    BLOCK_SALVO,      /* 2x2, salvos of 4 */
+    BLOCK_RIPPLE,     /* 3x3, artillery, 4 shells */
+    BLOCK_FUSE,       /* 3x3, shrapnel, titanium or thorium */
+    BLOCK_SWARMER,    /* 2x2, homing missiles, pyratite */
+    BLOCK_CYCLONE,    /* 3x3, flak, plastanium */
     BLOCK_COUNT
 } BlockId;
 
@@ -85,6 +105,7 @@ typedef struct {
     uint32_t color;       /* 0xRRGGBB, from Items.java */
     uint8_t hardness;     /* from Items.java, slows drills down */
     uint8_t flammability; /* x100, burned by combustion generators */
+    uint8_t minable;      /* found as ore or floor (drills, the ship) */
 } ItemDef;
 
 extern const BlockDef block_defs[BLOCK_COUNT];
@@ -129,7 +150,7 @@ extern const uint8_t item_tech_parent[ITEM_COUNT];   /* TechContent; 0 = not in 
 TechContent tech_parent(TechContent c);
 /* The tree's nodes in the original's order (the core first): children are
  * laid out in this order. */
-#define TECH_NODE_COUNT 24
+#define TECH_NODE_COUNT 44
 extern const TechContent tech_order[TECH_NODE_COUNT];
 /* Item.cost x10 (copper 0.5, lead 0.7...): weighs each item in the
  * research progress percentage */
@@ -137,6 +158,27 @@ extern const uint8_t item_research_weight[ITEM_COUNT];
 
 /* Item a drill extracts from a floor/ore combination (ITEM_NONE if nothing). */
 ItemId content_drop(FloorId floor, OreId ore);
+
+/* Drills (Drill.java): tier = hardest item mined, drillTime, power use
+ * (hundredths per tick, 0 = none) */
+typedef struct {
+    uint8_t tier;
+    uint16_t drill_time;
+    uint16_t power;
+} DrillDef;
+const DrillDef *drill_def(int block);    /* NULL if not a drill */
+
+/* GenericCrafter: inputs (up to 3 items), power, craft time, output item.
+ * The origin tile keeps the inputs in slot_item[0..2], the output in
+ * slot_item[3] and the craft progress in timer. */
+typedef struct {
+    uint8_t in_item[3], in_amount[3];
+    uint16_t power;       /* hundredths per tick */
+    uint16_t craft_time;
+    uint8_t out_item;
+    uint8_t capacity;     /* itemCapacity */
+} CrafterDef;
+const CrafterDef *crafter_def(int block);  /* NULL for other blocks */
 
 /* Simulation constants (ticks are 1/60 s, like the original). */
 #define PROGRESS_MAX        64   /* conveyor progress units per tile */
@@ -194,6 +236,22 @@ typedef enum {
     BULLET_FLAK_LEAD,     /* scatter + lead: FlakBulletType */
     BULLET_SHELL_GRAPHITE,/* hail + graphite: ArtilleryBulletType */
     BULLET_SHELL_SILICON, /* hail + silicon */
+    BULLET_SHELL_PYRATITE,/* hail + pyratite */
+    BULLET_FLAME_COAL,    /* scorch: short, piercing, ground only */
+    BULLET_FLAME_PYRATITE,
+    BULLET_SALVO_COPPER,
+    BULLET_SALVO_GRAPHITE,
+    BULLET_SALVO_PYRATITE,
+    BULLET_SALVO_SILICON,
+    BULLET_SALVO_THORIUM,
+    BULLET_RIPPLE_GRAPHITE,
+    BULLET_RIPPLE_SILICON,
+    BULLET_RIPPLE_PYRATITE,
+    BULLET_RIPPLE_PLASTANIUM,
+    BULLET_FRAG_RIPPLE,   /* plastanium shell fragments */
+    BULLET_MISSILE_PYRATITE, /* swarmer */
+    BULLET_FLAK_PLASTANIUM,  /* cyclone */
+    BULLET_FRAG_CYCLONE,
     BULLET_TYPE_COUNT
 } BulletTypeId;
 
@@ -212,8 +270,15 @@ typedef struct {
     uint8_t splash_hits;  /* HITS_*: units its splash damage reaches */
     int splash_damage;
     int splash_radius;    /* sub */
-    uint8_t flak;         /* FlakBulletType: explodes near air units */
+    uint8_t flak;         /* FlakBulletType: explodes near units it can hit (splash_hits) */
     uint8_t scale_life;   /* ArtilleryBulletType: lands where it was aimed */
+    uint8_t pierce;       /* goes through units, hitting each once */
+    uint8_t homing;       /* homingPower x100 */
+    int homing_range;     /* sub */
+    int hit_size;         /* sub, 0 = the default */
+    int explode_range;    /* flak, sub (0 = FLAK_EXPLODE_RANGE) */
+    uint8_t frag;         /* BulletTypeId of fragments (0 = none) */
+    uint8_t frag_count;
 } BulletType;
 
 extern const BulletType bullet_types[BULLET_TYPE_COUNT];
@@ -224,17 +289,31 @@ extern const BulletType bullet_types[BULLET_TYPE_COUNT];
 #define FLAK_INTERVAL      6
 #define FLAK_DELAY         5
 
-/* Item turrets (ItemTurret): duo, scatter, hail. Ammo is kept in
- * Tile.slot_item[slot] of the origin tile (slots 0, 1 and 3: [2] is the
- * target), the strongest ammo first. */
-typedef struct {
-    uint8_t item;         /* ItemId, ITEM_NONE = unused entry */
-    uint8_t bullet;       /* BulletTypeId */
-    uint8_t slot;
-} TurretAmmo;
+/* Turrets. Item turrets (ItemTurret) keep their ammo in the origin tile:
+ * ammo slot 0..3 in slot_item[0..3], slot 4 in `progress`; `aux` is the
+ * target (unit + 1, or bullet + 1 for point defense). The strongest ammo
+ * is used first. Power turrets shoot their own kind of shot. */
+typedef enum {
+    TURRET_ITEM = 0,
+    TURRET_LIGHTNING,     /* arc: LightningBulletType */
+    TURRET_LASER,         /* lancer: LaserBulletType, after a charge */
+    TURRET_TRACTOR,       /* parallax: TractorBeamTurret */
+    TURRET_POINT,         /* segment: PointDefenseTurret */
+    TURRET_SHRAPNEL       /* fuse: item turret whose ammo is ShrapnelBulletType */
+} TurretKind;
 
 typedef struct {
+    uint8_t item;         /* ItemId, ITEM_NONE = unused entry */
+    uint8_t bullet;       /* BulletTypeId (fuse: index in shrapnel_types) */
+    uint8_t slot;         /* 0..4 */
+} TurretAmmo;
+
+#define TURRET_AMMO_KINDS 5
+
+typedef struct {
+    uint8_t kind;         /* TurretKind */
     int range;            /* sub */
+    int min_range;        /* sub (artillery) */
     int reload;           /* ticks */
     int max_ammo;
     uint8_t rotate_speed; /* binary degrees per tick */
@@ -242,11 +321,27 @@ typedef struct {
     uint8_t inaccuracy;   /* binary degrees, either side */
     uint8_t shots;        /* shoot.shots, shoot.shotDelay ticks apart */
     uint8_t shot_delay;
+    uint8_t first_delay;  /* shoot.firstShotDelay: the lancer's charge */
+    uint8_t spread;       /* ShootSpread: binary degrees between shots fired at once */
     uint8_t targets;      /* HITS_*: targetGround / targetAir */
+    uint8_t ammo_per_shot;/* ammoPerShot (0 = 1) */
+    uint8_t ammo_each;    /* consumeAmmoOnce = false: every bullet uses ammo, not every salvo */
+    uint8_t velocity_rnd; /* x100 */
     int shoot_y;          /* sub, from the centre along the barrel */
-    int alternate;        /* ShootAlternate: barrels this far to each side, 0 = one barrel */
-    TurretAmmo ammo[3];   /* by preference */
+    uint8_t barrels;      /* ShootAlternate / ShootBarrel: barrels used in turn (0 = one) */
+    int barrel_x[3];      /* sub, across the barrel */
+    int power;            /* hundredths of power per tick (power turrets) */
+    int damage;           /* lightning, laser, point defense (per shot); tractor: x100 per tick */
+    int length;           /* lightning segments; laser length (sub) */
+    int force, scaled_force; /* tractor beam, x100 */
+    TurretAmmo ammo[TURRET_AMMO_KINDS];
 } TurretDef;
+
+/* ShrapnelBulletType (fuse): an instant line of damage */
+typedef struct {
+    int damage, length, ammo_multiplier, reload_percent;
+} ShrapnelType;
+extern const ShrapnelType shrapnel_types[2];
 
 /* NULL for blocks that are not turrets */
 const TurretDef *turret_def(int block);

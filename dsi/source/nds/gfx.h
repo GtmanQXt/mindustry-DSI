@@ -16,23 +16,35 @@
 #include "sprites.h"
 
 /* One "gfx" = a 16x16 picture = four 8x8 hardware tiles (TL, TR, BL, BR).
- * Layout of the shared background tile set in VRAM: */
+ * Three tile sets, all built into one buffer by gfx_build_tiles():
+ *   - the block set (top screen BG0, the block layer): GFX_EMPTY up to
+ *     GFX_FLOOR_SET, at most 1024 tiles;
+ *   - the floor set (top screen BG1 floor, BG2 decals, BG3 items strip):
+ *     GFX_FLOOR_SET up to GFX_BAR, at most 512 tiles;
+ *   - the interface set (bottom screen): GFX_STRIP up to GFX_COUNT.
+ * A gfx value can carry an extended palette number in bits 12..15 (drills:
+ * the item they mine; toolbar icons: ICON_*). */
+#define STRIP_TILES (ITEM_COUNT + 10 + 3)
+#define STRIP_GFX   ((STRIP_TILES + 3) / 4)
 enum {
     GFX_EMPTY = 0,
-    GFX_FLOOR = 1,     /* + (floor * variants + variant) * ORE_COUNT + ore */
-    GFX_ROCK  = GFX_FLOOR + FLOOR_COUNT * SPR_FLOOR_VARIANTS * ORE_COUNT, /* + variant (2) */
-    GFX_DARK  = GFX_ROCK + 2,          /* inside of a rock mass, like the original darkness */
+    GFX_ROCK,                          /* + variant (2) */
+    GFX_DARK = GFX_ROCK + 2,           /* inside of a rock mass, like the original darkness */
     GFX_CONVEYOR,                      /* + shape * 4 + rotation; animated */
     GFX_ROUTER = GFX_CONVEYOR + SPR_CONVEYOR_SHAPES * 4,
     GFX_JUNCTION,
     GFX_SORTER,                        /* + filter item (0 = none) */
     GFX_PRESS = GFX_SORTER + SPR_ITEMS + 1, /* + part (4) */
     GFX_WALL_COPPER = GFX_PRESS + 4,
-    GFX_DRILL_IDLE,                    /* + (item - 1) * 4 + part */
-    GFX_DRILL_SPIN = GFX_DRILL_IDLE + SPR_MINABLE * 4, /* same, animated rotator */
-    GFX_CORE = GFX_DRILL_SPIN + SPR_MINABLE * 4,       /* + part (9) */
-    GFX_DUO_BASE = GFX_CORE + CORE_SIZE * CORE_SIZE,  /* head is a rotated sprite */
-    GFX_SPAWN,
+    GFX_DRILL_IDLE,                    /* + kind (mechanical, pneumatic) * 4 + part */
+    GFX_DRILL_SPIN = GFX_DRILL_IDLE + 8,   /* same, animated rotator */
+    GFX_LASER_DRILL_IDLE = GFX_DRILL_SPIN + 8,  /* + part (9) */
+    GFX_LASER_DRILL_SPIN = GFX_LASER_DRILL_IDLE + 9,
+    GFX_CORE = GFX_LASER_DRILL_SPIN + 9,       /* + part (9) */
+    GFX_TURRET1 = GFX_CORE + CORE_SIZE * CORE_SIZE,  /* turret bases block-1, -2 (+part), -3 (+part) */
+    GFX_TURRET2,
+    GFX_TURRET3 = GFX_TURRET2 + 4,
+    GFX_SPAWN = GFX_TURRET3 + 9,
     GFX_WALL_COPPER_LARGE,             /* + part (4) */
     GFX_BRIDGE = GFX_WALL_COPPER_LARGE + 4, /* 0 alone, 1 + dir: end piece towards dir */
     GFX_OVERFLOW = GFX_BRIDGE + 5,
@@ -40,31 +52,55 @@ enum {
     GFX_POWER_NODE,
     GFX_SMELTER,                       /* + working * 4 + part */
     GFX_GENERATOR = GFX_SMELTER + 8,   /* + working */
-    GFX_SCATTER_BASE = GFX_GENERATOR + 2, /* + part (4); head is a rotated sprite */
-    GFX_HAIL_BASE = GFX_SCATTER_BASE + 4,
+    GFX_MIXER = GFX_GENERATOR + 2,     /* + part */
+    GFX_COMPRESSOR = GFX_MIXER + 4,    /* + working * 4 + part */
+    GFX_WEAVER = GFX_COMPRESSOR + 8,   /* + part */
+
+    GFX_FLOOR_SET = GFX_WEAVER + 4,    /* transparent */
+    GFX_FLOOR,                         /* + (floor * variants + variant) * ORE_COUNT + ore */
+    GFX_FLOOR_DARK = GFX_FLOOR + FLOOR_COUNT * SPR_FLOOR_VARIANTS * ORE_COUNT,
     GFX_RUBBLE1,                       /* 2x2 pieces of 16 px (32x32 decal) */
     GFX_RUBBLE2 = GFX_RUBBLE1 + 4,     /* 2x2 */
     GFX_RUBBLE3 = GFX_RUBBLE2 + 4,     /* 3x3 */
-    /* interface, opaque: */
-    GFX_BAR = GFX_RUBBLE3 + 9,         /* panel background */
-    GFX_ICON,                          /* gfx_icon(): buildable block icons, 3 each */
-    GFX_TAB = GFX_ICON + BUILDABLE_COUNT * 3,   /* + category * 2 + selected: category button */
+    GFX_STRIP = GFX_RUBBLE3 + 9,       /* 8x8 tiles on both screens, see STRIP_* */
+
+    GFX_BAR = GFX_STRIP + STRIP_GFX,   /* panel background */
+    GFX_ICON,                          /* gfx_icon(): buildable block icons */
+    GFX_TAB = GFX_ICON + BUILDABLE_COUNT,   /* + category * 2 + selected: category button */
     GFX_ROTATE = GFX_TAB + CAT_COUNT * 2,   /* rotate button */
     GFX_TREE,                          /* tech tree icon, on the button colour */
     GFX_MENU_ICON,                     /* + MENU_ICON_* * 2 + selected: title menu buttons */
-    GFX_STRIP = GFX_MENU_ICON + 6 * 2, /* 8x8 tiles, see STRIP_* */
-    GFX_COUNT = GFX_STRIP + 5
+    GFX_COUNT = GFX_MENU_ICON + 6 * 2
 };
 
-enum { ICON_NORMAL = 0, ICON_SELECTED, ICON_LOCKED };
+#define GFX_PAL(n)    ((n) << 12)
+#define GFX_ID(g)     ((g) & 0xfff)
+#define GFX_PAL_OF(g) (((g) >> 12) & 15)
+
+/* Map entry of part k (0..3) of a gfx on the top screen (block or floor
+ * set) and on the bottom screen (interface set), with its palette. */
+static inline uint16_t gfx_main_entry(int g, int k) {
+    int id = GFX_ID(g);
+    if (id >= GFX_FLOOR_SET) id -= GFX_FLOOR_SET;
+    return (uint16_t)((id * 4 + k) | (g & 0xf000));
+}
+static inline uint16_t gfx_sub_entry(int g, int k) {
+    return (uint16_t)(((GFX_ID(g) - GFX_STRIP) * 4 + k) | (g & 0xf000));
+}
+
+/* toolbar icon states: the extended palette of the icon */
+enum { ICON_NORMAL = 0, ICON_LOCKED, ICON_SELECTED, ICON_STATES };
 /* gfx of a buildable block's toolbar icon in a state (ICON_*) */
 int gfx_icon(BlockId b, int state);
 enum { MENU_ICON_PLAY = 0, MENU_ICON_NEW, MENU_ICON_LOAD, MENU_ICON_SETTINGS, MENU_ICON_ABOUT, MENU_ICON_EXIT };
 
-/* 8x8 tiles inside GFX_STRIP, numbered from STRIP_FIRST_TILE: the resource
- * strip of the top screen (item icons and digits) and lines and buttons of
- * the bottom screen. All opaque on the panel colour. */
+/* 8x8 tiles inside GFX_STRIP: the resource strip of the top screen (item
+ * icons and digits) and lines and buttons of the bottom screen. All opaque
+ * on the panel colour. STRIP_FIRST_TILE numbers them in the whole buffer,
+ * STRIP_MAIN / STRIP_SUB in the top and bottom screen tile sets. */
 #define STRIP_FIRST_TILE (GFX_STRIP * 4)
+#define STRIP_MAIN(s)    ((uint16_t)((GFX_STRIP - GFX_FLOOR_SET) * 4 + (s)))
+#define STRIP_SUB(s)     ((uint16_t)(s))
 enum {
     STRIP_BLANK = 0,
     STRIP_ITEM = 0,        /* + item (ITEM_COPPER ...) */
@@ -80,6 +116,15 @@ enum {
 
 /* Fill `pal` (256 BGR15 entries) with the shared palette. */
 void gfx_palette(uint16_t *pal);
+/* Extended palettes: on the top screen's block layer, palette n is the
+ * shared one with the marker colour turned into item n's (drills); on the
+ * bottom screen, palette ICON_* colours a toolbar icon (locked: darker;
+ * selected: on the lighter button colour). */
+void gfx_ext_palette_main(uint16_t *pal, int item);
+void gfx_ext_palette_sub(uint16_t *pal, int state);
+/* the shared palette's closest entry to colour `idx` of an extended
+ * palette (sub = 0: top screen), for the PC previews */
+uint8_t gfx_ext_index(int sub, int pal, uint8_t idx);
 
 /* Draw every background gfx into `out` (GFX_COUNT * GFX_BYTES bytes). */
 void gfx_build_tiles(uint8_t *out);
@@ -87,11 +132,13 @@ void gfx_build_tiles(uint8_t *out);
 /* Animation: frame index for a tick, and the data to copy over the animated
  * slots. Both are contiguous, 4-byte aligned blocks. */
 #define GFX_CONVEYOR_ANIM_BYTES (SPR_CONVEYOR_SHAPES * 4 * GFX_BYTES)
-#define GFX_DRILL_ANIM_BYTES    (4 * GFX_BYTES)   /* per minable item */
+#define GFX_DRILL_KINDS 3   /* mechanical, pneumatic, laser */
 int gfx_conveyor_frame(uint32_t tick);
 int gfx_drill_frame(uint32_t tick);
 const uint8_t *gfx_conveyor_data(int frame);
-const uint8_t *gfx_drill_data(int item_index, int frame);
+/* the animated rotator slot of a drill kind: first gfx and size in bytes */
+int gfx_drill_slot(int kind, int *bytes);
+const uint8_t *gfx_drill_data(int kind, int frame);
 
 /* Which gfx to show for the floor and block layers at a world tile. */
 int gfx_floor_at(World *w, int x, int y);
@@ -111,8 +158,11 @@ const uint8_t *gfx_bridge_segment(int vertical);
 /* Rotated sprites (art faces up): SPR_UNIT_PX square for units and turret
  * heads, SPR_BULLET_PX square for bullets. */
 const uint8_t *gfx_unit_sprite(int unit_type);
-/* the rotating head of a turret block (art faces up), NULL for others */
-const uint8_t *gfx_turret_head_sprite(int block);
+/* the rotating head of a turret block (art faces up), NULL for others;
+ * *size_px: 32 or 64 */
+const uint8_t *gfx_turret_head_sprite(int block, int *size_px);
+/* a 32 px piece of a beam (BeamKind), vertical */
+const uint8_t *gfx_beam_sprite(int kind);
 const uint8_t *gfx_bullet_sprite(int bullet_type);
 
 /* Tech tree (the original's ResearchDialog), as 8x8 tiles at 8 bits per

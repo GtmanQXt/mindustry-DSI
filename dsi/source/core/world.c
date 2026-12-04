@@ -135,6 +135,16 @@ void world_generate(World *w, uint32_t seed) {
             t->ore = ORE_NONE;
         }
 
+    /* titanium and thorium, away from the core (only better drills mine them) */
+    for (int i = 0; i < 6; i++) {
+        int x, y, tries = 0;
+        do {
+            x = rng_range(4, WORLD_W - 5);
+            y = rng_range(4, WORLD_H - 5);
+        } while (++tries < 20 && (x - w->core_x) * (x - w->core_x) + (y - w->core_y) * (y - w->core_y) < 12 * 12);
+        ore_blob(w, x, y, rng_range(1, 3), i < 4 ? ORE_TITANIUM : ORE_THORIUM);
+    }
+
     /* Guaranteed starting ores near the core. */
     ore_blob(w, w->core_x + 6, w->core_y - 1, 2, ORE_COPPER);
     ore_blob(w, w->core_x - 6, w->core_y + 4, 2, ORE_LEAD);
@@ -170,11 +180,18 @@ void world_origin(const World *w, int x, int y, int *ox, int *oy) {
 }
 
 ItemId world_drill_ore(const World *w, int x, int y, int size, int *count) {
+    return world_drill_ore_tier(w, x, y, size, 2, count);
+}
+
+/* Drill.countOre(): only the ores the drill's tier can mine count */
+ItemId world_drill_ore_tier(const World *w, int x, int y, int size, int tier, int *count) {
     int counts[ITEM_COUNT] = {0};
     for (int dy = 0; dy < size; dy++)
         for (int dx = 0; dx < size; dx++) {
             const Tile *t = world_tile_c(w, x + dx, y + dy);
-            if (t) counts[content_drop((FloorId)t->floor, (OreId)t->ore)]++;
+            if (!t) continue;
+            ItemId d = content_drop((FloorId)t->floor, (OreId)t->ore);
+            if (item_defs[d].hardness <= tier) counts[d]++;
         }
     int best = ITEM_NONE, best_count = 0;
     for (int i = ITEM_COPPER; i < ITEM_COUNT; i++)
@@ -187,6 +204,11 @@ uint32_t drill_delay(ItemId item) {
     return DRILL_TIME + DRILL_HARDNESS_MUL * item_defs[item].hardness;
 }
 
+uint32_t drill_delay_for(int block, ItemId item) {
+    const DrillDef *d = drill_def(block);
+    return (d ? d->drill_time : DRILL_TIME) + DRILL_HARDNESS_MUL * item_defs[item].hardness;
+}
+
 static int bridge_slot_free(const World *w) {
     for (int i = 0; i < MAX_BRIDGES; i++)
         if (!w->bridges[i].used) return i;
@@ -194,8 +216,10 @@ static int bridge_slot_free(const World *w) {
 }
 
 static int is_power_block(int block) {
+    const TurretDef *td = turret_def(block);
+    const DrillDef *dd = drill_def(block);
     return block == BLOCK_COMBUSTION_GENERATOR || block == BLOCK_POWER_NODE ||
-           block == BLOCK_SILICON_SMELTER;
+           block == BLOCK_SILICON_SMELTER || crafter_def(block) || (td && td->power) || (dd && dd->power);
 }
 
 /* the bridge `k` tiles away from (x,y) in direction d, or NULL */
@@ -233,9 +257,9 @@ BuildResult world_can_place(const World *w, BlockId block, int x, int y) {
             if (!t) return BUILD_OUT_OF_BOUNDS;
             if (t->block != BLOCK_AIR) return BUILD_OCCUPIED;
         }
-    if (block == BLOCK_DRILL) {
+    if (drill_def(block)) {
         int count;
-        if (world_drill_ore(w, x, y, size, &count) == ITEM_NONE) return BUILD_NO_ORE;
+        if (world_drill_ore_tier(w, x, y, size, drill_def(block)->tier, &count) == ITEM_NONE) return BUILD_NO_ORE;
     }
     for (int i = 0; i < ITEM_COUNT; i++)
         if (w->core_items[i] < block_defs[block].cost[i]) return BUILD_NO_RESOURCES;
@@ -276,9 +300,9 @@ BuildResult world_place(World *w, BlockId block, int x, int y, int rot) {
         o->rot = 0;
         bridge_link_new(w, x, y, rot & 3);
     }
-    if (block == BLOCK_DRILL) {
+    if (drill_def(block)) {
         int count;
-        o->item = (uint8_t)world_drill_ore(w, x, y, size, &count);
+        o->item = (uint8_t)world_drill_ore_tier(w, x, y, size, drill_def(block)->tier, &count);
         o->aux = (uint8_t)count;
     }
     return BUILD_OK;
@@ -331,7 +355,15 @@ void world_emit(EventType type, int32_t x, int32_t y, int arg, int arg2) {
     e->arg2 = (uint8_t)arg2;
     e->x = x;
     e->y = y;
+    e->x2 = e->y2 = 0;
     ev_count++;
+}
+
+void world_emit_beam(BeamKind kind, int32_t x, int32_t y, int32_t x2, int32_t y2) {
+    world_emit(EV_BEAM, x, y, kind, 0);
+    WorldEvent *e = &events[(ev_head + ev_count - 1) % MAX_EVENTS];
+    e->x2 = x2;
+    e->y2 = y2;
 }
 
 int world_poll_event(WorldEvent *e) {
@@ -368,6 +400,7 @@ void world_configure(World *w, int x, int y, ItemId item) {
 }
 
 static int outputs_items(int block) {
+    if (drill_def(block) || crafter_def(block)) return 1;
     switch (block) {
         case BLOCK_CONVEYOR: case BLOCK_JUNCTION: case BLOCK_ROUTER:
         case BLOCK_SORTER: case BLOCK_DRILL: case BLOCK_GRAPHITE_PRESS:
@@ -693,13 +726,6 @@ static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit,
             if (commit) (*store)++;
             return 1;
         }
-        case BLOCK_DUO:
-        case BLOCK_SCATTER:
-        case BLOCK_HAIL: {
-            int ox, oy;
-            world_origin(w, x, y, &ox, &oy);
-            return turret_accept(world_tile(w, ox, oy), item, commit);
-        }
         case BLOCK_GRAPHITE_PRESS: {
             int ox, oy;
             world_origin(w, x, y, &ox, &oy);
@@ -708,8 +734,23 @@ static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit,
             if (commit) o->progress++;
             return 1;
         }
-        default:
+        default: {
+            int ox, oy;
+            world_origin(w, x, y, &ox, &oy);
+            Tile *o = world_tile(w, ox, oy);
+            const CrafterDef *c = crafter_def(t->block);
+            if (c) {
+                for (int i = 0; i < 3; i++)
+                    if (c->in_amount[i] && c->in_item[i] == item) {
+                        if (o->slot_item[i] >= c->capacity) return 0;
+                        if (commit) o->slot_item[i]++;
+                        return 1;
+                    }
+                return 0;
+            }
+            if (turret_def(t->block)) return turret_accept(o, item, commit);
             return 0;
+        }
     }
 }
 
@@ -777,19 +818,53 @@ static void junction_update(World *w, Tile *t, int x, int y) {
 
 /* Drill.updateTile(): progress grows by the number of ore tiles under the
  * drill; every getDrillTime() units one item is mined, up to itemCapacity. */
+static int power_use(World *w, int x, int y, int amount);
+
 static void drill_update(World *w, Tile *t, int x, int y) {
     ItemId drop = (ItemId)t->item;
     if (drop == ITEM_NONE) return;
-    uint32_t delay = drill_delay(drop);
+    const DrillDef *d = drill_def(t->block);
+    uint32_t delay = drill_delay_for(t->block, drop);
     if (t->progress < DRILL_CAPACITY) {
-        t->timer = (uint16_t)(t->timer + t->aux);
+        if (d->power) {
+            /* the laser drill: progress x100, slowed down by its power */
+            int sat = power_use(w, x, y, d->power);
+            t->timer = (uint16_t)(t->timer + t->aux * sat);
+            delay *= 100;
+        } else {
+            t->timer = (uint16_t)(t->timer + t->aux);
+        }
         if (t->timer >= delay) {
             t->timer = (uint16_t)(t->timer - delay);
             t->progress++;
         }
     }
-    if (t->progress > 0 && dump_around(w, x, y, block_defs[BLOCK_DRILL].size, &t->rot, drop))
+    if (t->progress > 0 && dump_around(w, x, y, block_defs[t->block].size, &t->rot, drop))
         t->progress--;
+}
+
+/* GenericCrafter (pyratite mixer, plastanium compressor, phase weaver):
+ * inputs in slot_item[0..2], output in slot_item[3], timer = progress x100 */
+static int crafter_can_craft(const Tile *t) {
+    const CrafterDef *c = crafter_def(t->block);
+    for (int i = 0; i < 3; i++)
+        if (t->slot_item[i] < c->in_amount[i]) return 0;
+    return t->slot_item[3] < c->capacity;
+}
+
+static void crafter_update(World *w, Tile *t, int x, int y) {
+    const CrafterDef *c = crafter_def(t->block);
+    if (crafter_can_craft(t)) {
+        int sat = power_use(w, x, y, c->power);
+        t->timer = (uint16_t)(t->timer + sat);
+        if (t->timer >= c->craft_time * 100) {
+            t->timer = 0;
+            for (int i = 0; i < 3; i++) t->slot_item[i] = (uint8_t)(t->slot_item[i] - c->in_amount[i]);
+            t->slot_item[3]++;
+        }
+    }
+    if (t->slot_item[3] > 0 && dump_around(w, x, y, block_defs[t->block].size, &t->rot, (ItemId)c->out_item))
+        t->slot_item[3]--;
 }
 
 /* GenericCrafter (graphite press): 2 coal -> 1 graphite every 90 ticks. */
@@ -979,6 +1054,23 @@ static void smelter_update(World *w, Tile *t, int x, int y) {
         t->item--;
 }
 
+int world_crafter_working(const World *w, int x, int y) {
+    const Tile *t = world_tile_c(w, x, y);
+    if (!t || !crafter_def(t->block) || !crafter_can_craft(t)) return 0;
+    int g = w->power_graph[y * WORLD_W + x];
+    return g && w->power_sat[g] > 0;
+}
+
+/* A consumer asks for power this tick: it gets the satisfaction (0..100)
+ * its graph had last tick (no graph: none) */
+static int power_use(World *w, int x, int y, int amount) {
+    int g = graph_of(w, x, y);
+    power_needed[g] += (uint32_t)amount;
+    return g ? w->power_sat[g] : 0;
+}
+
+int world_power_use(World *w, int x, int y, int amount) { return power_use(w, x, y, amount); }
+
 int world_smelter_working(const World *w, int x, int y) {
     const Tile *t = world_tile_c(w, x, y);
     if (!t || t->block != BLOCK_SILICON_SMELTER || !smelter_can_craft(t)) return 0;
@@ -1025,15 +1117,19 @@ void world_update(World *w) {
                 case BLOCK_CONVEYOR: conveyor_update(w, t, x, y); break;
                 case BLOCK_ROUTER:   router_update(w, t, x, y); break;
                 case BLOCK_JUNCTION: junction_update(w, t, x, y); break;
-                case BLOCK_DRILL:    if (t->part == 0) drill_update(w, t, x, y); break;
+                case BLOCK_DRILL:
+                case BLOCK_PNEUMATIC_DRILL:
+                case BLOCK_LASER_DRILL: if (t->part == 0) drill_update(w, t, x, y); break;
+                case BLOCK_PYRATITE_MIXER:
+                case BLOCK_PLASTANIUM_COMPRESSOR:
+                case BLOCK_PHASE_WEAVER: if (t->part == 0) crafter_update(w, t, x, y); break;
                 case BLOCK_GRAPHITE_PRESS: if (t->part == 0) press_update(w, t, x, y); break;
-                case BLOCK_DUO:
-                case BLOCK_SCATTER:
-                case BLOCK_HAIL:     if (t->part == 0) turret_update(w, t, x, y); break;
                 case BLOCK_BRIDGE:   bridge_update(w, t, x, y); break;
                 case BLOCK_COMBUSTION_GENERATOR: generator_update(w, t, x, y); break;
                 case BLOCK_SILICON_SMELTER: if (t->part == 0) smelter_update(w, t, x, y); break;
-                default: break;
+                default:
+                    if (t->part == 0 && turret_def(t->block)) turret_update(w, t, x, y);
+                    break;
             }
         }
     power_settle(w);

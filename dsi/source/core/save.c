@@ -18,9 +18,52 @@ typedef struct {
     uint32_t checksum;  /* FNV-1a of the World bytes */
 } SaveHeader;
 
-/* the world is copied here while reading, so a bad file never touches the
- * game in progress (static: too big for the DS stack) */
-static World scratch;
+/* Version 7 (the last before the titanium / thorium age): 7 items, 21
+ * blocks, bullets without the piercing mask. The same layout as World
+ * otherwise; versions 4 to 6 are version 7 without the arrays added later
+ * at its end. */
+#define V7_ITEM_COUNT  7
+#define V7_BLOCK_COUNT 21
+typedef struct {
+    int32_t x, y, vx, vy;
+    uint8_t alive, type, team, life;
+    int8_t aim_x, aim_y;
+} BulletV7;
+typedef struct {
+    Tile tiles[WORLD_W * WORLD_H];
+    uint32_t core_items[V7_ITEM_COUNT];
+    int core_x, core_y;
+    uint32_t tick;
+    Unit units[MAX_UNITS];
+    BulletV7 bullets[MAX_BULLETS];
+    uint16_t flow[WORLD_W * WORLD_H];
+    uint8_t flow_dirty;
+    uint8_t game_over;
+    int spawn_x, spawn_y;
+    int wave;
+    int32_t wave_timer;
+    uint32_t rng;
+    int32_t goal_x, goal_y;
+    int8_t mine_x, mine_y;
+    uint8_t stack_item;
+    uint8_t stack_amount;
+    uint16_t mine_timer;
+    uint16_t respawn_timer;
+    BridgeBuffer bridges[MAX_BRIDGES];
+    uint8_t power_graph[WORLD_W * WORLD_H];
+    uint8_t power_sat[MAX_POWER_GRAPHS + 1];
+    uint8_t power_dirty;
+    uint8_t unlocked[V7_BLOCK_COUNT];
+    uint16_t research_done[V7_BLOCK_COUNT][V7_ITEM_COUNT];
+    uint8_t items_unlocked[V7_ITEM_COUNT];
+} WorldV7;
+
+/* the world is read here, so a bad file never touches the game in
+ * progress (static: too big for the DS stack) */
+static union {
+    World now;
+    WorldV7 v7;
+} scratch;
 
 static uint32_t fnv1a(const void *data, size_t n) {
     const uint8_t *p = data;
@@ -50,25 +93,96 @@ SaveResult save_write(const World *w, const char *path) {
     return SAVE_OK;
 }
 
+/* Versions 4 to 6 had OLD_BLOCK_COUNT blocks and lack the fields added
+ * later at the end (v5 research_done, v6 items_unlocked): move their
+ * per-block arrays to their version 7 place. */
+#define OLD_SIZE(end) (((end) + _Alignof(WorldV7) - 1) / _Alignof(WorldV7) * _Alignof(WorldV7))
+#define OLD_BLOCK_COUNT 19
+static size_t v4_done_off(void) { return (offsetof(WorldV7, unlocked) + OLD_BLOCK_COUNT + 1) & ~(size_t)1; }
+static size_t v4_done_size(void) { return (size_t)OLD_BLOCK_COUNT * V7_ITEM_COUNT * sizeof(uint16_t); }
+
+static size_t old_size(uint32_t version) {
+    size_t items_off = v4_done_off() + v4_done_size();
+    switch (version) {
+        case 4: return OLD_SIZE(offsetof(WorldV7, unlocked) + OLD_BLOCK_COUNT);
+        case 5: return OLD_SIZE(items_off);
+        case 6: return OLD_SIZE(items_off + V7_ITEM_COUNT);
+        case 7: return sizeof(WorldV7);
+        default: return 0;
+    }
+}
+
+static void upgrade_v4(WorldV7 *v, int version) {
+    uint8_t *raw = (uint8_t *)v;
+    size_t done_off = v4_done_off(), done_size = v4_done_size();
+    uint8_t items[V7_ITEM_COUNT] = {0};
+    if (version >= 6) memcpy(items, raw + done_off + done_size, V7_ITEM_COUNT);
+    if (version >= 5) memmove(v->research_done, raw + done_off, done_size);
+    else memset(v->research_done, 0, done_size);
+    memset(v->unlocked + OLD_BLOCK_COUNT, 0, V7_BLOCK_COUNT - OLD_BLOCK_COUNT);
+    memset(v->research_done[OLD_BLOCK_COUNT], 0, (V7_BLOCK_COUNT - OLD_BLOCK_COUNT) * sizeof(v->research_done[0]));
+    memcpy(v->items_unlocked, items, V7_ITEM_COUNT);
+}
+
+/* version 7 -> the current World (into `w`, which must not overlap `v`).
+ * New items, blocks and bullet types were added after the old ones, so the
+ * numbers stay valid. Turrets kept their target in slot_item[2], now an
+ * ammo slot: they find their target again. */
+static void upgrade_v7(World *w, const WorldV7 *v) {
+    memset(w, 0, sizeof(*w));
+    memcpy(w->tiles, v->tiles, sizeof(w->tiles));
+    for (int i = 0; i < WORLD_W * WORLD_H; i++) {
+        Tile *t = &w->tiles[i];
+        if (t->part == 0 && (t->block == BLOCK_DUO || t->block == BLOCK_SCATTER || t->block == BLOCK_HAIL)) {
+            t->slot_item[2] = 0;
+            t->aux = 0;
+            t->progress = 0;
+        }
+    }
+    memcpy(w->core_items, v->core_items, sizeof(v->core_items));
+    w->core_x = v->core_x;
+    w->core_y = v->core_y;
+    w->tick = v->tick;
+    memcpy(w->units, v->units, sizeof(w->units));
+    for (int i = 0; i < MAX_BULLETS; i++) {
+        const BulletV7 *o = &v->bullets[i];
+        Bullet *b = &w->bullets[i];
+        b->x = o->x; b->y = o->y; b->vx = o->vx; b->vy = o->vy;
+        b->alive = o->alive; b->type = o->type; b->team = o->team; b->life = o->life;
+        b->aim_x = o->aim_x; b->aim_y = o->aim_y;
+    }
+    memcpy(w->flow, v->flow, sizeof(w->flow));
+    w->flow_dirty = 1;
+    w->game_over = v->game_over;
+    w->spawn_x = v->spawn_x;
+    w->spawn_y = v->spawn_y;
+    w->wave = v->wave;
+    w->wave_timer = v->wave_timer;
+    w->rng = v->rng;
+    w->goal_x = v->goal_x;
+    w->goal_y = v->goal_y;
+    w->mine_x = v->mine_x;
+    w->mine_y = v->mine_y;
+    w->stack_item = v->stack_item;
+    w->stack_amount = v->stack_amount;
+    w->mine_timer = v->mine_timer;
+    w->respawn_timer = v->respawn_timer;
+    memcpy(w->bridges, v->bridges, sizeof(w->bridges));
+    memcpy(w->power_graph, v->power_graph, sizeof(w->power_graph));
+    memcpy(w->power_sat, v->power_sat, sizeof(w->power_sat));
+    w->power_dirty = 1;
+    memcpy(w->unlocked, v->unlocked, V7_BLOCK_COUNT);
+    for (int b = 0; b < V7_BLOCK_COUNT; b++) memcpy(w->research_done[b], v->research_done[b], sizeof(v->research_done[b]));
+    memcpy(w->items_unlocked, v->items_unlocked, V7_ITEM_COUNT);
+}
+
 SaveResult save_read(World *w, const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) return SAVE_NO_FILE;
     SaveHeader h;
     if (fread(&h, sizeof(h), 1, f) != 1) { fclose(f); return SAVE_BAD_FORMAT; }
-    /* Versions 4 to 6 had OLD_BLOCK_COUNT blocks, and are the same World
-     * without the fields added later at its end (v5 research_done, v6
-     * items_unlocked). Their per-block arrays are moved to their place now. */
-#define OLD_SIZE(end) (((end) + _Alignof(World) - 1) / _Alignof(World) * _Alignof(World))
-#define OLD_BLOCK_COUNT 19
-    size_t unlocked_off = offsetof(World, unlocked);
-    size_t done_off = (unlocked_off + OLD_BLOCK_COUNT + 1) & ~(size_t)1;   /* uint16_t */
-    size_t done_size = (size_t)OLD_BLOCK_COUNT * ITEM_COUNT * sizeof(uint16_t);
-    size_t items_off = done_off + done_size;
-    size_t old_size[3] = {
-        OLD_SIZE(unlocked_off + OLD_BLOCK_COUNT), OLD_SIZE(items_off), OLD_SIZE(items_off + ITEM_COUNT)
-    };
     int current = h.version == SAVE_VERSION && h.size == sizeof(World);
-    int old = h.version >= 4 && h.version <= 6 && h.size == old_size[h.version - 4] ? (int)h.version : 0;
+    int old = h.version >= 4 && h.version <= 7 && h.size == old_size(h.version) ? (int)h.version : 0;
     if (memcmp(h.magic, SAVE_MAGIC, 4) != 0 || (!current && !old)) {
         fclose(f);
         return SAVE_BAD_FORMAT;
@@ -79,19 +193,14 @@ SaveResult save_read(World *w, const char *path) {
     if (!ok) return SAVE_IO_ERROR;
     if (fnv1a(&scratch, h.size) != h.checksum) return SAVE_CORRUPT;
     if (old) {
-        uint8_t *raw = (uint8_t *)&scratch;
-        uint8_t items[ITEM_COUNT] = {0};
-        if (old >= 6) memcpy(items, raw + items_off, ITEM_COUNT);
-        if (old >= 5) memmove(scratch.research_done, raw + done_off, done_size);
-        else memset(scratch.research_done, 0, done_size);
-        /* what was after the old arrays: the new blocks, nothing researched */
-        memset(scratch.unlocked + OLD_BLOCK_COUNT, 0, BLOCK_COUNT - OLD_BLOCK_COUNT);
-        memset(scratch.research_done[OLD_BLOCK_COUNT], 0, (BLOCK_COUNT - OLD_BLOCK_COUNT) * sizeof(scratch.research_done[0]));
-        memcpy(scratch.items_unlocked, items, ITEM_COUNT);
-        if (old < 6) world_sync_unlocks(&scratch);
+        static WorldV7 v7;   /* static: too big for the DS stack */
+        v7 = scratch.v7;
+        if (old < 7) upgrade_v4(&v7, old);
+        upgrade_v7(&scratch.now, &v7);
+        if (old < 6) world_sync_unlocks(&scratch.now);
     }
-    if (!save_validate(&scratch)) return SAVE_CORRUPT;
-    memcpy(w, &scratch, sizeof(World));
+    if (!save_validate(&scratch.now)) return SAVE_CORRUPT;
+    memcpy(w, &scratch.now, sizeof(World));
     return SAVE_OK;
 }
 
