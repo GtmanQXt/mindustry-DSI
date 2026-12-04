@@ -1,9 +1,11 @@
 /*
  * Mindustry DSi - Nintendo DS(i) front end.
  *
- * Bottom (touch) screen: the world (tiled backgrounds + sprites) and, along
- *                        its lower edge, the block toolbar.
- * Top screen:            HUD, details of the selected block (text console).
+ * Top screen (main engine):   the world (tiled backgrounds + sprites) and,
+ *                             along its lower edge, the core's items.
+ * Bottom screen (sub engine): minimap on the left, block panel on the right,
+ *                             the tech tree button and the status below. The
+ *                             tech tree and the pause menu replace it when open.
  *
  * Port of Mindustry (https://github.com/Anuken/Mindustry, GPLv3).
  * This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.
@@ -25,18 +27,51 @@
 #define VIEW_TW  (SCREEN_W / TILE_PX + 1)   /* 17 columns incl. partial */
 #define VIEW_TH  (SCREEN_H / TILE_PX + 1)   /* 13 rows incl. partial */
 #define MAX_SPRITES 128
-#define BAR_H    16                         /* toolbar at the bottom of the touch screen */
-#define MAP_H    (SCREEN_H - BAR_H)         /* visible part of the map */
-#define BAR_ROW  (MAP_H / 8)                /* first BG3 map row of the toolbar */
-#define BAR_SLOTS (SCREEN_W / 16)
+#define STRIP_H  8                          /* items strip at the bottom of the top screen */
+#define MAP_H    (SCREEN_H - STRIP_H)       /* visible part of the world */
+#define STRIP_ROW (MAP_H / 8)
+
+/* Bottom screen layout, in 8x8 cells (32 x 24) */
+#define MINI_COL   1           /* minimap: 2 px per world tile */
+#define MINI_ROW   1
+#define MINI_PX    2
+#define MINI_CELLS (WORLD_W * MINI_PX / 8)
+#define SEP_COL    (MINI_COL + MINI_CELLS)   /* vertical line */
+#define PANEL_COL  (SEP_COL + 1)             /* panel text: 14 columns */
+#define PANEL_W    (32 - PANEL_COL)
+#define ICON_COL   (PANEL_COL + 1)           /* 4 x 4 icons, 3 cells apart */
+#define ICON_ROW   1
+#define ICON_PITCH 3
+#define ICON_COLS  4
+#define ICON_SLOTS (ICON_COLS * ICON_COLS)
+#define ROTATE_SLOT (ICON_SLOTS - 1)
+#define PANEL_TEXT_ROW (ICON_ROW + ICON_COLS * ICON_PITCH)   /* 13 */
+#define STATUS_ROW (MINI_ROW + MINI_CELLS)                   /* 17: under the minimap */
+#define STATUS_W   SEP_COL
+#define BUTTON_ROW 22          /* tech tree / back button, bottom left */
+#define BUTTON_W   12
+_Static_assert(MINI_CELLS == 16 && WORLD_H == WORLD_W, "minimap layout assumes a 64x64 world");
 
 static World world;
 
-/* Backgrounds (main engine, mode 0): BG1 = floor, BG2 = decals (rubble),
- * BG0 = blocks, BG3 = toolbar. The toolbar has priority 0 and all the
- * world's sprites priority 1, so it covers them. */
+/* Top screen backgrounds (main engine, mode 0): BG1 = floor, BG2 = decals
+ * (rubble), BG0 = blocks, BG3 = items strip. The strip has priority 0 and
+ * the world's sprites priority 1, so it covers them. */
 static int bg_floor, bg_block, bg_decal, bg_ui;
 static u16 *map_floor, *map_block, *map_ui;
+
+/* Bottom screen (sub engine): BG0 = text console (4bpp), BG1 = panel,
+ * icons and minimap (8bpp, with the sprites' palette as an extended
+ * palette so it does not clash with the console's colours). Sprites: the
+ * units and the camera's view on the minimap. */
+static PrintConsole bottom_console;
+static int bg_sub;
+static u16 *map_sub, *sub_tiles;
+#define SUB_TILE(gfx, k) ((u16)(((gfx) - GFX_BAR) * 4 + (k)))   /* interface gfx in the sub tile set */
+#define SUB_STRIP(k)     ((u16)((GFX_STRIP - GFX_BAR) * 4 + (k)))
+#define SUB_MINI_TILE0   ((GFX_COUNT - GFX_BAR) * 4)
+static u16 *sub_dot[3], *sub_frame;   /* dots: ours, enemy, the player's ship */
+static int minimap_row;               /* next world row to refresh */
 
 /* Sprite graphics in VRAM. */
 static u16 *spr_item[ITEM_COUNT];
@@ -64,18 +99,36 @@ static int ui_dirty = 1;
 static int storage_ok;            /* the SD/flashcard could be mounted */
 static int saved_wave = -1;       /* wave of the last autosave */
 
+/* What the bottom screen shows. */
+enum { SCREEN_GAME, SCREEN_TECH, SCREEN_PAUSE };
+static int shown_screen = -1;     /* the one the console holds now */
+
 /* Pause menu (START), like the original's pause dialog. */
 static int paused, pause_sel;
-enum { PAUSE_RESUME, PAUSE_WAVE, PAUSE_SAVE, PAUSE_LOAD, PAUSE_NEW, PAUSE_QUIT, PAUSE_COUNT };
+enum { PAUSE_RESUME, PAUSE_TECH, PAUSE_WAVE, PAUSE_SAVE, PAUSE_LOAD, PAUSE_NEW, PAUSE_QUIT, PAUSE_COUNT };
 static const char *pause_items[PAUSE_COUNT] = {
-    "Continuar", "Llamar oleada ahora", "Guardar partida", "Cargar partida", "Nueva partida",
-    "Guardar y salir"
+    "Continuar", "Rama de tecnologia", "Llamar oleada ahora", "Guardar partida", "Cargar partida",
+    "Nueva partida", "Guardar y salir"
 };
-#define PAUSE_ROW 6
+#define PAUSE_ROW 3
+
+/* Tech tree screen (the original's research dialog). The game waits while
+ * it is open. Two columns, in tree order. */
+static int tech_open, tech_sel;
+static const BlockId tech_list[] = {
+    BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_SORTER,
+    BLOCK_OVERFLOW_GATE, BLOCK_UNDERFLOW_GATE, BLOCK_BRIDGE,
+    BLOCK_DRILL, BLOCK_GRAPHITE_PRESS, BLOCK_SILICON_SMELTER, BLOCK_COMBUSTION_GENERATOR,
+    BLOCK_POWER_NODE, BLOCK_DUO, BLOCK_WALL_COPPER, BLOCK_WALL_COPPER_LARGE
+};
+#define TECH_COUNT ((int)(sizeof(tech_list) / sizeof(tech_list[0])))
+#define TECH_LEFT  7           /* entries in the left column */
+#define TECH_ROW   2           /* first row; 2 rows per entry */
+static const char *tech_message = "";
 
 static ItemId sorter_filter = ITEM_COPPER; /* item for new/configured sorters */
 
-/* toolbar order: distribution, production, power, defense */
+/* panel order: distribution, production, power, defense */
 static const BlockId build_menu[] = {
     BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_SORTER,
     BLOCK_BRIDGE, BLOCK_OVERFLOW_GATE, BLOCK_UNDERFLOW_GATE, BLOCK_DRILL,
@@ -83,8 +136,10 @@ static const BlockId build_menu[] = {
     BLOCK_WALL_COPPER, BLOCK_WALL_COPPER_LARGE, BLOCK_DUO
 };
 #define MENU_COUNT ((int)(sizeof(build_menu) / sizeof(build_menu[0])))
-#define ROTATE_SLOT (BAR_SLOTS - 1)          /* last toolbar slot: rotate */
-_Static_assert(MENU_COUNT <= ROTATE_SLOT, "toolbar does not fit");
+_Static_assert(MENU_COUNT <= ROTATE_SLOT, "block panel does not fit");
+_Static_assert(TECH_ROW + TECH_LEFT * 2 <= 18 && TECH_ROW + (TECH_COUNT - TECH_LEFT) * 2 <= 18,
+               "tech tree does not fit");
+_Static_assert(PAUSE_ROW + PAUSE_COUNT * 2 <= 18, "pause menu does not fit");
 
 /* ------------------------------------------------------------------ */
 /* Video setup                                                         */
@@ -95,11 +150,61 @@ static void vram_copy(u16 *dst, const u8 *src, int bytes) {
     for (int i = 0; i < bytes / 2; i++) dst[i] = (u16)(src[2 * i] | (src[2 * i + 1] << 8));
 }
 
+static u8 tiles[GFX_COUNT * GFX_BYTES];
+static u16 pal[256];
+
+static void video_init_sub(void) {
+    videoSetModeSub(MODE_0_2D);
+    vramSetBankC(VRAM_C_SUB_BG);
+    vramSetBankD(VRAM_D_SUB_SPRITE);
+
+    /* console: map at 0 KB, font from 16 KB */
+    consoleInit(&bottom_console, 0, BgType_Text4bpp, BgSize_T_256x256, 0, 1, false, true);
+    bgSetPriority(bottom_console.bgId, 0);
+
+    /* panel layer: map at 2 KB, tiles from 32 KB */
+    bg_sub = bgInitSub(1, BgType_Text8bpp, BgSize_T_256x256, 1, 2);
+    bgSetPriority(bg_sub, 1);
+    map_sub = bgGetMapPtr(bg_sub);
+    sub_tiles = bgGetGfxPtr(bg_sub);
+    vram_copy(sub_tiles, tiles + GFX_BAR * GFX_BYTES, (GFX_COUNT - GFX_BAR) * GFX_BYTES);
+    dmaFillHalfWords(0, sub_tiles + SUB_MINI_TILE0 * 32, MINI_CELLS * MINI_CELLS * 64);
+
+    /* BG1 takes its colours from extended palette slot 1 */
+    vramSetBankH(VRAM_H_LCD);
+    dmaCopy(pal, VRAM_H_EXT_PALETTE[1][0], sizeof(pal));
+    vramSetBankH(VRAM_H_SUB_BG_EXT_PALETTE);
+    bgExtPaletteEnableSub();
+
+    oamInit(&oamSub, SpriteMapping_1D_32, false);
+    dmaCopy(pal, SPRITE_PALETTE_SUB, sizeof(pal));
+    static u8 buf[32 * 32];
+    u8 colour[3] = { gfx_team_color(TEAM_SHARDED), gfx_team_color(TEAM_CRUX), SPR_PAL_WHITE };
+    for (int i = 0; i < 3; i++) {
+        /* a 2x2 dot (3x3 for the player's ship) in the corner of an 8x8 tile */
+        memset(buf, 0, 64);
+        int n = i == 2 ? 3 : 2;
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++) buf[y * 8 + x] = colour[i];
+        sub_dot[i] = oamAllocateGfx(&oamSub, SpriteSize_8x8, SpriteColorFormat_256Color);
+        vram_copy(sub_dot[i], buf, 64);
+    }
+    /* the camera's view on the minimap: 32 x 23 px */
+    int fw = SCREEN_W / 8, fh = MAP_H / 8;
+    memset(buf, 0, sizeof(buf));
+    for (int y = 0; y < fh; y++)
+        for (int x = 0; x < fw; x++)
+            if (x == 0 || y == 0 || x == fw - 1 || y == fh - 1)
+                buf[((y / 8) * 4 + x / 8) * 64 + (y % 8) * 8 + x % 8] = SPR_PAL_WHITE;
+    sub_frame = oamAllocateGfx(&oamSub, SpriteSize_32x32, SpriteColorFormat_256Color);
+    vram_copy(sub_frame, buf, 32 * 32);
+}
+
 static void video_init(void) {
     videoSetMode(MODE_0_2D);
     vramSetBankA(VRAM_A_MAIN_BG);
     vramSetBankB(VRAM_B_MAIN_SPRITE);
-    lcdMainOnBottom();   /* the world goes on the touch screen */
+    lcdMainOnTop();   /* the world on the top screen */
 
     /* 512x256 maps so a 17x13-tile view can scroll with wrap-around. */
     bg_block = bgInit(0, BgType_Text8bpp, BgSize_T_512x256, 0, 1);
@@ -118,12 +223,10 @@ static void video_init(void) {
     map_block = bgGetMapPtr(bg_block);
     map_floor = bgGetMapPtr(bg_floor);
 
-    static u16 pal[256];
     gfx_palette(pal);
     dmaCopy(pal, BG_PALETTE, sizeof(pal));
     dmaCopy(pal, SPRITE_PALETTE, sizeof(pal));
 
-    static u8 tiles[GFX_COUNT * GFX_BYTES];
     gfx_build_tiles(tiles);
     bg_tiles = bgGetGfxPtr(bg_floor);
     vram_copy(bg_tiles, tiles, sizeof(tiles));
@@ -160,11 +263,11 @@ static void video_init(void) {
     }
 
     fx_init(bgGetMapPtr(bg_decal));
-    consoleDemoInit(); /* text console on the sub engine: the top screen */
+    video_init_sub();
 }
 
 /* ------------------------------------------------------------------ */
-/* Rendering                                                           */
+/* Rendering: top screen                                               */
 /* ------------------------------------------------------------------ */
 
 static inline int map_index(int hx, int hy) {
@@ -214,17 +317,20 @@ static void draw_map(void) {
     bgSetScroll(bg_decal, cam_x, cam_y);
 }
 
-/* The toolbar: one 16x16 icon per block, the rotate button last. */
-static void draw_toolbar(void) {
-    for (int i = 0; i < BAR_SLOTS; i++) {
-        int g = GFX_BAR;
-        if (i < MENU_COUNT) g = GFX_ICON + build_menu[i] * 2 + (i == selected);
-        else if (i == ROTATE_SLOT) g = GFX_ARROW + rotation;
-        u16 base = (u16)(g * 4);
-        map_ui[BAR_ROW * 32 + i * 2]           = base;
-        map_ui[BAR_ROW * 32 + i * 2 + 1]       = base + 1;
-        map_ui[(BAR_ROW + 1) * 32 + i * 2]     = base + 2;
-        map_ui[(BAR_ROW + 1) * 32 + i * 2 + 1] = base + 3;
+
+/* The core's items along the bottom of the top screen: icon and up to 4
+ * digits for each item. */
+static void draw_strip(void) {
+    u16 *row = map_ui + STRIP_ROW * 32;
+    for (int c = 0; c < 32; c++) row[c] = STRIP_FIRST_TILE + STRIP_BLANK;
+    for (int i = ITEM_COPPER; i < ITEM_COUNT; i++) {
+        int col = 1 + (i - 1) * 5;
+        unsigned n = world.core_items[i] > 9999 ? 9999 : (unsigned)world.core_items[i];
+        char digits[8];
+        int len = snprintf(digits, sizeof(digits), "%u", n);
+        row[col] = (u16)(STRIP_FIRST_TILE + STRIP_ITEM + i);
+        for (int k = 0; k < len; k++)
+            row[col + 1 + k] = (u16)(STRIP_FIRST_TILE + STRIP_DIGIT + digits[k] - '0');
     }
 }
 
@@ -338,142 +444,277 @@ static void draw_sprites(void) {
         }
 }
 
+
 /* ------------------------------------------------------------------ */
-/* Bottom screen UI                                                    */
+/* Text                                                                */
 /* ------------------------------------------------------------------ */
 
 static const char *rot_text[4] = { "->", "^ ", "<-", "v " };
 static const char *item_short[ITEM_COUNT] = { "", "Cu", "Pb", "Ar", "Ca", "Gr", "Si" };
 
-static void cost_text(char *out, int n, BlockId b) {
-    out[0] = 0;
-    for (int i = ITEM_COPPER; i < ITEM_COUNT; i++)
-        if (block_defs[b].cost[i]) {
-            int len = (int)strlen(out);
-            snprintf(out + len, (size_t)(n - len), "%d %s ", block_defs[b].cost[i], item_short[i]);
-        }
+/* ------------------------------------------------------------------ */
+/* Bottom screen                                                       */
+/* ------------------------------------------------------------------ */
+
+static void cell(int row, int col, int width, const char *text) {
+    iprintf("\x1b[%d;%dH%-*.*s", row, col, width, width, text);
 }
 
 static void line(int row, const char *text) {
-    iprintf("\x1b[%d;0H%-31.31s", row, text);
+    cell(row, 0, 32, text);
 }
 
-/* what the block under the cursor holds / its power */
-static void block_info(char *buf, int n) {
+static void cost_text(char *out, int n, const uint16_t *cost) {
+    out[0] = 0;
+    for (int i = ITEM_COPPER; i < ITEM_COUNT; i++)
+        if (cost[i]) {
+            int len = (int)strlen(out);
+            snprintf(out + len, (size_t)(n - len), "%s%d %s", len ? " " : "", cost[i], item_short[i]);
+        }
+}
+
+static void sub_icon(int col, int row, int gfx) {
+    for (int k = 0; k < 4; k++) map_sub[(row + k / 2) * 32 + col + k % 2] = SUB_TILE(gfx, k);
+}
+
+static int icon_state(BlockId b, int is_selected) {
+    if (is_selected) return ICON_SELECTED;
+    return world_unlocked(&world, b) ? ICON_NORMAL : ICON_LOCKED;
+}
+
+/* The panel layer (BG1) of a screen. */
+static void draw_sub_layer(int screen) {
+    for (int i = 0; i < 32 * 24; i++) map_sub[i] = SUB_TILE(GFX_BAR, 0);
+    if (screen == SCREEN_PAUSE) return;
+    for (int r = BUTTON_ROW; r < 24; r++)
+        for (int c = 0; c < BUTTON_W; c++) map_sub[r * 32 + c] = SUB_STRIP(STRIP_BUTTON);
+    if (screen == SCREEN_TECH) {
+        for (int i = 0; i < TECH_COUNT; i++) {
+            int left = i < TECH_LEFT, k = left ? i : i - TECH_LEFT;
+            BlockId b = tech_list[i];
+            sub_icon(left ? 0 : 16, TECH_ROW + k * 2, GFX_ICON + b * 3 + icon_state(b, i == tech_sel));
+        }
+        return;
+    }
+    for (int y = 0; y < MINI_CELLS; y++)
+        for (int x = 0; x < MINI_CELLS; x++)
+            map_sub[(MINI_ROW + y) * 32 + MINI_COL + x] = (u16)(SUB_MINI_TILE0 + y * MINI_CELLS + x);
+    for (int r = 0; r < 24; r++) map_sub[r * 32 + SEP_COL] = SUB_STRIP(STRIP_VLINE);
+    for (int c = PANEL_COL; c < 32; c++) map_sub[(PANEL_TEXT_ROW + 4) * 32 + c] = SUB_STRIP(STRIP_HLINE);
+    for (int s = 0; s < ICON_SLOTS; s++) {
+        int col = ICON_COL + (s % ICON_COLS) * ICON_PITCH, row = ICON_ROW + (s / ICON_COLS) * ICON_PITCH;
+        if (s < MENU_COUNT) {
+            BlockId b = build_menu[s];
+            sub_icon(col, row, GFX_ICON + b * 3 + icon_state(b, s == selected));
+        } else if (s == ROTATE_SLOT) {
+            sub_icon(col, row, GFX_ARROW + rotation);
+        }
+    }
+}
+
+/* Refresh some rows of the minimap (all of it every 8 frames). Each world
+ * tile is 2x2 pixels: one halfword in each of two pixel rows. */
+static void update_minimap(void) {
+    for (int n = 0; n < WORLD_H / 8; n++, minimap_row = (minimap_row + 1) % WORLD_H) {
+        int y = minimap_row, py = y * MINI_PX;
+        for (int x = 0; x < WORLD_W; x++) {
+            u8 c = gfx_minimap_color(&world, x, y);
+            int px = x * MINI_PX;
+            int tile = SUB_MINI_TILE0 + (py / 8) * MINI_CELLS + px / 8;
+            u16 *p = sub_tiles + (tile * 64 + (py % 8) * 8 + px % 8) / 2;
+            p[0] = (u16)(c | (c << 8));
+            p[4] = (u16)(c | (c << 8));   /* the next pixel row, 8 bytes on */
+        }
+    }
+}
+
+/* Units and the camera's view over the minimap. */
+static void draw_sub_sprites(void) {
+    oamClear(&oamSub, 0, 128);
+    if (paused || tech_open) return;
+    int id = 0, ox = MINI_COL * 8, oy = MINI_ROW * 8;
+    oamSet(&oamSub, id++, ox + cam_x / 8, oy + cam_y / 8, 0, 0, SpriteSize_32x32, SpriteColorFormat_256Color,
+           sub_frame, -1, false, false, false, false, false);
+    for (int i = 0; i < MAX_UNITS && id < 128; i++) {
+        Unit *u = &world.units[i];
+        if (!u->alive) continue;
+        int kind = i == PLAYER_UNIT ? 2 : u->team == TEAM_SHARDED ? 0 : 1;
+        oamSet(&oamSub, id++, ox + u->x / 128 - 1, oy + u->y / 128 - 1, 0, 0, SpriteSize_8x8,
+               SpriteColorFormat_256Color, sub_dot[kind], -1, false, false, false, false, false);
+    }
+}
+
+/* What the block under the cursor holds, its health and power: 3 lines. */
+static void block_info(char lines[3][24]) {
+    for (int i = 0; i < 3; i++) lines[i][0] = 0;
     Tile *t = world_tile(&world, cur_x, cur_y);
-    buf[0] = 0;
     if (!t || t->block == BLOCK_AIR || t->block == BLOCK_ROCK) return;
     int ox, oy;
     world_origin(&world, cur_x, cur_y, &ox, &oy);
     Tile *o = world_tile(&world, ox, oy);
-    int len = snprintf(buf, (size_t)n, " %s:", block_defs[t->block].label);
+    snprintf(lines[0], 24, "%s", block_defs[t->block].label);
     switch (t->block) {
         case BLOCK_BRIDGE: {
             int lx, ly;
-            len += snprintf(buf + len, (size_t)(n - len), " %d items%s", world_bridge_items(&world, ox, oy),
-                            world_bridge_link(&world, ox, oy, &lx, &ly) ? "" : ", final");
+            snprintf(lines[1], 24, "%d items%s", world_bridge_items(&world, ox, oy),
+                     world_bridge_link(&world, ox, oy, &lx, &ly) ? "" : " final");
             break;
         }
         case BLOCK_SILICON_SMELTER:
-            len += snprintf(buf + len, (size_t)(n - len), " Ca %d Ar %d Si %d", o->progress, o->aux, o->item);
+            snprintf(lines[1], 24, "Ca%d Ar%d Si%d", o->progress, o->aux, o->item);
             break;
         case BLOCK_COMBUSTION_GENERATOR:
-            len += snprintf(buf + len, (size_t)(n - len), " Ca %d", o->progress);
+            snprintf(lines[1], 24, "Carbon %d", o->progress);
             break;
         case BLOCK_DUO:
-            len += snprintf(buf + len, (size_t)(n - len), " Cu %d Gr %d Si %d", o->slot_item[0],
-                            o->slot_item[1], o->slot_item[3]);
+            snprintf(lines[1], 24, "Cu%d Gr%d Si%d", o->slot_item[0], o->slot_item[1], o->slot_item[3]);
             break;
         default:
-            if (block_defs[t->block].health)
-                len += snprintf(buf + len, (size_t)(n - len), " vida %d", o->health);
             break;
     }
+    int health = t->block == BLOCK_CORE ? world_core_health(&world) : o->health;
+    if (block_defs[t->block].health) snprintf(lines[lines[1][0] ? 2 : 1], 24, "Vida %d", health);
     int made, need, sat = world_power_status(&world, cur_x, cur_y, &made, &need);
-    if (sat >= 0 && len < n)
-        snprintf(buf + len, (size_t)(n - len), " E%d%%", sat);
+    if (sat >= 0) {
+        int len = (int)strlen(lines[2]);
+        snprintf(lines[2] + len, (size_t)(24 - len), "%sE %d%%", len ? " " : "", sat);
+    }
+}
+
+/* text over two lines of `width` characters, cut at a space */
+static void wrapped(int row, int col, int width, const char *text) {
+    char a[33] = "", b[33] = "";
+    int n = (int)strlen(text);
+    if (n <= width) {
+        snprintf(a, sizeof(a), "%s", text);
+    } else {
+        int cut = width;
+        while (cut > 0 && text[cut] != ' ') cut--;
+        if (cut == 0) cut = width;
+        snprintf(a, sizeof(a), "%.*s", cut, text);
+        snprintf(b, sizeof(b), "%s", text + cut + (text[cut] == ' '));
+    }
+    cell(row, col, width, a);
+    cell(row + 1, col, width, b);
 }
 
 static void draw_pause(void) {
     char buf[64];
-    line(0, " MINDUSTRY DSi       pre-alfa");
-    snprintf(buf, sizeof(buf), " Oleada %d  Nucleo %d", world.wave + 1, world_core_health(&world));
-    line(1, buf);
-    for (int r = 2; r < 24; r++) line(r, "");
-    line(4, "        == EN PAUSA ==");
+    snprintf(buf, sizeof(buf), " PAUSA   Oleada %d  Nucleo %d", world.wave + 1, world_core_health(&world));
+    line(0, buf);
+    line(1, "");
+    line(2, "");
     for (int i = 0; i < PAUSE_COUNT; i++) {
         snprintf(buf, sizeof(buf), "   %c %s", i == pause_sel ? '>' : ' ', pause_items[i]);
         line(PAUSE_ROW + i * 2, buf);
+        line(PAUSE_ROW + i * 2 + 1, "");
     }
     snprintf(buf, sizeof(buf), " %s", message);
-    line(PAUSE_ROW + PAUSE_COUNT * 2 + 1, buf);
-    line(20, storage_ok ? " Archivo: " SAVE_PATH : " Sin tarjeta SD: no se puede guardar");
-    line(22, " Arriba/abajo + A");
+    line(17, buf);
+    line(18, storage_ok ? " Archivo: " SAVE_PATH : " Sin tarjeta SD: no se guarda");
+    line(19, "");
+    line(20, " Cruceta: cursor  A: construir");
+    line(21, " B quitar  L/R rotar  X/Y bloque");
+    line(22, " SELECT filtro  minimapa: ir ahi");
     line(23, " START / B: volver al juego");
-    ui_dirty = 0;
+}
+
+static void draw_tech(void) {
+    char buf[40];
+    line(0, " RAMA DE TECNOLOGIA");
+    line(1, "");
+    for (int i = 0; i < TECH_COUNT; i++) {
+        int left = i < TECH_LEFT, k = left ? i : i - TECH_LEFT;
+        int col = (left ? 0 : 16) + 2, row = TECH_ROW + k * 2;
+        BlockId b = tech_list[i];
+        BlockId parent = (BlockId)tech_tree[b].parent;
+        cell(row, col, 14, block_defs[b].label);
+        if (world_unlocked(&world, b)) snprintf(buf, sizeof(buf), "Listo");
+        else if (parent != BLOCK_CORE && !world_unlocked(&world, parent)) snprintf(buf, sizeof(buf), "Bloqueado");
+        else cost_text(buf, sizeof(buf), tech_tree[b].cost);
+        cell(row + 1, col, 14, buf);
+    }
+    for (int r = TECH_ROW + TECH_LEFT * 2; r < 18; r++) cell(r, 0, 16, "");
+    BlockId b = tech_list[tech_sel];
+    BlockId parent = (BlockId)tech_tree[b].parent;
+    if (world_unlocked(&world, b))
+        snprintf(buf, sizeof(buf), " %s: investigado", block_defs[b].label);
+    else if (parent != BLOCK_CORE && !world_unlocked(&world, parent))
+        snprintf(buf, sizeof(buf), " Antes: %s", block_defs[parent].label);
+    else
+        snprintf(buf, sizeof(buf), " A o toca otra vez: investigar");
+    line(18, buf);
+    snprintf(buf, sizeof(buf), " %s", tech_message);
+    line(19, buf);
+    line(20, " Se paga con lo que hay en el");
+    line(21, " nucleo. El juego espera.");
+    cell(22, 0, BUTTON_W, "");
+    cell(23, 0, BUTTON_W, "   Volver");
+    cell(22, BUTTON_W, 32 - BUTTON_W, "");
+    cell(23, BUTTON_W, 32 - BUTTON_W, "  B: volver");
+}
+
+static void draw_game_text(void) {
+    char buf[64], info[3][24];
+    /* panel: the selected block */
+    BlockId sel = build_menu[selected];
+    cell(PANEL_TEXT_ROW, PANEL_COL, PANEL_W, block_defs[sel].label);
+    cost_text(buf, sizeof(buf), block_defs[sel].cost);
+    cell(PANEL_TEXT_ROW + 1, PANEL_COL, PANEL_W, buf);
+    if (!world_unlocked(&world, sel)) snprintf(buf, sizeof(buf), "Bloqueado");
+    else snprintf(buf, sizeof(buf), "Rotar %s", rot_text[rotation]);
+    cell(PANEL_TEXT_ROW + 2, PANEL_COL, PANEL_W, buf);
+    if (sel == BLOCK_SORTER) snprintf(buf, sizeof(buf), "Filtro %s", item_defs[sorter_filter].label);
+    else buf[0] = 0;
+    cell(PANEL_TEXT_ROW + 3, PANEL_COL, PANEL_W, buf);
+    /* panel, under the line: the block under the cursor */
+    block_info(info);
+    for (int i = 0; i < 3; i++) cell(PANEL_TEXT_ROW + 5 + i, PANEL_COL, PANEL_W, info[i]);
+    cell(PANEL_TEXT_ROW + 8, PANEL_COL, PANEL_W, "");
+    cell(PANEL_TEXT_ROW + 9, PANEL_COL, PANEL_W, "");
+    cell(PANEL_TEXT_ROW + 10, PANEL_COL, PANEL_W, "START: pausa");
+
+    /* status, under the minimap */
+    int secs = world.wave_timer / 60;
+    snprintf(buf, sizeof(buf), "Oleada %d  %d:%02d", world.wave + 1, secs / 60, secs % 60);
+    cell(STATUS_ROW, 0, STATUS_W, buf);
+    snprintf(buf, sizeof(buf), "Nucleo %d  En %d", world_core_health(&world), world_unit_count(&world, TEAM_CRUX));
+    cell(STATUS_ROW + 1, 0, STATUS_W, buf);
+    const Unit *p = world_player(&world);
+    if (!p) {
+        snprintf(buf, sizeof(buf), "Nave: en %d s", world.respawn_timer / 60 + 1);
+    } else {
+        int n = snprintf(buf, sizeof(buf), "Nave %d", p->health);
+        if (world.stack_amount)
+            snprintf(buf + n, sizeof(buf) - (size_t)n, " %s %d", item_short[world.stack_item], world.stack_amount);
+        else if (world.mine_x >= 0)
+            snprintf(buf + n, sizeof(buf) - (size_t)n, " minando");
+    }
+    cell(STATUS_ROW + 2, 0, STATUS_W, buf);
+    if (world.game_over) {
+        snprintf(buf, sizeof(buf), "NUCLEO DESTRUIDO tras %d oleadas. A: otra",
+                 world.wave > 0 ? world.wave - 1 : 0);
+        wrapped(STATUS_ROW + 3, 0, STATUS_W, buf);
+    } else {
+        wrapped(STATUS_ROW + 3, 0, STATUS_W, message);
+    }
+    cell(BUTTON_ROW, 0, BUTTON_W, " Rama de");
+    cell(BUTTON_ROW + 1, 0, BUTTON_W, " tecnologia");
+    cell(BUTTON_ROW, BUTTON_W, STATUS_W - BUTTON_W, "");
+    cell(BUTTON_ROW + 1, BUTTON_W, STATUS_W - BUTTON_W, "");
 }
 
 static void draw_ui(void) {
-    char buf[64], cost[24];
-    if (paused) { draw_pause(); return; }
-    line(0, " MINDUSTRY DSi       pre-alfa");
-    snprintf(buf, sizeof(buf), " Cu %-5lu Pb %-5lu Ar %-5lu",
-             (unsigned long)world.core_items[ITEM_COPPER],
-             (unsigned long)world.core_items[ITEM_LEAD],
-             (unsigned long)world.core_items[ITEM_SAND]);
-    line(2, buf);
-    snprintf(buf, sizeof(buf), " Ca %-5lu Gr %-5lu Si %-5lu",
-             (unsigned long)world.core_items[ITEM_COAL],
-             (unsigned long)world.core_items[ITEM_GRAPHITE],
-             (unsigned long)world.core_items[ITEM_SILICON]);
-    line(3, buf);
-    int secs = world.wave_timer / 60;
-    snprintf(buf, sizeof(buf), " Oleada %d  sig. %d:%02d  enem. %d", world.wave + 1, secs / 60,
-             secs % 60, world_unit_count(&world, TEAM_CRUX));
-    line(1, buf);
-    snprintf(buf, sizeof(buf), " Nucleo %d/%d", world_core_health(&world), block_defs[BLOCK_CORE].health);
-    line(4, buf);
-    const Unit *p = world_player(&world);
-    if (!p) {
-        snprintf(buf, sizeof(buf), " Nave: reconstruyendo... %d s", world.respawn_timer / 60 + 1);
-    } else {
-        int n = snprintf(buf, sizeof(buf), " Nave %3d/%d", p->health, unit_defs[UNIT_ALPHA].health);
-        if (world.stack_amount)
-            snprintf(buf + n, sizeof(buf) - (size_t)n, "  lleva %d %s", world.stack_amount,
-                     item_short[world.stack_item]);
-        else if (world.mine_x >= 0)
-            snprintf(buf + n, sizeof(buf) - (size_t)n, "  minando");
+    int screen = paused ? SCREEN_PAUSE : tech_open ? SCREEN_TECH : SCREEN_GAME;
+    if (screen != shown_screen) {
+        consoleClear();
+        shown_screen = screen;
+        ui_dirty = 1;
     }
-    line(5, buf);
-    BlockId sel = build_menu[selected];
-    snprintf(buf, sizeof(buf), " Bloque: %s", block_defs[sel].label);
-    line(7, buf);
-    cost_text(cost, sizeof(cost), sel);
-    snprintf(buf, sizeof(buf), " Costo: %s", cost);
-    line(8, buf);
-    if (sel == BLOCK_SORTER)
-        snprintf(buf, sizeof(buf), " Rotacion %s  Filtro: %s", rot_text[rotation], item_defs[sorter_filter].label);
-    else
-        snprintf(buf, sizeof(buf), " Rotacion %s", rot_text[rotation]);
-    line(9, buf);
-    block_info(buf, sizeof(buf));
-    line(11, buf);
-    if (world.game_over) {
-        line(13, " EL NUCLEO HA SIDO DESTRUIDO");
-        snprintf(buf, sizeof(buf), " Oleadas resistidas: %d. A: otra", world.wave > 0 ? world.wave - 1 : 0);
-        line(14, buf);
-    } else {
-        snprintf(buf, sizeof(buf), " %s", message);
-        line(13, buf);
-        line(14, "");
-    }
-    line(17, " Toca el mapa: construir");
-    line(18, "   (arrastra para hacer cintas)");
-    line(19, " Barra de abajo: bloque y rotar");
-    line(20, " Cruceta mover  A construir");
-    line(21, " B quitar (o manten B y toca)");
-    line(22, " L/R rotar  X/Y bloque");
-    line(23, " SELECT filtro  START pausa");
+    if (ui_dirty) draw_sub_layer(screen);
+    if (screen == SCREEN_PAUSE) draw_pause();
+    else if (screen == SCREEN_TECH) draw_tech();
+    else draw_game_text();
     ui_dirty = 0;
 }
 
@@ -486,6 +727,11 @@ static void draw_ui(void) {
 static void try_place(int x, int y, int dragging) {
     BlockId b = build_menu[selected];
     Tile *t = world_tile(&world, x, y);
+    if (!world_unlocked(&world, b)) {
+        message = "Bloqueado: ver Tecnologia";
+        ui_dirty = 1;
+        return;
+    }
     if (!dragging && b == BLOCK_SORTER && t && t->block == BLOCK_SORTER) {
         /* A on an existing sorter: reconfigure it, like tapping it on PC */
         world_configure(&world, x, y, sorter_filter);
@@ -534,47 +780,64 @@ static void remove_at_cursor(void) {
     ui_dirty = 1;
 }
 
-static int touching_map;   /* the stylus went down on the map and is still there */
+static void open_tech(void) {
+    tech_open = 1;
+    tech_message = "";
+    ui_dirty = 1;
+}
 
-/* Stylus: tap the toolbar to choose a block or rotate; tap the map to build
- * there (to remove with B held), and drag to keep going. */
-static void handle_touch(u32 down, u32 held) {
-    if (!(held & KEY_TOUCH)) { touching_map = 0; return; }
+static void close_tech(void) {
+    tech_open = 0;
+    fx_ui_sound(FX_SOUND_BUTTON);
+    ui_dirty = 1;
+}
+
+static void tech_research(void) {
+    ResearchResult r = world_research(&world, tech_list[tech_sel]);
+    tech_message = research_result_text(r);
+    if (r == RESEARCH_OK) fx_ui_sound(FX_SOUND_PLACE);
+    ui_dirty = 1;
+}
+
+/* The tech tree: cross or stylus to choose, A or a second touch to research. */
+static void tech_input(u32 down, u32 rep) {
+    if (down & (KEY_B | KEY_START)) { close_tech(); return; }
+    if (rep & KEY_UP)   { tech_sel = (tech_sel + TECH_COUNT - 1) % TECH_COUNT; tech_message = ""; ui_dirty = 1; }
+    if (rep & KEY_DOWN) { tech_sel = (tech_sel + 1) % TECH_COUNT; tech_message = ""; ui_dirty = 1; }
+    if (rep & (KEY_LEFT | KEY_RIGHT)) {
+        tech_sel = tech_sel < TECH_LEFT ? tech_sel + TECH_LEFT : tech_sel - TECH_LEFT;
+        if (tech_sel >= TECH_COUNT) tech_sel = TECH_COUNT - 1;
+        tech_message = "";
+        ui_dirty = 1;
+    }
+    if (down & KEY_A) tech_research();
+    if (!(down & KEY_TOUCH)) return;
     touchPosition touch;
     touchRead(&touch);
-    if (down & KEY_TOUCH) {
-        if (touch.py >= MAP_H) {
-            int slot = touch.px / 16;
-            if (slot < MENU_COUNT) selected = slot;
-            else if (slot == ROTATE_SLOT) rotation = (rotation + 1) & 3;
-            else return;
-            fx_ui_sound(FX_SOUND_BUTTON);
-            ui_dirty = 1;
-            return;
-        }
-        touching_map = 1;
-        cur_x = (cam_x + touch.px) / TILE_PX;
-        cur_y = (cam_y + touch.py) / TILE_PX;
-        if (held & KEY_B) remove_at_cursor();
-        else try_place(cur_x, cur_y, 0);
-        return;
+    int row = touch.py / 8, col = touch.px / 8;
+    if (row >= BUTTON_ROW && col < BUTTON_W) { close_tech(); return; }
+    int left = col < 16, k = (row - TECH_ROW) / 2;
+    if (row < TECH_ROW || k >= (left ? TECH_LEFT : TECH_COUNT - TECH_LEFT)) return;
+    int i = left ? k : TECH_LEFT + k;
+    if (i == tech_sel) {
+        tech_research();
+    } else {
+        tech_sel = i;
+        tech_message = "";
+        fx_ui_sound(FX_SOUND_BUTTON);
     }
-    if (!touching_map || touch.py >= MAP_H) return;
-    int tx = (cam_x + touch.px) / TILE_PX, ty = (cam_y + touch.py) / TILE_PX;
-    /* walk to the stylus one tile at a time, so belts stay connected */
-    for (int n = 0; n < 4 && (tx != cur_x || ty != cur_y); n++) {
-        int dx = tx - cur_x, dy = ty - cur_y;
-        int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
-        int dir = ax >= ay ? (dx > 0 ? 0 : 2) : (dy > 0 ? 3 : 1);
-        step_cursor(dir, !(held & KEY_B), held & KEY_B);
-    }
+    ui_dirty = 1;
+}
+
+static void center_camera(void) {
+    cam_x = cur_x * TILE_PX + 8 - SCREEN_W / 2;
+    cam_y = cur_y * TILE_PX + 8 - MAP_H / 2;
 }
 
 static void center_cursor(void) {
     cur_x = world.core_x + 2;
     cur_y = world.core_y;
-    cam_x = cur_x * TILE_PX - SCREEN_W / 2;
-    cam_y = cur_y * TILE_PX - MAP_H / 2;
+    center_camera();
 }
 
 static void new_game(void) {
@@ -607,6 +870,7 @@ static SaveResult load_game(void) {
     return r;
 }
 
+
 /* returns 0 when the player wants to quit */
 static int pause_input(u32 down, u32 rep) {
     int choose = -1;
@@ -614,11 +878,21 @@ static int pause_input(u32 down, u32 rep) {
     if (rep & KEY_DOWN) { pause_sel = (pause_sel + 1) % PAUSE_COUNT; ui_dirty = 1; }
     if (down & KEY_A) choose = pause_sel;
     if (down & (KEY_START | KEY_B)) choose = PAUSE_RESUME;
+    if (down & KEY_TOUCH) {
+        touchPosition touch;
+        touchRead(&touch);
+        int row = touch.py / 8, i = (row - PAUSE_ROW) / 2;
+        if (row >= PAUSE_ROW && i < PAUSE_COUNT) choose = pause_sel = i;
+    }
     ui_dirty |= choose >= 0;
     if (choose >= 0) fx_ui_sound(FX_SOUND_BUTTON);
     switch (choose) {
         case PAUSE_RESUME:
             paused = 0;
+            break;
+        case PAUSE_TECH:
+            paused = 0;
+            open_tech();
             break;
         case PAUSE_WAVE:
             if (!world.game_over) {
@@ -649,12 +923,54 @@ static int pause_input(u32 down, u32 rep) {
     return 1;
 }
 
+
+static int touching_minimap;   /* the stylus went down on the minimap and is still there */
+
+/* Stylus on the bottom screen: the minimap moves the cursor (and the ship
+ * and the camera) there; the panel chooses a block or rotates; the button
+ * opens the tech tree. */
+static void handle_touch(u32 down, u32 held) {
+    if (!(held & KEY_TOUCH)) { touching_minimap = 0; return; }
+    touchPosition touch;
+    touchRead(&touch);
+    int px = touch.px - MINI_COL * 8, py = touch.py - MINI_ROW * 8;
+    int size = WORLD_W * MINI_PX;
+    if (down & KEY_TOUCH) touching_minimap = px >= 0 && py >= 0 && px < size && py < size;
+    if (touching_minimap) {
+        px = px < 0 ? 0 : px >= size ? size - 1 : px;
+        py = py < 0 ? 0 : py >= size ? size - 1 : py;
+        cur_x = px / MINI_PX;
+        cur_y = py / MINI_PX;
+        center_camera();
+        return;
+    }
+    if (!(down & KEY_TOUCH)) return;
+    int col = touch.px / 8, row = touch.py / 8;
+    if (row >= BUTTON_ROW && col < BUTTON_W) {
+        open_tech();
+        fx_ui_sound(FX_SOUND_BUTTON);
+        return;
+    }
+    int c = col - ICON_COL, r = row - ICON_ROW;
+    if (c < 0 || r < 0 || c % ICON_PITCH == 2 || r % ICON_PITCH == 2) return;
+    c /= ICON_PITCH;
+    r /= ICON_PITCH;
+    if (c >= ICON_COLS || r >= ICON_COLS) return;
+    int slot = r * ICON_COLS + c;
+    if (slot < MENU_COUNT) selected = slot;
+    else if (slot == ROTATE_SLOT) rotation = (rotation + 1) & 3;
+    else return;
+    fx_ui_sound(FX_SOUND_BUTTON);
+    ui_dirty = 1;
+}
+
 /* returns 0 when the player wants to quit */
 static int handle_input(void) {
     scanKeys();
     u32 down = keysDown(), held = keysHeld(), rep = keysDownRepeat();
 
     if (paused) return pause_input(down, rep);
+    if (tech_open) { tech_input(down, rep); return 1; }
     if (down & KEY_START) {
         paused = 1;
         pause_sel = PAUSE_RESUME;
@@ -681,27 +997,24 @@ static int handle_input(void) {
     if (dir >= 0) step_cursor(dir, held & KEY_A, (held & KEY_B) && !(held & KEY_A));
 
     if (down & KEY_A) try_place(cur_x, cur_y, 0);
-    if ((down & KEY_B) && !(held & KEY_TOUCH)) remove_at_cursor();
+    if (down & KEY_B) remove_at_cursor();
     return 1;
 }
 
-/* The camera follows the cursor when it gets near an edge of the map view
- * (not while the stylus is down, or the map would slide under it). */
+/* The camera follows the cursor when it gets near an edge of the view. */
 #define CAM_MARGIN_X (3 * TILE_PX)
 #define CAM_MARGIN_Y (2 * TILE_PX)
 static void update_camera(void) {
-    if (!touching_map) {
-        int px = cur_x * TILE_PX, py = cur_y * TILE_PX;
-        int tx = cam_x, ty = cam_y;
-        if (px < cam_x + CAM_MARGIN_X) tx = px - CAM_MARGIN_X;
-        if (px + TILE_PX > cam_x + SCREEN_W - CAM_MARGIN_X) tx = px + TILE_PX - SCREEN_W + CAM_MARGIN_X;
-        if (py < cam_y + CAM_MARGIN_Y) ty = py - CAM_MARGIN_Y;
-        if (py + TILE_PX > cam_y + MAP_H - CAM_MARGIN_Y) ty = py + TILE_PX - MAP_H + CAM_MARGIN_Y;
-        /* ease in, but always move at least one pixel */
-        int sx = (tx - cam_x) / 4, sy = (ty - cam_y) / 4;
-        cam_x += sx ? sx : (tx > cam_x) - (tx < cam_x);
-        cam_y += sy ? sy : (ty > cam_y) - (ty < cam_y);
-    }
+    int px = cur_x * TILE_PX, py = cur_y * TILE_PX;
+    int tx = cam_x, ty = cam_y;
+    if (px < cam_x + CAM_MARGIN_X) tx = px - CAM_MARGIN_X;
+    if (px + TILE_PX > cam_x + SCREEN_W - CAM_MARGIN_X) tx = px + TILE_PX - SCREEN_W + CAM_MARGIN_X;
+    if (py < cam_y + CAM_MARGIN_Y) ty = py - CAM_MARGIN_Y;
+    if (py + TILE_PX > cam_y + MAP_H - CAM_MARGIN_Y) ty = py + TILE_PX - MAP_H + CAM_MARGIN_Y;
+    /* ease in, but always move at least one pixel */
+    int sx = (tx - cam_x) / 4, sy = (ty - cam_y) / 4;
+    cam_x += sx ? sx : (tx > cam_x) - (tx < cam_x);
+    cam_y += sy ? sy : (ty > cam_y) - (ty < cam_y);
     if (cam_x < 0) cam_x = 0;
     if (cam_y < 0) cam_y = 0;
     if (cam_x > WORLD_W * TILE_PX - SCREEN_W) cam_x = WORLD_W * TILE_PX - SCREEN_W;
@@ -732,12 +1045,14 @@ int main(int argc, char *argv[]) {
         /* VRAM/OAM writes right after vblank to avoid tearing */
         animate_tiles();
         draw_map();
-        draw_toolbar();
+        draw_strip();
         bgUpdate();
         oamUpdate(&oamMain);
+        oamUpdate(&oamSub);
+        update_minimap();
 
         if (!handle_input()) break;
-        if (!paused) {
+        if (!paused && !tech_open) {
             /* the ship follows the cursor and mines the ore under it */
             world_player_goal(&world, cur_x, cur_y);
             world_update(&world);
@@ -754,6 +1069,7 @@ int main(int argc, char *argv[]) {
         }
         update_camera();
         draw_sprites();
+        draw_sub_sprites();
 
         if (ui_dirty || (++frame % 15) == 0) draw_ui();
     }

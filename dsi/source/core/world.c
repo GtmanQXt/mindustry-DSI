@@ -122,6 +122,9 @@ void world_generate(World *w, uint32_t seed) {
                  rng_range(1, 3), ore);
     }
 
+    for (int b = 0; b < BLOCK_COUNT; b++)
+        w->unlocked[b] = tech_tree[b].parent == BLOCK_CORE;
+
     /* Core in the centre with a clear area around it. */
     w->core_x = WORLD_W / 2;
     w->core_y = WORLD_H / 2;
@@ -402,6 +405,33 @@ int world_conveyor_blend(World *w, int x, int y, int *flip) {
     if (right) { *flip = 1; return 1; }
     if (left) return 1;
     return 0;
+}
+
+int world_unlocked(const World *w, BlockId b) {
+    return b < BLOCK_COUNT && w->unlocked[b];
+}
+
+ResearchResult world_research(World *w, BlockId b) {
+    if (b >= BLOCK_COUNT || tech_tree[b].parent == BLOCK_AIR) return RESEARCH_NONE;
+    if (w->unlocked[b]) return RESEARCH_DONE;
+    BlockId parent = (BlockId)tech_tree[b].parent;
+    if (parent != BLOCK_CORE && !w->unlocked[parent]) return RESEARCH_PARENT;
+    for (int i = 0; i < ITEM_COUNT; i++)
+        if (w->core_items[i] < tech_tree[b].cost[i]) return RESEARCH_ITEMS;
+    for (int i = 0; i < ITEM_COUNT; i++) w->core_items[i] -= tech_tree[b].cost[i];
+    w->unlocked[b] = 1;
+    return RESEARCH_OK;
+}
+
+const char *research_result_text(ResearchResult r) {
+    switch (r) {
+        case RESEARCH_OK:     return "Investigado";
+        case RESEARCH_DONE:   return "Ya investigado";
+        case RESEARCH_PARENT: return "Investiga antes el anterior";
+        case RESEARCH_ITEMS:  return "Faltan recursos";
+        case RESEARCH_NONE:   return "No investigable";
+    }
+    return "?";
 }
 
 const char *build_result_text(BuildResult r) {

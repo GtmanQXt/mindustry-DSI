@@ -14,6 +14,7 @@ _Static_assert(SPR_MINABLE == ITEM_MINABLE_COUNT, "sprites.c is out of date: run
 _Static_assert(BULLET_TYPE_COUNT == sizeof(spr_bullets) / sizeof(spr_bullets[0]),
                "sprites.c is out of date: run convert_sprites.py");
 _Static_assert(GFX_COUNT * 4 <= 1024, "too many background tiles for one tile set");
+_Static_assert(STRIP_COUNT <= 20, "strip tiles do not fit in GFX_STRIP");
 
 void gfx_palette(uint16_t *pal) {
     memcpy(pal, spr_palette, 256 * sizeof(uint16_t));
@@ -69,9 +70,16 @@ static int icon_source(BlockId b) {
 static void build_toolbar(uint8_t *out) {
     uint8_t bar = nearest(5, 5, 6), lit = nearest(10, 10, 11);
     memset(out + GFX_BAR * GFX_BYTES, bar, GFX_BYTES);
+    /* locked icons: the same picture, darker */
+    static uint8_t dim[256];
+    for (int i = 0; i < 256; i++) {
+        uint16_t c = spr_palette[i];
+        dim[i] = nearest((c & 31) / 2, ((c >> 5) & 31) / 2, ((c >> 10) & 31) / 2);
+    }
     for (int b = 0; b < BLOCK_COUNT; b++)
-        for (int sel = 0; sel < 2; sel++) {
-            int g = GFX_ICON + b * 2 + sel, src = icon_source((BlockId)b);
+        for (int state = 0; state < 3; state++) {
+            int sel = state == ICON_SELECTED;
+            int g = GFX_ICON + b * 3 + state, src = icon_source((BlockId)b);
             int size = block_defs[b].size;
             for (int y = 0; y < 16; y++)
                 for (int x = 0; x < 16; x++) {
@@ -96,6 +104,7 @@ static void build_toolbar(uint8_t *out) {
                     if (sel && edge) c = SPR_PAL_CURSOR_OK;
                     else if (x == 15) c = bar;   /* gap between icons */
                     else if (!c) c = sel ? lit : bar;
+                    else if (state == ICON_LOCKED) c = dim[c];
                     *gfx_px(out, g, x, y) = c;
                 }
         }
@@ -111,6 +120,80 @@ static void build_toolbar(uint8_t *out) {
                 int head = rx >= 8 && rx <= 13 && dy2 <= 2 * (13 - rx) + 1;
                 *gfx_px(out, GFX_ARROW + d, x, y) = shaft || head ? SPR_PAL_WHITE : bar;
             }
+
+    /* strip tiles */
+    static const char *const digits[10][7] = {
+        { " ### ", "#   #", "#  ##", "# # #", "##  #", "#   #", " ### " },
+        { "  #  ", " ##  ", "  #  ", "  #  ", "  #  ", "  #  ", " ### " },
+        { " ### ", "#   #", "    #", "  ## ", " #   ", "#    ", "#####" },
+        { " ### ", "#   #", "    #", "  ## ", "    #", "#   #", " ### " },
+        { "   # ", "  ## ", " # # ", "#  # ", "#####", "   # ", "   # " },
+        { "#####", "#    ", "#### ", "    #", "    #", "#   #", " ### " },
+        { "  ## ", " #   ", "#    ", "#### ", "#   #", "#   #", " ### " },
+        { "#####", "    #", "   # ", "  #  ", " #   ", " #   ", " #   " },
+        { " ### ", "#   #", "#   #", " ### ", "#   #", "#   #", " ### " },
+        { " ### ", "#   #", "#   #", " ####", "    #", "   # ", " ##  " },
+    };
+    uint8_t *strip = out + STRIP_FIRST_TILE * GFX_TILE_BYTES;
+    memset(strip, bar, 20 * GFX_TILE_BYTES);
+    /* the items strip is lighter, so coal's dark icon shows */
+    memset(strip, lit, STRIP_VLINE * GFX_TILE_BYTES);
+    for (int i = ITEM_COPPER; i < ITEM_COUNT; i++)
+        for (int p = 0; p < 64; p++) {
+            uint8_t c = spr_items[i - 1][p];
+            if (c) strip[(STRIP_ITEM + i) * 64 + p] = c;
+        }
+    for (int d = 0; d < 10; d++)
+        for (int y = 0; y < 7; y++)
+            for (int x = 0; x < 5; x++)
+                if (digits[d][y][x] == '#') strip[(STRIP_DIGIT + d) * 64 + y * 8 + x + 1] = SPR_PAL_WHITE;
+    for (int k = 0; k < 8; k++) {
+        strip[STRIP_VLINE * 64 + k * 8 + 3] = lit;
+        strip[STRIP_HLINE * 64 + 3 * 8 + k] = lit;
+    }
+    memset(strip + STRIP_BUTTON * 64, lit, 64);
+}
+
+/* Minimap colours, like MinimapRenderer: the block's colour, the team's
+ * for buildings, otherwise the floor's or the ore's. */
+uint8_t gfx_minimap_color(World *w, int x, int y) {
+    static uint8_t lut[8];
+    static int ready;
+    enum { C_STONE, C_SAND, C_DARKSAND, C_ROCK, C_TEAM, C_CORE, C_SPAWN, C_DARK };
+    if (!ready) {
+        lut[C_STONE] = nearest(10, 10, 11);     /* 52535b-ish */
+        lut[C_SAND] = nearest(27, 21, 15);
+        lut[C_DARKSAND] = nearest(16, 13, 11);
+        lut[C_ROCK] = nearest(6, 6, 7);
+        lut[C_TEAM] = nearest(31, 26, 15);       /* sharded: ffd37f */
+        lut[C_CORE] = nearest(31, 31, 24);
+        lut[C_SPAWN] = nearest(30, 10, 10);      /* crux: f25555 */
+        lut[C_DARK] = nearest(1, 1, 1);
+        ready = 1;
+    }
+    Tile *t = world_tile(w, x, y);
+    if (!t) return lut[C_DARK];
+    switch (t->block) {
+        case BLOCK_AIR: break;
+        case BLOCK_ROCK: return lut[C_ROCK];
+        case BLOCK_CORE: return lut[C_CORE];
+        case BLOCK_SPAWN: return lut[C_SPAWN];
+        default: return lut[C_TEAM];
+    }
+    if (t->ore) {
+        static uint8_t ore_lut[ORE_COUNT];
+        ItemId item = content_drop(FLOOR_STONE, (OreId)t->ore);
+        if (!ore_lut[t->ore]) {
+            uint32_t c = item_defs[item].color;
+            ore_lut[t->ore] = nearest((int)((c >> 19) & 31), (int)((c >> 11) & 31), (int)((c >> 3) & 31));
+        }
+        return ore_lut[t->ore];
+    }
+    return lut[t->floor == FLOOR_SAND ? C_SAND : t->floor == FLOOR_DARKSAND ? C_DARKSAND : C_STONE];
+}
+
+uint8_t gfx_team_color(int team) {
+    return team == TEAM_SHARDED ? nearest(31, 26, 15) : nearest(30, 10, 10);
 }
 
 void gfx_build_tiles(uint8_t *out) {

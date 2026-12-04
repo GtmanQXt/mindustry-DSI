@@ -133,6 +133,7 @@ typedef struct {
     uint8_t power_graph[WORLD_W * WORLD_H];   /* graph of each building's origin tile */
     uint8_t power_sat[MAX_POWER_GRAPHS + 1];  /* satisfaction 0..100 of each graph */
     uint8_t power_dirty;                      /* graphs must be rebuilt */
+    uint8_t unlocked[BLOCK_COUNT];            /* researched in the tech tree */
 } World;
 
 void world_generate(World *w, uint32_t seed);
@@ -186,6 +187,19 @@ int world_bridge_items(const World *w, int x, int y);
 void world_update(World *w);
 
 const char *build_result_text(BuildResult r);
+
+/* ---- tech tree ---- */
+typedef enum {
+    RESEARCH_OK = 0,
+    RESEARCH_DONE,        /* already researched */
+    RESEARCH_PARENT,      /* research the block before it first */
+    RESEARCH_ITEMS,       /* not enough items in the core */
+    RESEARCH_NONE         /* not in the tree */
+} ResearchResult;
+int world_unlocked(const World *w, BlockId b);
+/* Research a block, paying its cost from the core. */
+ResearchResult world_research(World *w, BlockId b);
+const char *research_result_text(ResearchResult r);
 
 /* ---- events, for effects and sounds ----
  * The simulation reports what happened; the DS front end turns it into

@@ -40,6 +40,25 @@ const BlockDef block_defs[BLOCK_COUNT] = {
     [BLOCK_SILICON_SMELTER] = { "silicon-smelter", "Fundidora Si", 1, 0, 2, 1, 0, 160, { [ITEM_COPPER] = 30, [ITEM_LEAD] = 25 } },
 };
 
+const TechNode tech_tree[BLOCK_COUNT] = {
+    /* free at the start: the first things researched in the original */
+    [BLOCK_CONVEYOR]      = { BLOCK_CORE, {0} },
+    [BLOCK_DRILL]         = { BLOCK_CORE, {0} },   /* researchCost = 10 copper */
+    [BLOCK_DUO]           = { BLOCK_CORE, {0} },
+    [BLOCK_JUNCTION]      = { BLOCK_CONVEYOR, { [ITEM_COPPER] = 100 } },
+    [BLOCK_ROUTER]        = { BLOCK_JUNCTION, { [ITEM_COPPER] = 100 } },
+    [BLOCK_SORTER]        = { BLOCK_ROUTER, { [ITEM_COPPER] = 100, [ITEM_LEAD] = 100 } },
+    [BLOCK_OVERFLOW_GATE] = { BLOCK_SORTER, { [ITEM_COPPER] = 200, [ITEM_LEAD] = 100 } },
+    [BLOCK_UNDERFLOW_GATE] = { BLOCK_OVERFLOW_GATE, { [ITEM_COPPER] = 200, [ITEM_LEAD] = 100 } },
+    [BLOCK_BRIDGE]        = { BLOCK_ROUTER, { [ITEM_COPPER] = 200, [ITEM_LEAD] = 200 } },
+    [BLOCK_GRAPHITE_PRESS] = { BLOCK_DRILL, { [ITEM_COPPER] = 2500, [ITEM_LEAD] = 900 } },
+    [BLOCK_SILICON_SMELTER] = { BLOCK_GRAPHITE_PRESS, { [ITEM_COPPER] = 900, [ITEM_LEAD] = 800 } },
+    [BLOCK_COMBUSTION_GENERATOR] = { BLOCK_DRILL, { [ITEM_COPPER] = 800, [ITEM_LEAD] = 500 } },
+    [BLOCK_POWER_NODE]    = { BLOCK_COMBUSTION_GENERATOR, { [ITEM_COPPER] = 100, [ITEM_LEAD] = 200 } },
+    [BLOCK_WALL_COPPER]   = { BLOCK_DUO, { [ITEM_COPPER] = 20 } },   /* researchCostMultiplier 0.1 */
+    [BLOCK_WALL_COPPER_LARGE] = { BLOCK_WALL_COPPER, { [ITEM_COPPER] = 700 } },
+};
+
 /*                                   speed       dmg life ammo reload range */
 const BulletType bullet_types[BULLET_TYPE_COUNT] = {
     [BULLET_COPPER]   = { WU(2.5f), 9,  60, 2, 100, 0 },

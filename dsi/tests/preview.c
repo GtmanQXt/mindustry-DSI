@@ -213,35 +213,113 @@ static void rgb_at(int x, int y, uint8_t rgb[3]) {
     rgb[0] = (uint8_t)(r << 3); rgb[1] = (uint8_t)(g << 3); rgb[2] = (uint8_t)(b << 3);
 }
 
-/* The DS touch screen as the ROM shows it: 256x176 of the last render from
- * (x0, y0), and the toolbar (same order as build_menu in main.c) below. */
-static void touch_screen(int x0, int y0, int selected, int rotation, const char *path) {
+static void put_rgb(FILE *f, uint16_t c) {
+    uint8_t rgb[3] = { (uint8_t)((c & 31) << 3), (uint8_t)(((c >> 5) & 31) << 3), (uint8_t)(((c >> 10) & 31) << 3) };
+    fwrite(rgb, 1, 3, f);
+}
+
+static uint8_t tile_px(int tile, int x, int y) { return tiles[tile * 64 + y * 8 + x]; }
+
+/* The top screen as the ROM shows it: 256x184 of the last render from
+ * (x0, y0) and the core's items strip below (as draw_strip in main.c). */
+static void top_screen(int x0, int y0, const char *path) {
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    fprintf(f, "P6\n256 192\n255\n");
+    int strip[32];
+    for (int c = 0; c < 32; c++) strip[c] = STRIP_FIRST_TILE + STRIP_BLANK;
+    for (int i = ITEM_COPPER; i < ITEM_COUNT; i++) {
+        int col = 1 + (i - 1) * 5;
+        char d[8];
+        int len = snprintf(d, sizeof(d), "%u", w.core_items[i] > 9999 ? 9999u : (unsigned)w.core_items[i]);
+        strip[col] = STRIP_FIRST_TILE + STRIP_ITEM + i;
+        for (int k = 0; k < len; k++) strip[col + 1 + k] = STRIP_FIRST_TILE + STRIP_DIGIT + d[k] - '0';
+    }
+    for (int y = 0; y < 192; y++)
+        for (int x = 0; x < 256; x++) {
+            if (y < 184) {
+                uint8_t rgb[3];
+                rgb_at(x0 + x, y0 + y, rgb);
+                fwrite(rgb, 1, 3, f);
+            } else {
+                put_rgb(f, pal[tile_px(strip[x / 8], x % 8, y - 184)]);
+            }
+        }
+    fclose(f);
+}
+
+/* The bottom screen's graphics layer (like draw_sub_layer + the minimap +
+ * draw_sub_sprites in main.c); the text goes to a side file, one
+ * "row col text" per line, that tools put on top. */
+static void bottom_screen(int cam_x, int cam_y, int selected, int rotation, const char *path, const char *text_path) {
     static const BlockId menu[] = {
         BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_SORTER,
         BLOCK_BRIDGE, BLOCK_OVERFLOW_GATE, BLOCK_UNDERFLOW_GATE, BLOCK_DRILL,
         BLOCK_GRAPHITE_PRESS, BLOCK_SILICON_SMELTER, BLOCK_COMBUSTION_GENERATOR, BLOCK_POWER_NODE,
         BLOCK_WALL_COPPER, BLOCK_WALL_COPPER_LARGE, BLOCK_DUO
     };
+    static uint8_t px[192][256];
+    int cells[24][32];
+    for (int r = 0; r < 24; r++)
+        for (int c = 0; c < 32; c++) cells[r][c] = GFX_BAR * 4;
+    for (int r = 22; r < 24; r++)
+        for (int c = 0; c < 12; c++) cells[r][c] = STRIP_FIRST_TILE + STRIP_BUTTON;
+    for (int r = 0; r < 24; r++) cells[r][17] = STRIP_FIRST_TILE + STRIP_VLINE;
+    for (int c = 18; c < 32; c++) cells[17][c] = STRIP_FIRST_TILE + STRIP_HLINE;
+    for (int sl = 0; sl < 16; sl++) {
+        int col = 19 + (sl % 4) * 3, row = 1 + (sl / 4) * 3, g;
+        if (sl < 15) {
+            BlockId b = menu[sl];
+            g = GFX_ICON + b * 3 + (sl == selected ? ICON_SELECTED : w.unlocked[b] ? ICON_NORMAL : ICON_LOCKED);
+        } else {
+            g = GFX_ARROW + rotation;
+        }
+        for (int k = 0; k < 4; k++) cells[row + k / 2][col + k % 2] = g * 4 + k;
+    }
+    for (int r = 0; r < 24; r++)
+        for (int c = 0; c < 32; c++)
+            for (int y = 0; y < 8; y++)
+                for (int x = 0; x < 8; x++) px[r * 8 + y][c * 8 + x] = tile_px(cells[r][c], x, y);
+    for (int y = 0; y < 128; y++)
+        for (int x = 0; x < 128; x++) px[8 + y][8 + x] = gfx_minimap_color(&w, x / 2, y / 2);
+    for (int i = 0; i < MAX_UNITS; i++) {
+        Unit *u = &w.units[i];
+        if (!u->alive) continue;
+        int n = i == PLAYER_UNIT ? 3 : 2;
+        uint8_t c = i == PLAYER_UNIT ? SPR_PAL_WHITE : gfx_team_color(u->team);
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++) px[8 + u->y / 128 - 1 + y][8 + u->x / 128 - 1 + x] = c;
+    }
+    int fx = 8 + cam_x / 8, fy = 8 + cam_y / 8;
+    for (int y = 0; y < 23; y++)
+        for (int x = 0; x < 32; x++)
+            if (x == 0 || y == 0 || x == 31 || y == 22) px[fy + y][fx + x] = SPR_PAL_WHITE;
     FILE *f = fopen(path, "wb");
     if (!f) return;
     fprintf(f, "P6\n256 192\n255\n");
     for (int y = 0; y < 192; y++)
-        for (int x = 0; x < 256; x++) {
-            uint8_t rgb[3];
-            if (y < 176) {
-                rgb_at(x0 + x, y0 + y, rgb);
-            } else {
-                int slot = x / 16, g = GFX_BAR;
-                if (slot < 15) g = GFX_ICON + menu[slot] * 2 + (slot == selected);
-                else g = GFX_ARROW + rotation;
-                int px = x % 16, py = y - 176;
-                uint16_t c = pal[tiles[g * GFX_BYTES + ((py / 8) * 2 + px / 8) * 64 + (py % 8) * 8 + px % 8]];
-                rgb[0] = (uint8_t)((c & 31) << 3);
-                rgb[1] = (uint8_t)(((c >> 5) & 31) << 3);
-                rgb[2] = (uint8_t)(((c >> 10) & 31) << 3);
-            }
-            fwrite(rgb, 1, 3, f);
+        for (int x = 0; x < 256; x++) put_rgb(f, pal[px[y][x]]);
+    fclose(f);
+
+    f = fopen(text_path, "w");
+    if (!f) return;
+    BlockId sel = menu[selected];
+    fprintf(f, "13 18 %s\n", block_defs[sel].label);
+    char cost[32] = "";
+    for (int i = ITEM_COPPER; i < ITEM_COUNT; i++)
+        if (block_defs[sel].cost[i]) {
+            static const char *sh[ITEM_COUNT] = { "", "Cu", "Pb", "Ar", "Ca", "Gr", "Si" };
+            int len = (int)strlen(cost);
+            snprintf(cost + len, sizeof(cost) - (size_t)len, "%s%d %s", len ? " " : "", block_defs[sel].cost[i], sh[i]);
         }
+    fprintf(f, "14 18 %s\n", cost);
+    fprintf(f, "15 18 %s\n", w.unlocked[sel] ? "Rotar ->" : "Bloqueado");
+    fprintf(f, "18 18 Taladro\n19 18 Vida 160\n23 18 START: pausa\n");
+    int secs = w.wave_timer / 60;
+    fprintf(f, "17 0 Oleada %d  %d:%02d\n", w.wave + 1, secs / 60, secs % 60);
+    fprintf(f, "18 0 Nucleo %d  En %d\n", world_core_health(&w), world_unit_count(&w, TEAM_CRUX));
+    fprintf(f, "19 0 Nave %d minando\n", w.units[PLAYER_UNIT].health);
+    fprintf(f, "20 0 Construido\n22 0  Rama de\n23 0  tecnologia\n");
     fclose(f);
 }
 
@@ -373,7 +451,8 @@ int main(void) {
     for (int i = 0; i < 40; i++) { world_update(&w); fx_step(); }
 
     render((cx - 12) * 16, (cy - 11) * 16, "preview.ppm");
-    touch_screen(64, 56, 7, 0, "preview_touch.ppm");
+    top_screen(64, 56, "preview_top.ppm");
+    bottom_screen((cx - 12) * 16 + 64, (cy - 11) * 16 + 56, 7, 0, "preview_bottom.ppm", "preview_bottom.txt");
     printf("enemigos vivos: %d, balas: ", world_unit_count(&w, TEAM_CRUX));
     int nb = 0;
     for (int i = 0; i < MAX_BULLETS; i++) nb += w.bullets[i].alive;

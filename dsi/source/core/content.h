@@ -88,6 +88,17 @@ typedef struct {
 extern const BlockDef block_defs[BLOCK_COUNT];
 extern const ItemDef item_defs[ITEM_COUNT];
 
+/* Tech tree (SerpuloTechTree.java, the part with this port's blocks).
+ * parent == BLOCK_CORE and no cost: unlocked from the start. parent ==
+ * BLOCK_AIR: not in the tree (not buildable). The cost is the original's
+ * Block.researchRequirements(): round(60 + amount^1.11 * 20, 10), rounded
+ * again by UI.roundAmount, times researchCostMultiplier. */
+typedef struct {
+    uint8_t parent;               /* BlockId */
+    uint16_t cost[ITEM_COUNT];
+} TechNode;
+extern const TechNode tech_tree[BLOCK_COUNT];
+
 /* Item a drill extracts from a floor/ore combination (ITEM_NONE if nothing). */
 ItemId content_drop(FloorId floor, OreId ore);
 

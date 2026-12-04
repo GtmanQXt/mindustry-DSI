@@ -786,6 +786,29 @@ static void test_events(void) {
     CHECK(n == MAX_EVENTS && last == 199);
 }
 
+static void test_tech_tree(void) {
+    printf("rama de tecnologia\n");
+    world_generate(&w, 42);
+    CHECK(world_unlocked(&w, BLOCK_CONVEYOR) && world_unlocked(&w, BLOCK_DRILL) && world_unlocked(&w, BLOCK_DUO));
+    CHECK(!world_unlocked(&w, BLOCK_JUNCTION) && !world_unlocked(&w, BLOCK_SILICON_SMELTER));
+    /* every buildable block is in the tree, and every parent comes from the root */
+    for (int b = 0; b < BLOCK_COUNT; b++) {
+        if (!block_defs[b].buildable) continue;
+        CHECK(tech_tree[b].parent != BLOCK_AIR);
+        int depth = 0;
+        for (int p = b; p != BLOCK_CORE && depth < BLOCK_COUNT; p = tech_tree[p].parent) depth++;
+        CHECK(depth < BLOCK_COUNT);
+    }
+    w.core_items[ITEM_COPPER] = 150;
+    w.core_items[ITEM_LEAD] = 0;
+    CHECK(world_research(&w, BLOCK_ROUTER) == RESEARCH_PARENT);
+    CHECK(world_research(&w, BLOCK_JUNCTION) == RESEARCH_OK);
+    CHECK(w.core_items[ITEM_COPPER] == 50 && world_unlocked(&w, BLOCK_JUNCTION));
+    CHECK(world_research(&w, BLOCK_JUNCTION) == RESEARCH_DONE);
+    CHECK(world_research(&w, BLOCK_ROUTER) == RESEARCH_ITEMS && w.core_items[ITEM_COPPER] == 50);
+    CHECK(world_research(&w, BLOCK_ROCK) == RESEARCH_NONE);
+}
+
 int main(void) {
     printf("sizeof(World) = %u bytes\n", (unsigned)sizeof(World));
     test_generate();
@@ -812,6 +835,7 @@ int main(void) {
     test_power_smelter();
     test_silicon_ammo_and_large_wall();
     test_events();
+    test_tech_tree();
     test_save_load();
     if (failures) { printf("%d comprobaciones fallidas\n", failures); return 1; }
     printf("todas las pruebas pasaron\n");

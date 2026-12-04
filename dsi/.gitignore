@@ -6,4 +6,6 @@ tests/test_core
 tests/preview_tool
 tests/preview.ppm
 tests/preview_blocks.ppm
-tests/preview_touch.ppm
+tests/preview_top.ppm
+tests/preview_bottom.ppm
+tests/preview_bottom.txt

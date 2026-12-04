@@ -43,11 +43,28 @@ enum {
     GFX_RUBBLE1 = GFX_GENERATOR + 2,   /* 2x2 pieces of 16 px (32x32 decal) */
     GFX_RUBBLE2 = GFX_RUBBLE1 + 4,     /* 2x2 */
     GFX_RUBBLE3 = GFX_RUBBLE2 + 4,     /* 3x3 */
-    /* bottom-screen toolbar, opaque: */
-    GFX_BAR = GFX_RUBBLE3 + 9,         /* empty bar */
-    GFX_ICON,                          /* + block * 2 + selected: block icon */
-    GFX_ARROW = GFX_ICON + BLOCK_COUNT * 2, /* + rotation: the rotate button */
-    GFX_COUNT = GFX_ARROW + 4
+    /* interface, opaque: */
+    GFX_BAR = GFX_RUBBLE3 + 9,         /* panel background */
+    GFX_ICON,                          /* + block * 3 + ICON_*: block icon */
+    GFX_ARROW = GFX_ICON + BLOCK_COUNT * 3, /* + rotation: the rotate button */
+    GFX_STRIP = GFX_ARROW + 4,         /* 8x8 tiles, see STRIP_* */
+    GFX_COUNT = GFX_STRIP + 5
+};
+
+enum { ICON_NORMAL = 0, ICON_SELECTED, ICON_LOCKED };
+
+/* 8x8 tiles inside GFX_STRIP, numbered from STRIP_FIRST_TILE: the resource
+ * strip of the top screen (item icons and digits) and lines and buttons of
+ * the bottom screen. All opaque on the panel colour. */
+#define STRIP_FIRST_TILE (GFX_STRIP * 4)
+enum {
+    STRIP_BLANK = 0,
+    STRIP_ITEM = 0,        /* + item (ITEM_COPPER ...) */
+    STRIP_DIGIT = ITEM_COUNT, /* + digit */
+    STRIP_VLINE = STRIP_DIGIT + 10,
+    STRIP_HLINE,
+    STRIP_BUTTON,          /* lighter panel colour, behind button labels */
+    STRIP_COUNT
 };
 
 #define GFX_TILE_BYTES 64                 /* 8x8 at 8 bits per pixel */
@@ -71,6 +88,10 @@ const uint8_t *gfx_drill_data(int item_index, int frame);
 /* Which gfx to show for the floor and block layers at a world tile. */
 int gfx_floor_at(World *w, int x, int y);
 int gfx_block_at(World *w, int x, int y);
+
+/* Minimap: palette entry for a world tile, and team colours for units. */
+uint8_t gfx_minimap_color(World *w, int x, int y);
+uint8_t gfx_team_color(int team);
 
 /* Sprites: 8x8 item icons and square cursors (16 or 32 px). */
 const uint8_t *gfx_item_sprite(ItemId item);
