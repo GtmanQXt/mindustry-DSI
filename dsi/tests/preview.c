@@ -50,12 +50,33 @@ int main(void) {
     world_place(&w, BLOCK_DRILL, cx + 7, cy - 3, 0);
     for (int x = cx + 8; x >= cx + 2; x--) world_place(&w, BLOCK_CONVEYOR, x, cy - 1, 2);
     world_place(&w, BLOCK_DRILL, cx + 5, cy, 0);
-    world_place(&w, BLOCK_ROUTER, cx + 4, cy + 2, 0);
     world_place(&w, BLOCK_CONVEYOR, cx + 4, cy + 1, 1);
+    world_place(&w, BLOCK_CONVEYOR, cx + 4, cy, 1);   /* curves into the main belt */
     for (int x = cx - 3; x <= cx + 1; x++) world_place(&w, BLOCK_WALL_COPPER, x, cy - 4, 0);
-    for (int i = 0; i < 60 * 20; i++) world_update(&w);
 
-    int ox = (cx - 12) * 16, oy = (cy - 9) * 16;
+    /* coal from the south -> graphite press -> core, crossing a lead line */
+    w.core_items[ITEM_COPPER] += 400;
+    w.core_items[ITEM_LEAD] += 100;
+    world_place(&w, BLOCK_DRILL, cx + 1, cy + 7, 0);
+    world_place(&w, BLOCK_DRILL, cx - 1, cy + 7, 0);
+    world_place(&w, BLOCK_CONVEYOR, cx + 1, cy + 6, 1);
+    world_place(&w, BLOCK_CONVEYOR, cx + 1, cy + 5, 1);
+    world_place(&w, BLOCK_GRAPHITE_PRESS, cx + 1, cy + 3, 0);
+    world_place(&w, BLOCK_CONVEYOR, cx, cy + 3, 1);
+    world_place(&w, BLOCK_CONVEYOR, cx, cy + 2, 1);
+    /* lead line through a junction and a sorter set to copper: lead is
+     * sent aside, up into the core */
+    world_place(&w, BLOCK_DRILL, cx - 7, cy + 3, 0);
+    world_place(&w, BLOCK_CONVEYOR, cx - 5, cy + 3, 0);
+    world_place(&w, BLOCK_JUNCTION, cx - 4, cy + 3, 0);
+    world_place(&w, BLOCK_CONVEYOR, cx - 3, cy + 3, 0);
+    world_place(&w, BLOCK_SORTER, cx - 2, cy + 3, 0);
+    world_configure(&w, cx - 2, cy + 3, ITEM_COPPER);
+    world_place(&w, BLOCK_CONVEYOR, cx - 2, cy + 2, 1);
+    world_place(&w, BLOCK_CONVEYOR, cx - 2, cy + 1, 0);
+    for (int i = 0; i < 60 * 30; i++) world_update(&w);
+
+    int ox = (cx - 12) * 16, oy = (cy - 7) * 16;
     for (int ty = 0; ty < VIEW_H / 16; ty++)
         for (int tx = 0; tx < VIEW_W / 16; tx++) {
             int wx = ox / 16 + tx, wy = oy / 16 + ty;
@@ -87,6 +108,8 @@ int main(void) {
             fwrite(rgb, 1, 3, f);
         }
     fclose(f);
-    printf("preview.ppm escrito; cobre en el nucleo: %u\n", (unsigned)w.core_items[ITEM_COPPER]);
+    printf("preview.ppm escrito; nucleo: cobre %u, plomo %u, grafito %u\n",
+           (unsigned)w.core_items[ITEM_COPPER], (unsigned)w.core_items[ITEM_LEAD],
+           (unsigned)w.core_items[ITEM_GRAPHITE]);
     return 0;
 }

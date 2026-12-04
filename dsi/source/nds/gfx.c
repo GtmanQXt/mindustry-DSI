@@ -9,6 +9,7 @@
 #include <string.h>
 
 _Static_assert(SPR_ITEMS == ITEM_COUNT - 1, "sprites.c is out of date: run convert_sprites.py");
+_Static_assert(SPR_MINABLE == ITEM_MINABLE_COUNT, "sprites.c is out of date: run convert_sprites.py");
 _Static_assert(GFX_COUNT * 4 <= 1024, "too many background tiles for one tile set");
 
 void gfx_palette(uint16_t *pal) {
@@ -40,10 +41,13 @@ void gfx_build_tiles(uint8_t *out) {
     }
     memset(out + GFX_DARK * GFX_BYTES, dark, GFX_BYTES);
 
-    memcpy(out + GFX_CONVEYOR * GFX_BYTES, spr_conveyor[0], 4 * GFX_BYTES);
+    memcpy(out + GFX_CONVEYOR * GFX_BYTES, spr_conveyor[0], GFX_CONVEYOR_ANIM_BYTES);
     put(out, GFX_ROUTER, spr_router);
+    put(out, GFX_JUNCTION, spr_junction);
+    for (int i = 0; i <= SPR_ITEMS; i++) put(out, GFX_SORTER + i, spr_sorter[i]);
+    for (int p = 0; p < 4; p++) put(out, GFX_PRESS + p, spr_press[p]);
     put(out, GFX_WALL_COPPER, spr_wall_copper);
-    for (int i = 0; i < SPR_ITEMS; i++)
+    for (int i = 0; i < SPR_MINABLE; i++)
         for (int p = 0; p < 4; p++) {
             put(out, GFX_DRILL_IDLE + i * 4 + p, spr_drill[i][0][p]);
             put(out, GFX_DRILL_SPIN + i * 4 + p, spr_drill[i][0][p]);
@@ -60,12 +64,9 @@ int gfx_drill_frame(uint32_t tick) {
     return (int)((tick * 2 * SPR_DRILL_FRAMES / 90) % SPR_DRILL_FRAMES);
 }
 
-const uint8_t *gfx_conveyor_data(int frame) { return spr_conveyor[frame][0]; }
+const uint8_t *gfx_conveyor_data(int frame) { return spr_conveyor[frame][0][0]; }
 
-void gfx_drill_spin_data(int frame, uint8_t *out) {
-    for (int i = 0; i < SPR_ITEMS; i++)
-        memcpy(out + i * 4 * GFX_BYTES, spr_drill[i][frame][0], 4 * GFX_BYTES);
-}
+const uint8_t *gfx_drill_data(int item_index, int frame) { return spr_drill[item_index][frame][0]; }
 
 static uint32_t tile_hash(int x, int y) {
     uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u;
@@ -94,8 +95,16 @@ int gfx_block_at(World *w, int x, int y) {
                 is_rock(w, x, y + 1) && is_rock(w, x, y - 1))
                 return GFX_DARK;
             return GFX_ROCK + (int)(tile_hash(x, y) & 1);
-        case BLOCK_CONVEYOR:    return GFX_CONVEYOR + t->rot;
+        case BLOCK_CONVEYOR: {
+            /* sprite (0..4) + mirror -> index in CONVEYOR_SHAPES of the converter */
+            static const uint8_t shape_of[5][2] = { {0, 0}, {1, 2}, {3, 4}, {5, 5}, {6, 6} };
+            int flip, type = world_conveyor_blend(w, x, y, &flip);
+            return GFX_CONVEYOR + shape_of[type][flip] * 4 + t->rot;
+        }
         case BLOCK_ROUTER:      return GFX_ROUTER;
+        case BLOCK_JUNCTION:    return GFX_JUNCTION;
+        case BLOCK_SORTER:      return GFX_SORTER + t->aux;
+        case BLOCK_GRAPHITE_PRESS: return GFX_PRESS + t->part;
         case BLOCK_WALL_COPPER: return GFX_WALL_COPPER;
         case BLOCK_CORE:        return GFX_CORE + t->part;
         case BLOCK_DRILL: {

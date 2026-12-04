@@ -142,6 +142,110 @@ static void test_router_split(void) {
     CHECK(up > 0 && down > 0 && right > 0);
 }
 
+/* Put an item at the end of a conveyor so it moves next tick. */
+static void feed(int x, int y, ItemId item) {
+    Tile *t = world_tile(&w, x, y);
+    t->item = (uint8_t)item;
+    t->progress = PROGRESS_MAX;
+}
+
+static void test_junction(void) {
+    printf("el cruce deja pasar items en ambos ejes\n");
+    flat_world();
+    w.core_items[ITEM_COPPER] = 1000;
+    /* horizontal line 2->6 and vertical line through the junction at (4,4) */
+    world_place(&w, BLOCK_CONVEYOR, 3, 4, 0);
+    world_place(&w, BLOCK_JUNCTION, 4, 4, 0);
+    world_place(&w, BLOCK_CONVEYOR, 5, 4, 0);
+    world_place(&w, BLOCK_CONVEYOR, 4, 5, 1);  /* pointing up into the junction */
+    world_place(&w, BLOCK_CONVEYOR, 4, 3, 1);
+    feed(3, 4, ITEM_COPPER);
+    feed(4, 5, ITEM_LEAD);
+    run(JUNCTION_DELAY + 3);
+    CHECK(world_tile(&w, 5, 4)->item == ITEM_COPPER);  /* went straight right */
+    CHECK(world_tile(&w, 4, 3)->item == ITEM_LEAD);    /* went straight up */
+}
+
+static void test_sorter(void) {
+    printf("el clasificador separa por item\n");
+    flat_world();
+    w.core_items[ITEM_COPPER] = w.core_items[ITEM_LEAD] = 1000;
+    world_place(&w, BLOCK_CONVEYOR, 3, 4, 0);
+    CHECK(world_place(&w, BLOCK_SORTER, 4, 4, 0) == BUILD_OK);
+    CHECK(w.core_items[ITEM_LEAD] == 998);
+    world_configure(&w, 4, 4, ITEM_COPPER);
+    world_place(&w, BLOCK_CONVEYOR, 5, 4, 0);  /* straight on */
+    world_place(&w, BLOCK_CONVEYOR, 4, 3, 1);  /* up */
+    world_place(&w, BLOCK_CONVEYOR, 4, 5, 3);  /* down */
+
+    feed(3, 4, ITEM_COPPER);
+    run(1);
+    CHECK(world_tile(&w, 5, 4)->item == ITEM_COPPER);
+    world_tile(&w, 5, 4)->item = 0;
+
+    int up = 0, down = 0;
+    for (int i = 0; i < 4; i++) {
+        feed(3, 4, ITEM_LEAD);
+        run(1);
+        Tile *u = world_tile(&w, 4, 3), *d = world_tile(&w, 4, 5);
+        if (u->item == ITEM_LEAD) { up++; u->item = 0; }
+        if (d->item == ITEM_LEAD) { down++; d->item = 0; }
+    }
+    CHECK(up == 2 && down == 2);          /* alternates between the sides */
+    CHECK(world_tile(&w, 5, 4)->item == ITEM_NONE);
+
+    /* nothing accepts it -> the conveyor stays blocked */
+    world_remove(&w, 4, 3);
+    world_remove(&w, 4, 5);
+    feed(3, 4, ITEM_LEAD);
+    run(2);
+    CHECK(world_tile(&w, 3, 4)->item == ITEM_LEAD);
+}
+
+static void test_graphite_press(void) {
+    printf("prensa: carbon -> grafito -> nucleo\n");
+    flat_world();
+    w.core_items[ITEM_COPPER] = 1000;
+    w.core_items[ITEM_LEAD] = 100;
+    /* coal drill -> belt -> press (2x2 at 5..6, 10..11) -> belt -> core */
+    set_ore(0, 10, 2, ORE_COAL);
+    CHECK(world_place(&w, BLOCK_DRILL, 0, 10, 0) == BUILD_OK);
+    for (int x = 2; x <= 4; x++) world_place(&w, BLOCK_CONVEYOR, x, 10, 0);
+    CHECK(world_place(&w, BLOCK_GRAPHITE_PRESS, 5, 10, 0) == BUILD_OK);
+    CHECK(w.core_items[ITEM_LEAD] == 70);
+    world_place(&w, BLOCK_CONVEYOR, 7, 10, 0);
+    world_place(&w, BLOCK_CONVEYOR, 8, 10, 0);
+    run(60 * 60);
+    uint32_t g = w.core_items[ITEM_GRAPHITE];
+    printf("  grafito en 60 s: %u, carbon: %u\n", (unsigned)g, (unsigned)w.core_items[ITEM_COAL]);
+    /* coal: 60/(600+100)*4 = 0.34/s -> ~20 coal in 60 s -> ~10 graphite */
+    CHECK(g >= 8 && g <= 11);
+    CHECK(w.core_items[ITEM_COAL] == 0);    /* the press takes all the coal */
+}
+
+static void test_conveyor_blend(void) {
+    printf("piezas de cinta (autotiling)\n");
+    flat_world();
+    w.core_items[ITEM_COPPER] = 1000;
+    int flip;
+    world_place(&w, BLOCK_CONVEYOR, 5, 5, 0);          /* pointing right */
+    CHECK(world_conveyor_blend(&w, 5, 5, &flip) == 0);
+    world_place(&w, BLOCK_CONVEYOR, 5, 4, 3);          /* above, pointing down at it */
+    CHECK(world_conveyor_blend(&w, 5, 5, &flip) == 1 && flip == 0);  /* curve from the left side */
+    world_place(&w, BLOCK_CONVEYOR, 4, 5, 0);          /* behind */
+    CHECK(world_conveyor_blend(&w, 5, 5, &flip) == 2 && flip == 1);
+    world_place(&w, BLOCK_CONVEYOR, 5, 6, 1);          /* below, pointing up */
+    CHECK(world_conveyor_blend(&w, 5, 5, &flip) == 3);
+    world_remove(&w, 4, 5);
+    CHECK(world_conveyor_blend(&w, 5, 5, &flip) == 4);
+    world_remove(&w, 5, 4);
+    CHECK(world_conveyor_blend(&w, 5, 5, &flip) == 1 && flip == 1);  /* curve from the right */
+    world_rotate(&w, 5, 6, 3);                         /* now points away */
+    CHECK(world_conveyor_blend(&w, 5, 5, &flip) == 0);
+    world_place(&w, BLOCK_ROUTER, 4, 5, 0);            /* routers always blend */
+    CHECK(world_conveyor_blend(&w, 5, 5, &flip) == 0); /* back only -> straight */
+}
+
 static void test_core_capacity(void) {
     printf("el nucleo respeta su capacidad\n");
     flat_world();
@@ -163,6 +267,10 @@ int main(void) {
     test_conveyor_direction();
     test_router_split();
     test_core_capacity();
+    test_junction();
+    test_sorter();
+    test_graphite_press();
+    test_conveyor_blend();
     if (failures) { printf("%d comprobaciones fallidas\n", failures); return 1; }
     printf("todas las pruebas pasaron\n");
     return 0;

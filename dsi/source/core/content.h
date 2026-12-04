@@ -19,8 +19,12 @@ typedef enum {
     ITEM_COPPER,
     ITEM_LEAD,
     ITEM_SAND,
+    ITEM_COAL,
+    ITEM_GRAPHITE,    /* crafted only; must stay last (drills never mine it) */
     ITEM_COUNT
 } ItemId;
+
+#define ITEM_MINABLE_COUNT (ITEM_GRAPHITE - 1)  /* copper, lead, sand, coal */
 
 typedef enum {
     FLOOR_STONE = 0,
@@ -33,6 +37,7 @@ typedef enum {
     ORE_NONE = 0,
     ORE_COPPER,
     ORE_LEAD,
+    ORE_COAL,
     ORE_COUNT
 } OreId;
 
@@ -41,8 +46,11 @@ typedef enum {
     BLOCK_ROCK,       /* static environment wall, not buildable */
     BLOCK_CORE,       /* core shard, 3x3; every tile of it is BLOCK_CORE */
     BLOCK_CONVEYOR,
+    BLOCK_JUNCTION,
     BLOCK_ROUTER,
+    BLOCK_SORTER,     /* configured with an item (Tile.aux) */
     BLOCK_DRILL,      /* mechanical drill, 2x2 */
+    BLOCK_GRAPHITE_PRESS, /* 2x2, 2 coal -> 1 graphite */
     BLOCK_WALL_COPPER,
     BLOCK_COUNT
 } BlockId;
@@ -76,6 +84,10 @@ ItemId content_drop(FloorId floor, OreId ore);
 #define DRILL_HARDNESS_MUL  50   /* Drill.hardnessDrillMultiplier */
 #define DRILL_CAPACITY      10   /* itemCapacity of the mechanical drill */
 #define ROUTER_DELAY         8   /* ticks an item waits inside a router */
+#define JUNCTION_DELAY      16   /* ticks an item spends crossing a junction */
+#define PRESS_CRAFT_TIME    90   /* graphite press craftTime */
+#define PRESS_COAL_USE       2   /* coal consumed per craft */
+#define PRESS_CAPACITY      10   /* itemCapacity of the graphite press */
 #define CORE_CAPACITY     4000   /* itemCapacity of core shard */
 #define CORE_SIZE            3
 #define MAX_BLOCK_SIZE       3

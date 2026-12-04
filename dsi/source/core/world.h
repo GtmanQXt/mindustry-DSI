@@ -31,11 +31,16 @@ typedef struct {
     uint8_t ore;      /* OreId */
     uint8_t block;    /* BlockId */
     uint8_t part;     /* index inside a multi-tile block, 0 = origin */
-    uint8_t rot;      /* rotation; round-robin index for router/drill */
+    uint8_t rot;      /* rotation; round-robin index for router/drill/press;
+                         sorter: which side gets the next item */
     uint8_t item;     /* ItemId carried (conveyor/router) or mined (drill) */
-    uint8_t progress; /* conveyor: 0..PROGRESS_MAX; drill: items buffered */
-    uint8_t aux;      /* router: side the item came from; drill: ore tiles */
-    uint16_t timer;   /* drill progress / router delay */
+    uint8_t progress; /* conveyor: 0..PROGRESS_MAX; drill: items buffered;
+                         press: coal stored */
+    uint8_t aux;      /* router: side the item came from; drill: ore tiles;
+                         sorter: filter item; press: graphite stored */
+    uint16_t timer;   /* drill progress / router delay / press craft time */
+    uint8_t slot_item[4]; /* junction: item crossing in each direction */
+    uint8_t slot_time[4]; /* junction: ticks spent by that item */
 } Tile;
 
 typedef enum {
@@ -76,6 +81,18 @@ BuildResult world_can_place(const World *w, BlockId block, int x, int y);
 BuildResult world_place(World *w, BlockId block, int x, int y, int rot);
 BuildResult world_remove(World *w, int x, int y);
 void world_rotate(World *w, int x, int y, int rot);
+
+/* Set the item a sorter lets through (ITEM_NONE: send everything aside). */
+void world_configure(World *w, int x, int y, ItemId item);
+
+/* Conveyor autotiling, as Autotiler.buildBlending() in the original:
+ * returns which conveyor sprite to use (0 straight, 1 curve, 2 T with back
+ * input, 3 inputs on all sides, 4 inputs on both sides but not the back)
+ * and whether it must be mirrored across the belt (*flip). */
+int world_conveyor_blend(World *w, int x, int y, int *flip);
+
+/* Is the graphite press with origin (x,y) crafting right now? */
+int world_press_working(const World *w, int x, int y);
 
 /* Advance the simulation by one tick (1/60 s). */
 void world_update(World *w);

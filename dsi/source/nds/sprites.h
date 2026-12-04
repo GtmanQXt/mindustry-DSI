@@ -13,19 +13,24 @@
 #define SPR_FLOOR_VARIANTS 3
 #define SPR_CONVEYOR_FRAMES 4
 #define SPR_DRILL_FRAMES 8
-#define SPR_ITEMS 3
+#define SPR_ITEMS 5
+#define SPR_MINABLE 4
+#define SPR_CONVEYOR_SHAPES 7
 #define SPR_PAL_CURSOR_OK 1
 #define SPR_PAL_CURSOR_BAD 2
 #define SPR_PAL_WHITE 3
 
 extern const uint16_t spr_palette[256];
-extern const uint8_t spr_floor[3][3][3][256];
+extern const uint8_t spr_floor[3][3][4][256];
 extern const uint8_t spr_rock[2][256];
-extern const uint8_t spr_conveyor[4][4][256];
+extern const uint8_t spr_conveyor[4][7][4][256];
 extern const uint8_t spr_router[256];
+extern const uint8_t spr_junction[256];
+extern const uint8_t spr_sorter[6][256];
+extern const uint8_t spr_press[4][256];
 extern const uint8_t spr_wall_copper[256];
-extern const uint8_t spr_drill[3][8][4][256];
+extern const uint8_t spr_drill[4][8][4][256];
 extern const uint8_t spr_core[9][256];
-extern const uint8_t spr_items[3][64];
+extern const uint8_t spr_items[5][64];
 
 #endif

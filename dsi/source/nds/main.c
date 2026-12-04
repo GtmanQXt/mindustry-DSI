@@ -43,12 +43,18 @@ static int selected;              /* index into build_menu */
 static const char *message = "Bienvenido";
 static int ui_dirty = 1;
 
+static ItemId sorter_filter = ITEM_COPPER; /* item for new/configured sorters */
+
 static const BlockId build_menu[] = {
-    BLOCK_CONVEYOR, BLOCK_DRILL, BLOCK_ROUTER, BLOCK_WALL_COPPER
+    BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_SORTER,
+    BLOCK_DRILL, BLOCK_GRAPHITE_PRESS, BLOCK_WALL_COPPER
 };
 #define MENU_COUNT ((int)(sizeof(build_menu) / sizeof(build_menu[0])))
-#define MENU_ROW   5   /* first console row of the menu */
+#define MENU_ROW   6   /* first console row of the menu */
 #define ROTATE_ROW (MENU_ROW + MENU_COUNT + 1)
+#define FILTER_ROW (ROTATE_ROW + 1)
+#define MESSAGE_ROW (FILTER_ROW + 2)
+#define HELP_ROW   (MESSAGE_ROW + 2)
 
 /* ------------------------------------------------------------------ */
 /* Video setup                                                         */
@@ -122,17 +128,19 @@ static void put_gfx(u16 *map, int tx, int ty, int gfx) {
 /* Swap the animated tiles (conveyor belts, drill rotators) when their
  * frame changes: every map entry using them animates at once. */
 static void animate_tiles(void) {
+    /* the frame data is constant and 4-byte aligned, so DMA it directly */
     int f = gfx_conveyor_frame(world.tick);
     if (f != conveyor_frame) {
         conveyor_frame = f;
-        vram_copy(bg_tiles + GFX_CONVEYOR * GFX_BYTES / 2, gfx_conveyor_data(f), 4 * GFX_BYTES);
+        dmaCopy(gfx_conveyor_data(f), bg_tiles + GFX_CONVEYOR * GFX_BYTES / 2,
+                GFX_CONVEYOR_ANIM_BYTES);
     }
     f = gfx_drill_frame(world.tick);
     if (f != drill_frame) {
-        static u8 buf[SPR_ITEMS * 4 * GFX_BYTES];
         drill_frame = f;
-        gfx_drill_spin_data(f, buf);
-        vram_copy(bg_tiles + GFX_DRILL_SPIN * GFX_BYTES / 2, buf, sizeof(buf));
+        for (int i = 0; i < SPR_MINABLE; i++)
+            dmaCopy(gfx_drill_data(i, f), bg_tiles + (GFX_DRILL_SPIN + i * 4) * GFX_BYTES / 2,
+                    GFX_DRILL_ANIM_BYTES);
     }
 }
 
@@ -184,7 +192,7 @@ static void draw_sprites(void) {
 /* ------------------------------------------------------------------ */
 
 static const char *rot_text[4] = { "->", "^ ", "<-", "v " };
-static const char *item_short[ITEM_COUNT] = { "", "Cu", "Pb", "Ar" };
+static const char *item_short[ITEM_COUNT] = { "", "Cu", "Pb", "Ar", "Ca", "Gr" };
 
 static void cost_text(char *out, int n, BlockId b) {
     out[0] = 0;
@@ -207,8 +215,12 @@ static void draw_ui(void) {
              (unsigned long)world.core_items[ITEM_LEAD],
              (unsigned long)world.core_items[ITEM_SAND]);
     line(2, buf);
-    line(3, " -----------------------------");
-    line(4, " Construir (toca para elegir):");
+    snprintf(buf, sizeof(buf), " Ca %-5lu Gr %-5lu",
+             (unsigned long)world.core_items[ITEM_COAL],
+             (unsigned long)world.core_items[ITEM_GRAPHITE]);
+    line(3, buf);
+    line(4, " -----------------------------");
+    line(5, " Construir (toca para elegir):");
     for (int i = 0; i < MENU_COUNT; i++) {
         cost_text(cost, sizeof(cost), build_menu[i]);
         snprintf(buf, sizeof(buf), " %c %-14s %s", i == selected ? '>' : ' ',
@@ -217,13 +229,13 @@ static void draw_ui(void) {
     }
     snprintf(buf, sizeof(buf), " [ Rotar: %s ]", rot_text[rotation]);
     line(ROTATE_ROW, buf);
+    snprintf(buf, sizeof(buf), " [ Filtro: %s ]", item_defs[sorter_filter].label);
+    line(FILTER_ROW, buf);
     snprintf(buf, sizeof(buf), " %s", message);
-    line(ROTATE_ROW + 2, buf);
-    line(16, " Cruceta: mover   A: construir");
-    line(17, " B: quitar  L/R: rotar");
-    line(18, " X/Y: cambiar bloque");
-    line(19, " Mantener A + mover: cinta");
-    line(20, " START: salir");
+    line(MESSAGE_ROW, buf);
+    line(HELP_ROW,     " Cruceta mover  A construir");
+    line(HELP_ROW + 1, " B quitar  L/R rotar  X/Y bloque");
+    line(HELP_ROW + 2, " SELECT filtro  START salir");
     ui_dirty = 0;
 }
 
@@ -234,8 +246,23 @@ static void draw_ui(void) {
 /* `dragging`: placing while moving with A held; walking over existing
  * blocks is then not reported as an error. */
 static void try_place(int x, int y, int dragging) {
-    BuildResult r = world_place(&world, build_menu[selected], x, y, rotation);
+    BlockId b = build_menu[selected];
+    Tile *t = world_tile(&world, x, y);
+    if (!dragging && b == BLOCK_SORTER && t && t->block == BLOCK_SORTER) {
+        /* A on an existing sorter: reconfigure it, like tapping it on PC */
+        world_configure(&world, x, y, sorter_filter);
+        message = "Clasificador configurado";
+        ui_dirty = 1;
+        return;
+    }
+    BuildResult r = world_place(&world, b, x, y, rotation);
+    if (r == BUILD_OK && b == BLOCK_SORTER) world_configure(&world, x, y, sorter_filter);
     if (!(dragging && r == BUILD_OCCUPIED)) message = build_result_text(r);
+    ui_dirty = 1;
+}
+
+static void next_filter(void) {
+    sorter_filter = (ItemId)(sorter_filter % (ITEM_COUNT - 1) + 1);
     ui_dirty = 1;
 }
 
@@ -249,6 +276,8 @@ static void handle_touch(void) {
     } else if (row == ROTATE_ROW) {
         rotation = (rotation + 1) & 3;
         ui_dirty = 1;
+    } else if (row == FILTER_ROW) {
+        next_filter();
     }
 }
 
@@ -258,6 +287,7 @@ static int handle_input(void) {
     u32 down = keysDown(), held = keysHeld(), rep = keysDownRepeat();
 
     if (down & KEY_START) return 0;
+    if (down & KEY_SELECT) next_filter();
     if (down & KEY_TOUCH) handle_touch();
     if (down & KEY_L) { rotation = (rotation + 1) & 3; ui_dirty = 1; }
     if (down & KEY_R) { rotation = (rotation + 3) & 3; ui_dirty = 1; }

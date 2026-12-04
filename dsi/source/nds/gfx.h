@@ -22,12 +22,15 @@ enum {
     GFX_FLOOR = 1,     /* + (floor * variants + variant) * ORE_COUNT + ore */
     GFX_ROCK  = GFX_FLOOR + FLOOR_COUNT * SPR_FLOOR_VARIANTS * ORE_COUNT, /* + variant (2) */
     GFX_DARK  = GFX_ROCK + 2,          /* inside of a rock mass, like the original darkness */
-    GFX_CONVEYOR,                      /* + rotation (4); animated */
-    GFX_ROUTER = GFX_CONVEYOR + 4,
-    GFX_WALL_COPPER,
+    GFX_CONVEYOR,                      /* + shape * 4 + rotation; animated */
+    GFX_ROUTER = GFX_CONVEYOR + SPR_CONVEYOR_SHAPES * 4,
+    GFX_JUNCTION,
+    GFX_SORTER,                        /* + filter item (0 = none) */
+    GFX_PRESS = GFX_SORTER + SPR_ITEMS + 1, /* + part (4) */
+    GFX_WALL_COPPER = GFX_PRESS + 4,
     GFX_DRILL_IDLE,                    /* + (item - 1) * 4 + part */
-    GFX_DRILL_SPIN = GFX_DRILL_IDLE + SPR_ITEMS * 4, /* same, animated rotator */
-    GFX_CORE = GFX_DRILL_SPIN + SPR_ITEMS * 4,       /* + part (9) */
+    GFX_DRILL_SPIN = GFX_DRILL_IDLE + SPR_MINABLE * 4, /* same, animated rotator */
+    GFX_CORE = GFX_DRILL_SPIN + SPR_MINABLE * 4,       /* + part (9) */
     GFX_COUNT = GFX_CORE + CORE_SIZE * CORE_SIZE
 };
 
@@ -41,11 +44,13 @@ void gfx_palette(uint16_t *pal);
 void gfx_build_tiles(uint8_t *out);
 
 /* Animation: frame index for a tick, and the data to copy over the animated
- * slots (GFX_CONVEYOR: 4 gfx; GFX_DRILL_SPIN: SPR_ITEMS * 4 gfx). */
+ * slots. Both are contiguous, 4-byte aligned blocks. */
+#define GFX_CONVEYOR_ANIM_BYTES (SPR_CONVEYOR_SHAPES * 4 * GFX_BYTES)
+#define GFX_DRILL_ANIM_BYTES    (4 * GFX_BYTES)   /* per minable item */
 int gfx_conveyor_frame(uint32_t tick);
 int gfx_drill_frame(uint32_t tick);
 const uint8_t *gfx_conveyor_data(int frame);
-void gfx_drill_spin_data(int frame, uint8_t *out);
+const uint8_t *gfx_drill_data(int item_index, int frame);
 
 /* Which gfx to show for the floor and block layers at a world tile. */
 int gfx_floor_at(World *w, int x, int y);

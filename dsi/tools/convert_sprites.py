@@ -26,9 +26,13 @@ OUT_DIR = os.path.join(ROOT, "dsi", "source", "nds")
 
 # Must match the enums in dsi/source/core/content.h
 FLOORS = ["stone", "sand-floor", "darksand"]          # FloorId
-ORES = [None, "ore-copper", "ore-lead"]               # OreId
-ITEMS = ["copper", "lead", "sand"]                    # ItemId 1..3
-ITEM_COLORS = {"copper": "d99d73", "lead": "8c7fa9", "sand": "f7cba4"}  # Items.java
+ORES = [None, "ore-copper", "ore-lead", "ore-coal"]   # OreId
+ITEMS = ["copper", "lead", "sand", "coal", "graphite"]  # ItemId 1..5
+MINABLE = 4                                           # the first 4 items can be mined
+ITEM_COLORS = {"copper": "d99d73", "lead": "8c7fa9", "sand": "f7cba4",
+               "coal": "272727", "graphite": "b2c6d2"}  # Items.java
+# Conveyor pieces (Autotiler): (sprite index, mirrored across the belt)
+CONVEYOR_SHAPES = [(0, False), (1, False), (1, True), (2, False), (2, True), (3, False), (4, False)]
 TEAM_SHARDED = "ffd37f"                               # Team.java
 FLOOR_VARIANTS = 3
 CONVEYOR_FRAMES = 4
@@ -119,12 +123,27 @@ def build_images():
 
     conv = []
     for fr in range(CONVEYOR_FRAMES):
-        base = half(load(find(f"conveyor-0-{fr}")))
-        # rotation 0 = right; each step is 90 degrees counter-clockwise
-        conv.append([base.rotate(90 * r) for r in range(4)])
+        shapes = []
+        for idx, mirror in CONVEYOR_SHAPES:
+            base = half(load(find(f"conveyor-{idx}-{fr}")))
+            if mirror:  # y scale -1 in the original, before rotating
+                base = base.transpose(Image.FLIP_TOP_BOTTOM)
+            # rotation 0 = right; each step is 90 degrees counter-clockwise
+            shapes.append([base.rotate(90 * r) for r in range(4)])
+        conv.append(shapes)
     imgs["conveyor"] = conv
 
     imgs["router"] = half(load(find("router")))
+    imgs["junction"] = half(load(find("junction")))
+    # Sorter.draw(): the configured item's colour fills the tile under the
+    # sorter sprite; with no item the "cross" sprite is shown instead.
+    sorter = load(find("sorter"))
+    sorters = [half(over(load(find("cross")), sorter))]
+    for item in ITEMS:
+        fill = Image.new("RGBA", sorter.size, hex_rgb(ITEM_COLORS[item]) + (255,))
+        sorters.append(half(over(fill, sorter)))
+    imgs["sorter"] = sorters
+    imgs["press"] = split16(half(load(find("graphite-press"))))
     imgs["wall_copper"] = half(load(find("copper-wall")))
 
     drill_base = load(find("mechanical-drill"))
@@ -132,7 +151,7 @@ def build_images():
     top = load(find("mechanical-drill-top"))
     item_region = load(find("drill-item-2"))
     drills = []
-    for item in ITEMS:
+    for item in ITEMS[:MINABLE]:
         frames = []
         for fr in range(DRILL_FRAMES):
             angle = fr * 90.0 / DRILL_FRAMES
@@ -242,7 +261,8 @@ def c_init(dims, data, indent=1):
 
 def c_array(name, dims, data):
     d = "".join(f"[{x}]" for x in dims)
-    return f"const uint8_t {name}{d} = " + c_init(dims, data) + ";\n\n"
+    # aligned so the DS can DMA animation frames straight into VRAM
+    return f"const uint8_t {name}{d} __attribute__((aligned(4))) = " + c_init(dims, data) + ";\n\n"
 
 
 def main():
@@ -257,10 +277,13 @@ def main():
     arrays = [
         ("spr_floor", [len(FLOORS), FLOOR_VARIANTS, len(ORES), 256], conv(imgs["floor"])),
         ("spr_rock", [2, 256], conv(imgs["rock"])),
-        ("spr_conveyor", [CONVEYOR_FRAMES, 4, 256], conv(imgs["conveyor"])),
+        ("spr_conveyor", [CONVEYOR_FRAMES, len(CONVEYOR_SHAPES), 4, 256], conv(imgs["conveyor"])),
         ("spr_router", [256], conv(imgs["router"])),
+        ("spr_junction", [256], conv(imgs["junction"])),
+        ("spr_sorter", [nitems + 1, 256], conv(imgs["sorter"])),
+        ("spr_press", [4, 256], conv(imgs["press"])),
         ("spr_wall_copper", [256], conv(imgs["wall_copper"])),
-        ("spr_drill", [nitems, DRILL_FRAMES, 4, 256], conv(imgs["drill"])),
+        ("spr_drill", [MINABLE, DRILL_FRAMES, 4, 256], conv(imgs["drill"])),
         ("spr_core", [9, 256], conv(imgs["core"])),
         ("spr_items", [nitems, 64], conv(imgs["items"])),
     ]
@@ -270,6 +293,8 @@ def main():
     h.append(f"#define SPR_CONVEYOR_FRAMES {CONVEYOR_FRAMES}\n")
     h.append(f"#define SPR_DRILL_FRAMES {DRILL_FRAMES}\n")
     h.append(f"#define SPR_ITEMS {nitems}\n")
+    h.append(f"#define SPR_MINABLE {MINABLE}\n")
+    h.append(f"#define SPR_CONVEYOR_SHAPES {len(CONVEYOR_SHAPES)}\n")
     h.append("#define SPR_PAL_CURSOR_OK 1\n#define SPR_PAL_CURSOR_BAD 2\n#define SPR_PAL_WHITE 3\n\n")
     h.append("extern const uint16_t spr_palette[256];\n")
     for name, dims, _ in arrays:

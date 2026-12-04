@@ -12,9 +12,18 @@ original, que usamos como base y referencia.
 
 Lo que ya funciona:
 
-- Mapa de 64x64 casillas generado por semilla: piedra, arena, arena oscura, rocas, vetas de cobre y plomo.
+- Mapa de 64x64 casillas generado por semilla: piedra, arena, arena oscura, rocas, vetas de cobre, plomo y carbón.
 - Núcleo (core shard) de 3x3 que recibe los recursos.
-- Bloques: **cinta transportadora**, **taladro mecánico** (2x2), **enrutador** y **muro de cobre**, con los costos del original.
+- Bloques, con los costos del original:
+  - **Cinta transportadora**, con las piezas curvas y en T del original (autotiling de `Autotiler.java`).
+  - **Cruce** (`junction`): los items lo atraviesan en línea recta, en los dos ejes.
+  - **Enrutador**.
+  - **Clasificador** (`sorter`): el item elegido sigue recto, los demás salen por los lados alternando.
+    En el centro se ve el color del item configurado, como en el original.
+  - **Taladro mecánico** (2x2).
+  - **Prensa de grafito** (2x2): 2 de carbón → 1 de grafito cada 90 ticks.
+  - **Muro de cobre**.
+- Items: cobre, plomo, arena, carbón y grafito. Ya hay una cadena de producción: carbón → prensa → grafito.
 - Simulación a 60 ticks/s: los taladros extraen, las cintas mueven los items y el enrutador los reparte.
   El taladro usa la fórmula de `Drill.java`: extrae el mineral mayoritario bajo él a
   `(600 + 50 × dureza)` ticks por item, divididos entre las casillas de mineral que cubre.
@@ -33,6 +42,8 @@ Lo que ya funciona:
 | B (o mantener B + cruceta) | Quitar bloques (devuelve el 50 %) |
 | L / R | Rotar |
 | X / Y | Cambiar de bloque |
+| SELECT (o tocar «Filtro») | Cambiar el item del clasificador |
+| A sobre un clasificador | Configurarlo con el filtro elegido |
 | Pantalla táctil | Elegir bloque / rotar |
 | START | Salir |
 
@@ -102,17 +113,16 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 - Todo es aritmética entera, sin `float`.
 - Sin memoria dinámica: el mundo es una estructura fija de unos 32 KB.
 - Cada casilla de cinta lleva un solo item, no una cola de hasta 4.
+- El cruce guarda un item por dirección (el original, hasta 6) y tarda lo mismo que una casilla de cinta.
 - El taladro no tiene calentamiento (`warmup`): trabaja a velocidad completa desde el principio.
 - Los sprites se ven a la mitad de resolución (16 px por casilla) y con una paleta de 256 colores.
-- Las cintas todavía no tienen las piezas curvas (`conveyor-1-*`…); todas se dibujan rectas.
 
 ## Próximos pasos
 
-1. Cintas curvas y uniones, como el autotiling del original.
-2. Añadir más bloques: unión, clasificador, puente, horno de grafito y silicio.
-3. Oleadas de enemigos, unidades y torretas (dúo).
-4. Guardado en la SD / NitroFS.
-5. Sonido con maxmod.
+1. Más bloques: puente de cintas, compuerta de desborde, horno de silicio.
+2. Oleadas de enemigos, unidades y torretas (dúo).
+3. Guardado en la SD / NitroFS.
+4. Sonido con maxmod.
 
 ## Licencia y créditos
 
