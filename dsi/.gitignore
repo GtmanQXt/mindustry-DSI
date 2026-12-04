@@ -9,3 +9,4 @@ tests/preview_blocks.ppm
 tests/preview_top.ppm
 tests/preview_bottom.ppm
 tests/preview_bottom.txt
+__pycache__/
