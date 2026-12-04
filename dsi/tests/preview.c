@@ -399,12 +399,13 @@ static void title_screens(int x0, int y0) {
     cells_ppm(cells, 0, "preview_options_bottom.ppm");
     f = fopen("preview_options_bottom.txt", "w");
     if (!f) return;
-    static const char *opts[7][2] = {
-        { "Volumen efectos", "80%" }, { "Autoguardado", "Si" }, { "Juego en tactil", "No" },
+    static const char *opts[8][2] = {
+        { "Volumen efectos", "80%" }, { "Volumen musica", "100%" },
+        { "Autoguardado", "Si" }, { "Juego en tactil", "No" },
         { "Mostrar FPS", "No" }, { "Velocidad cursor", "Normal" }, { "Restablecer", "" }, { "Volver", "" },
     };
     fprintf(f, "0 0  OPCIONES\n");
-    for (int i = 0; i < 7; i++) {
+    for (int i = 0; i < 8; i++) {
         if (opts[i][1][0]) fprintf(f, "%d 1  %-17s< %-7s>\n", 3 + i * 2, opts[i][0], opts[i][1]);
         else fprintf(f, "%d 1  %s\n", 3 + i * 2, opts[i][0]);
     }

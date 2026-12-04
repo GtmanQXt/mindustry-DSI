@@ -23,6 +23,7 @@
 #include "trig.h"
 #include "save.h"
 #include "fx.h"
+#include "music.h"
 #include "font.h"
 #include "techview.h"
 
@@ -129,13 +130,14 @@ static int has_game;              /* there is a game to continue */
 /* Options (the original's settings dialog), saved in SETTINGS_PATH */
 typedef struct {
     int sfx_volume;               /* percent, steps of 10 */
+    int music_volume;             /* the same */
     int autosave;                 /* save when each wave arrives */
     int swap_screens;             /* the game on the touch screen */
     int show_fps;
     int cursor_speed;             /* key repeat: 0 slow, 1 normal, 2 fast */
 } Options;
-static const Options default_options = { 100, 1, 0, 0, 1 };
-static Options opt = { 100, 1, 0, 0, 1 };
+static const Options default_options = { 100, 100, 1, 0, 0, 1 };
+static Options opt = { 100, 100, 1, 0, 0, 1 };
 static int fps = 60;
 
 static u16 *vram_logo[4];         /* title logo, four 64x32 sprites */
@@ -1258,6 +1260,7 @@ static void new_game(void) {
     seed = seed * 1664525u + 1013904223u;   /* a different map each time */
     world_generate(&world, seed);
     fx_clear();
+    music_reset(world.wave);
     saved_wave = world.wave;   /* the old save stays until the first autosave */
     center_cursor();
     message = "Nueva partida";
@@ -1276,6 +1279,7 @@ static SaveResult load_game(void) {
     SaveResult r = save_read(&world, SAVE_PATH);
     if (r == SAVE_OK) {
         fx_clear();
+        music_reset(world.wave);
         saved_wave = world.wave;
         center_cursor();
         /* belts and drills show their new frame at once */
@@ -1296,6 +1300,7 @@ static const char *const speed_labels[3] = { "Lenta", "Normal", "Rapida" };
 
 static void apply_settings(void) {
     fx_set_volume(opt.sfx_volume);
+    music_set_volume(opt.music_volume);
     static const u8 delay[3] = { 20, 15, 10 }, repeat[3] = { 8, 5, 3 };
     keysSetRepeat(delay[opt.cursor_speed], repeat[opt.cursor_speed]);
 }
@@ -1308,6 +1313,7 @@ static void load_settings(void) {
     int value;
     while (fscanf(f, " %31[^=]=%d", key, &value) == 2) {
         if (!strcmp(key, "sfx") && value >= 0 && value <= 100) opt.sfx_volume = value / 10 * 10;
+        else if (!strcmp(key, "music") && value >= 0 && value <= 100) opt.music_volume = value / 10 * 10;
         else if (!strcmp(key, "autosave")) opt.autosave = value != 0;
         else if (!strcmp(key, "swap")) opt.swap_screens = value != 0;
         else if (!strcmp(key, "fps")) opt.show_fps = value != 0;
@@ -1320,8 +1326,8 @@ static int save_settings(void) {
     if (!storage_ok) return 0;
     FILE *f = fopen(SETTINGS_PATH, "w");
     if (!f) return 0;
-    fprintf(f, "sfx=%d\nautosave=%d\nswap=%d\nfps=%d\ncursor=%d\n", opt.sfx_volume, opt.autosave,
-            opt.swap_screens, opt.show_fps, opt.cursor_speed);
+    fprintf(f, "sfx=%d\nmusic=%d\nautosave=%d\nswap=%d\nfps=%d\ncursor=%d\n", opt.sfx_volume,
+            opt.music_volume, opt.autosave, opt.swap_screens, opt.show_fps, opt.cursor_speed);
     return fclose(f) == 0;
 }
 
@@ -1353,7 +1359,7 @@ static const char *const title_items[TITLE_COUNT] = {
 #define TITLE_W   22
 static int title_sel;
 
-enum { OPT_SFX, OPT_AUTOSAVE, OPT_SWAP, OPT_FPS, OPT_CURSOR, OPT_RESET, OPT_BACK, OPT_COUNT };
+enum { OPT_SFX, OPT_MUSIC, OPT_AUTOSAVE, OPT_SWAP, OPT_FPS, OPT_CURSOR, OPT_RESET, OPT_BACK, OPT_COUNT };
 #define OPT_ROW 3
 static int opt_sel, options_from_pause;
 static const char *options_message = "";
@@ -1388,6 +1394,7 @@ static void draw_title(void) {
 static void opt_value(int i, char *buf, int n) {
     switch (i) {
         case OPT_SFX:      snprintf(buf, (size_t)n, "%d%%", opt.sfx_volume); break;
+        case OPT_MUSIC:    snprintf(buf, (size_t)n, "%d%%", opt.music_volume); break;
         case OPT_AUTOSAVE: snprintf(buf, (size_t)n, "%s", opt.autosave ? "Si" : "No"); break;
         case OPT_SWAP:     snprintf(buf, (size_t)n, "%s", opt.swap_screens ? "Si" : "No"); break;
         case OPT_FPS:      snprintf(buf, (size_t)n, "%s", opt.show_fps ? "Si" : "No"); break;
@@ -1406,7 +1413,7 @@ static void draw_options_layer(void) {
 
 static void draw_options(void) {
     static const char *const names[OPT_COUNT] = {
-        "Volumen efectos", "Autoguardado", "Juego en tactil", "Mostrar FPS", "Velocidad cursor",
+        "Volumen efectos", "Volumen musica", "Autoguardado", "Juego en tactil", "Mostrar FPS", "Velocidad cursor",
         "Restablecer", "Volver"
     };
     char buf[40], value[16];
@@ -1442,8 +1449,8 @@ static void draw_about(void) {
         " Reescrito en C con devkitARM,",
         " libnds y maxmod.",
         "",
-        " Sprites, sonidos y tipografia",
-        " son los del juego original.",
+        " Sprites, sonidos, musica y",
+        " tipografia son del original.",
         "",
         " Software libre bajo la licencia",
         " GNU GPL v3, como el original.",
@@ -1474,6 +1481,10 @@ static void change_option(int i, int step) {
         case OPT_SFX:
             opt.sfx_volume += step * 10;
             opt.sfx_volume = opt.sfx_volume < 0 ? 0 : opt.sfx_volume > 100 ? 100 : opt.sfx_volume;
+            break;
+        case OPT_MUSIC:
+            opt.music_volume += step * 10;
+            opt.music_volume = opt.music_volume < 0 ? 0 : opt.music_volume > 100 ? 100 : opt.music_volume;
             break;
         case OPT_AUTOSAVE: opt.autosave ^= 1; break;
         case OPT_SWAP:     opt.swap_screens ^= 1; break;
@@ -1785,6 +1796,7 @@ int main(int argc, char *argv[]) {
     video_init();
     select_category(CAT_DISTRIBUTION);   /* start with the conveyor */
     storage_ok = fatInitDefault();
+    music_init(seed);   /* before load_game(), which resets it */
     load_settings();
     apply_settings();
     /* the last game, ready to continue from the title menu; without one, a
@@ -1833,6 +1845,10 @@ int main(int argc, char *argv[]) {
             else { saved_wave = world.wave; message = "Error al autoguardar"; }
             ui_dirty = 1;
         }
+        /* the options opened from the pause menu are still "in game" */
+        int in_menu = app_state != ST_GAME && !(app_state == ST_OPTIONS && options_from_pause);
+        int core_health = world_core_health(&world) * 100 / block_defs[BLOCK_CORE].health;
+        music_update(in_menu, world.wave, world_unit_count(&world, TEAM_CRUX), core_health);
         update_camera();
         tech_tick();
         draw_sprites();

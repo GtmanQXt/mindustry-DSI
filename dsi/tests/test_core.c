@@ -12,6 +12,8 @@
 #include "combat.h"
 #include "save.h"
 #include "techtree.h"
+#include "adpcm.h"
+#include "jukebox.h"
 
 static int failures = 0;
 #define CHECK(cond) do { \
@@ -971,6 +973,59 @@ static void test_tech_layout(void) {
     }
 }
 
+static void test_music(void) {
+    printf("musica\n");
+    Adpcm a = { 0, 0 };
+    CHECK(adpcm_decode(&a, 7) == 11 && a.index == 8);   /* step 7: 0+7+3+1 */
+    CHECK(adpcm_decode(&a, 15) == -19 && a.index == 16);
+    for (int i = 0; i < 200; i++) adpcm_decode(&a, 7);
+    CHECK(a.predictor == 32767 && a.index == 88);
+
+    Jukebox j;
+    jukebox_init(&j, 1);
+    JukeboxInput in = { .in_menu = 1, .enabled = 1, .core_health = 100 };
+    for (int i = 0; i < JUKEBOX_FADE; i++) jukebox_update(&j, &in);
+    CHECK(j.track == TRACK_MENU && j.fade == JUKEBOX_FADE && j.started == 1);
+
+    /* in game: the menu fades out, then silence until the interval */
+    in.in_menu = 0;
+    jukebox_reset(&j, 0);
+    for (int i = 0; i < JUKEBOX_FADE; i++) jukebox_update(&j, &in);
+    CHECK(j.track == TRACK_NONE);
+    for (int i = JUKEBOX_FADE; i < JUKEBOX_INTERVAL; i++) jukebox_update(&j, &in);
+    CHECK(j.track == TRACK_NONE);
+    for (int i = 0; i < 60; i++) jukebox_update(&j, &in);
+    CHECK(j.track >= TRACK_FIRST_AMBIENT && j.track < TRACK_COUNT);
+
+    in.finished = 1;
+    jukebox_update(&j, &in);
+    CHECK(j.track == TRACK_NONE);
+    in.finished = 0;
+
+    /* a damaged core gets dark music; some waves bring a track */
+    in.core_health = 50;
+    int heard = 0;
+    for (int wave = 1; wave <= 40; wave++) {
+        jukebox_reset(&j, wave - 1);
+        in.wave = wave;
+        for (int i = 0; i <= 15 * 60 + 1; i++) jukebox_update(&j, &in);
+        if (j.track == TRACK_NONE) continue;
+        CHECK(j.track >= TRACK_FIRST_DARK);
+        heard++;
+        in.finished = 1;
+        jukebox_update(&j, &in);
+        in.finished = 0;
+    }
+    CHECK(heard > 5 && heard < 35);
+
+    in.in_menu = 1;
+    jukebox_update(&j, &in);
+    CHECK(j.track == TRACK_MENU);
+    in.enabled = 0;   /* volume 0 */
+    jukebox_update(&j, &in);
+    CHECK(j.track == TRACK_NONE);
+}
+
 int main(void) {
     printf("sizeof(World) = %u bytes\n", (unsigned)sizeof(World));
     test_generate();
@@ -1002,6 +1057,7 @@ int main(void) {
     test_tech_tree();
     test_tech_layout();
     test_save_load();
+    test_music();
     if (failures) { printf("%d comprobaciones fallidas\n", failures); return 1; }
     printf("todas las pruebas pasaron\n");
     return 0;

@@ -92,6 +92,9 @@ Lo que ya funciona:
   `(600 + 50 × dureza)` ticks por item, divididos entre las casillas de mineral que cubre.
 - **Sprites originales de Mindustry** convertidos a la DS: suelos con 3 variantes, menas, rocas,
   cintas animadas, taladro con el rotor girando y el color del mineral, núcleo con el color del equipo e iconos de items.
+- **Música** original, como en `SoundControl.java`: el tema del menú en el inicio; jugando hay silencio y de
+  vez en cuando suena una pista (cada 3 minutos, o unos segundos después de una oleada), más oscura si el núcleo
+  está dañado o hay muchos enemigos. Su volumen se cambia en las opciones. Va dentro de la ROM (NitroFS).
 - **Guardar y cargar** en la tarjeta SD (o la flashcard), en `mindustry-dsi.sav` junto a la ROM:
   - Menú de pausa con START: continuar, rama de tecnología, llamar oleada, guardar, cargar, opciones y
     guardar y salir al menú.
@@ -102,7 +105,7 @@ Lo que ya funciona:
 - **Menú de inicio**, como el del original: el logo de Mindustry sobre el mapa, que la cámara recorre
   despacio, y los botones con los iconos del juego: continuar la última partida, nueva partida, cargar,
   opciones, acerca de y salir.
-- **Opciones** (se guardan en `mindustry-dsi.cfg` en la tarjeta): volumen de los efectos, autoguardado,
+- **Opciones** (se guardan en `mindustry-dsi.cfg` en la tarjeta): volumen de los efectos y de la música, autoguardado,
   jugar con el juego en la pantalla táctil (entonces se construye tocando el mapa y arrastrando, y el
   panel pasa arriba), mostrar los FPS y la velocidad del cursor. Se abren desde el inicio o la pausa.
 - **Pantalla superior**: el juego, con scroll suave, y abajo una franja con la cantidad de cada material
@@ -193,6 +196,8 @@ dsi/
                                                             MinerComp, Damage, Predict, ItemTurret
     save.[ch]           guardar y cargar la partida      <- io/SaveIO.java
     techtree.[ch]       posición de cada nodo del árbol  <- ResearchDialog.treeLayout, BranchTreeLayout
+    adpcm.[ch]          decodificador IMA ADPCM de la música
+    jukebox.[ch]        qué música suena y cuándo        <- audio/SoundControl.java
     trig.[ch]           seno/coseno/atan2 con enteros (la DSi no tiene FPU)
   source/nds/           capa específica de la DS
     gfx.[ch]            organización de los tiles en VRAM, animaciones y qué sprite va en cada casilla
@@ -200,12 +205,15 @@ dsi/
     font.[ch]           GENERADO: la tipografía del juego en celdas de 8x8
     techview.[ch]       pantalla de la rama de tecnología: líneas, nodos, cuadro de información
     fx.[ch]             explosiones, chispas, destellos, escombros y sonidos a partir de los eventos del mundo
+    music.[ch]          reproduce la música desde NitroFS con maxmod
     main.c              vídeo de las dos pantallas, entrada, cámara, minimapa, panel y rama de tecnología
   tools/
     convert_sprites.py  convierte core/assets-raw/sprites a sprites.c
     convert_sounds.sh   convierte core/assets/sounds a WAV mono de 16 kHz en audio/ (con ffmpeg)
+    convert_music.py    convierte core/assets/music a IMA ADPCM en nitrofs/music/ (con ffmpeg)
     convert_font.py     convierte core/assets/fonts/font.woff a la fuente de 8x8 de font.c
     compose_preview.py  junta las dos pantallas de la vista previa en docs/preview_screens.png
+  nitrofs/              música convertida, que va dentro de la ROM
   audio/                sonidos convertidos; mmutil los empaqueta en el soundbank al compilar
   tests/                pruebas y vista previa que se compilan en PC
 ```
@@ -259,7 +267,9 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
   están, porque no hay sectores.
 - La investigación es por partida (se guarda con ella) y no hay campaña: en el original lo investigado
   vale para todos los sectores. La cinta, el taladro y la Duo empiezan investigados.
-- Los sonidos son mono a 16 kHz para que quepan en la memoria (unos 370 KB en total). No hay música.
+- Los sonidos son mono a 16 kHz para que quepan en la memoria (unos 370 KB en total).
+- La música es mono a 16 kHz en IMA ADPCM, solo `menu`, `game1`, `game2`, `game3`, `game5` y `game6`
+  (sin música de jefe), y no tiene el filtro de la pausa.
 - Los efectos son solo explosión, chispa de impacto y escombros; no hay humo, fuego ni partículas
   de disparo.
 - Los sprites se ven a la mitad de resolución (16 px por casilla) y con una paleta de 256 colores.
@@ -268,7 +278,7 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 
 1. Probar la ROM en hardware real (DSi con TWiLight Menu++) y en melonDS.
 2. Más unidades de las oleadas (mace, horizon) y más bloques (mender, muros de titanio, contenedor...).
-3. Música.
+3. Probar la música en hardware y en melonDS.
 
 ## Licencia y créditos
 
@@ -286,3 +296,4 @@ usa en todo el texto de la pantalla inferior y en los números de la franja de m
 
 Los sonidos (`audio/`) son los efectos de sonido originales de Mindustry (`core/assets/sounds`),
 convertidos por `tools/convert_sounds.sh`, y se redistribuyen igualmente bajo la GPLv3.
+La música (`nitrofs/music/`) es la original (`core/assets/music`), convertida por `tools/convert_music.py`.

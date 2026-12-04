@@ -3,7 +3,7 @@
 #   make -C dsi/tests preview    render a top-screen preview to preview.ppm
 CC      ?= cc
 CFLAGS  := -std=c11 -Wall -Wextra -Werror -O2 -g -I../source/core -I../source/nds
-CORE    := ../source/core/world.c ../source/core/content.c ../source/core/combat.c ../source/core/trig.c ../source/core/save.c ../source/core/techtree.c
+CORE    := ../source/core/world.c ../source/core/content.c ../source/core/combat.c ../source/core/trig.c ../source/core/save.c ../source/core/techtree.c ../source/core/adpcm.c ../source/core/jukebox.c
 HEADERS := $(wildcard ../source/core/*.h ../source/nds/*.h)
 
 .PHONY: run preview clean
