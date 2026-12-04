@@ -23,6 +23,10 @@ Mindustry está escrito en Java sobre Arc/libGDX. La DSi (ARM9 a 133 MHz, 16 MB 
 no puede ejecutar ese código directamente, así que el plan es reescribir el núcleo en C/C++
 con devkitARM + libnds, adaptando la lógica, el renderizado y los controles (dos pantallas y táctil).
 
+## Dónde está el port
+
+El código del port está en [`dsi/`](dsi/README.md): núcleo del juego en C, capa de DS con libnds, pruebas y cómo compilar.
+
 ## Nota sobre recursos
 
 El código es GPLv3, pero revisa la licencia de los recursos (sprites, música, sonidos)

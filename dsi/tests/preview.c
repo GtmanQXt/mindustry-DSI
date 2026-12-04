@@ -1,0 +1,103 @@
+/*
+ * Mindustry DSi - PC preview tool.
+ * Renders what the top screen would show (floor + blocks + items) using the
+ * same world and graphics code as the DS build, and writes a PPM image.
+ *   make -C dsi/tests preview   ->  dsi/tests/preview.ppm
+ *
+ * This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "world.h"
+#include "gfx.h"
+
+#define VIEW_W (24 * 16)
+#define VIEW_H (18 * 16)
+
+static World w;
+static uint8_t tiles[GFX_COUNT * GFX_BYTES];
+static uint8_t items[ITEM_COUNT][64];
+static uint16_t pal[256];
+static uint8_t fb[VIEW_H][VIEW_W]; /* palette indices */
+
+static void blit_gfx(int gfx, int px, int py) {
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 16; x++) {
+            int t = (y / 8) * 2 + x / 8;
+            uint8_t c = tiles[gfx * GFX_BYTES + t * 64 + (y % 8) * 8 + x % 8];
+            if (c && px + x >= 0 && py + y >= 0 && px + x < VIEW_W && py + y < VIEW_H)
+                fb[py + y][px + x] = c;
+        }
+}
+
+static void blit_item(int item, int px, int py) {
+    for (int y = 0; y < 8; y++)
+        for (int x = 0; x < 8; x++) {
+            uint8_t c = items[item][y * 8 + x];
+            if (c) fb[py + y][px + x] = c;
+        }
+}
+
+int main(void) {
+    world_generate(&w, 0x4d494e44u);
+    gfx_palette(pal);
+    gfx_build_tiles(tiles);
+    for (int i = ITEM_COPPER; i < ITEM_COUNT; i++) gfx_build_item_sprite(items[i], (ItemId)i);
+
+    /* A small factory: drills on the copper patch east of the core feeding a belt. */
+    int cx = w.core_x, cy = w.core_y;
+    world_place(&w, BLOCK_DRILL, cx + 6, cy - 1, 0);
+    world_place(&w, BLOCK_DRILL, cx + 6, cy, 0);
+    world_place(&w, BLOCK_DRILL, cx + 7, cy - 1, 0);
+    world_place(&w, BLOCK_CONVEYOR, cx + 7, cy, 2);
+    for (int x = cx + 5; x >= cx + 2; x--) world_place(&w, BLOCK_CONVEYOR, x, cy, 2);
+    world_place(&w, BLOCK_ROUTER, cx + 5, cy + 2, 0);
+    world_place(&w, BLOCK_WALL_COPPER, cx - 3, cy - 3, 0);
+    world_place(&w, BLOCK_WALL_COPPER, cx - 2, cy - 3, 0);
+    for (int i = 0; i < 60 * 20; i++) world_update(&w);
+
+    int ox = (cx - 12) * 16, oy = (cy - 9) * 16;
+    for (int ty = 0; ty < VIEW_H / 16; ty++)
+        for (int tx = 0; tx < VIEW_W / 16; tx++) {
+            Tile *t = world_tile(&w, ox / 16 + tx, oy / 16 + ty);
+            if (!t) continue;
+            blit_gfx(GFX_FLOOR + t->floor * ORE_COUNT + t->ore, tx * 16, ty * 16);
+            int g = GFX_EMPTY;
+            switch (t->block) {
+                case BLOCK_ROCK: g = GFX_ROCK; break;
+                case BLOCK_CONVEYOR: g = GFX_CONVEYOR + t->rot; break;
+                case BLOCK_ROUTER: g = GFX_ROUTER; break;
+                case BLOCK_DRILL: g = GFX_DRILL; break;
+                case BLOCK_WALL_COPPER: g = GFX_WALL_COPPER; break;
+                case BLOCK_CORE: g = GFX_CORE + t->aux; break;
+            }
+            if (g) blit_gfx(g, tx * 16, ty * 16);
+        }
+    for (int ty = 0; ty < VIEW_H / 16; ty++)
+        for (int tx = 0; tx < VIEW_W / 16; tx++) {
+            Tile *t = world_tile(&w, ox / 16 + tx, oy / 16 + ty);
+            if (!t || !t->item) continue;
+            int px = tx * 16 + 8, py = ty * 16 + 8;
+            if (t->block == BLOCK_CONVEYOR) {
+                int off = t->progress * 16 / PROGRESS_MAX - 8;
+                px += dir_dx[t->rot] * off;
+                py += dir_dy[t->rot] * off;
+            } else if (t->block != BLOCK_DRILL && t->block != BLOCK_ROUTER) continue;
+            blit_item(t->item, px - 4, py - 4);
+        }
+
+    FILE *f = fopen("preview.ppm", "wb");
+    if (!f) return 1;
+    fprintf(f, "P6\n%d %d\n255\n", VIEW_W, VIEW_H);
+    for (int y = 0; y < VIEW_H; y++)
+        for (int x = 0; x < VIEW_W; x++) {
+            uint16_t c = pal[fb[y][x]];
+            uint8_t rgb[3] = { (uint8_t)((c & 31) << 3), (uint8_t)(((c >> 5) & 31) << 3),
+                               (uint8_t)(((c >> 10) & 31) << 3) };
+            fwrite(rgb, 1, 3, f);
+        }
+    fclose(f);
+    printf("preview.ppm escrito; cobre en el nucleo: %u\n", (unsigned)w.core_items[ITEM_COPPER]);
+    return 0;
+}
