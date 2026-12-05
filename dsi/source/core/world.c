@@ -135,6 +135,38 @@ static void make_lakes(World *w, uint32_t seed) {
 #undef LAKE_RND
 }
 
+/* Hot rocks (the thermal generator's heat): magma rock in the middle, hot
+ * rock round it and basalt at the edge, away from the core, on dry ground
+ * without ores. Their own random numbers, as for the lakes. */
+static void make_vents(World *w, uint32_t seed) {
+    uint32_t r = seed * 2246822519u + 0x9e3779b9u;
+    if (!r) r = 1;
+#define VENT_RND(n) (r ^= r << 13, r ^= r >> 17, r ^= r << 5, (int)(r % (uint32_t)(n)))
+    for (int i = 0; i < 3; i++) {
+        int rad = 2 + VENT_RND(2);
+        int cx = 0, cy = 0, ok = 0;
+        for (int tries = 0; tries < 30 && !ok; tries++) {
+            cx = 6 + VENT_RND(WORLD_W - 12);
+            cy = 6 + VENT_RND(WORLD_H - 12);
+            int dx = cx - w->core_x, dy = cy - w->core_y;
+            ok = dx * dx + dy * dy >= (rad + 13) * (rad + 13);
+        }
+        if (!ok) continue;
+        for (int y = cy - rad - 2; y <= cy + rad + 2; y++)
+            for (int x = cx - rad - 2; x <= cx + rad + 2; x++) {
+                Tile *t = world_tile(w, x, y);
+                int dx = x - cx, dy = y - cy, d2 = dx * dx + dy * dy;
+                int edge = (rad + 1) * (rad + 1) + VENT_RND(rad + 2);
+                if (!t || t->ore != ORE_NONE || t->floor >= FLOOR_ORE_COUNT || block_is_core(t->block) ||
+                    x < 2 || y < 2 || x >= WORLD_W - 2 || y >= WORLD_H - 2 || d2 > edge)
+                    continue;
+                t->floor = d2 <= 1 + (rad > 2) ? FLOOR_MAGMAROCK : d2 <= rad * rad + 1 ? FLOOR_HOTROCK : FLOOR_BASALT;
+                if (d2 <= rad * rad + 1 && t->block == BLOCK_ROCK) t->block = BLOCK_AIR;
+            }
+    }
+#undef VENT_RND
+}
+
 void world_generate(World *w, uint32_t seed) {
     memset(w, 0, sizeof(*w));
     rng_state = seed ? seed : 0x9e3779b9u;
@@ -198,6 +230,7 @@ void world_generate(World *w, uint32_t seed) {
     world_tile(w, w->core_x - 1, w->core_y - 1)->health = block_defs[BLOCK_CORE].health;
     w->core_items[ITEM_COPPER] = 200;
     make_lakes(w, seed);
+    make_vents(w, seed);
     world_sync_unlocks(w);
     combat_init(w, rng_next());
 }
@@ -261,7 +294,8 @@ static int is_power_block(int block) {
            power_production(block) || battery_capacity(block) || block_power_use(block) || mend_def(block) ||
            pump_power(block) || liquid_generator_def(block) || separator_def(block) || block == BLOCK_THORIUM_REACTOR ||
            factory_def(block) || reconstructor_def(block) || repair_def(block) || block == BLOCK_PHASE_CONVEYOR ||
-           block == BLOCK_OVERDRIVE_DOME || block == BLOCK_IMPACT_REACTOR || block == BLOCK_MASS_DRIVER;
+           block == BLOCK_OVERDRIVE_DOME || block == BLOCK_IMPACT_REACTOR || block == BLOCK_MASS_DRIVER ||
+           block == BLOCK_THERMAL_GENERATOR;
 }
 
 /* blocks with their items in World.storages (Tile.timer = slot) */
@@ -422,7 +456,8 @@ static int block_floats(int block) {
 }
 
 /* over the tiles of a block: 0 = liquidMultiplier of the tiles with a
- * liquid (x100), 1 = Attribute.oil (x100), 2 = tiles without a liquid */
+ * liquid (x100), 1 = Attribute.oil (x100), 2 = tiles without a liquid,
+ * 3 = Attribute.heat (x100) */
 static int floor_sum(const World *w, int x, int y, int size, int kind) {
     int sum = 0;
     for (int dy = 0; dy < size; dy++)
@@ -430,9 +465,14 @@ static int floor_sum(const World *w, int x, int y, int size, int kind) {
             const Tile *t = world_tile_c(w, x + dx, y + dy);
             if (!t) continue;
             const FloorDef *f = &floor_defs[t->floor];
-            sum += kind == 0 ? (f->liquid ? f->liquid_mul : 0) : kind == 1 ? f->oil : !f->liquid;
+            sum += kind == 0 ? (f->liquid ? f->liquid_mul : 0) : kind == 1 ? f->oil : kind == 2 ? !f->liquid : f->heat;
         }
     return sum;
+}
+
+/* ThermalGenerator: powerProduction (1.8/tick) x the heat of its tiles */
+int world_thermal_power(const World *w, int x, int y) {
+    return THERMAL_POWER * floor_sum(w, x, y, block_defs[BLOCK_THERMAL_GENERATOR].size, 3) / 100;
 }
 
 /* Pump.canPump: every tile with a liquid has the same one */
@@ -471,6 +511,8 @@ static BuildResult can_place(const World *w, BlockId block, int x, int y, int pa
         if (!world_pump_liquid(w, x, y, size, &count)) return BUILD_NO_LIQUID;
     }
     if (crafter_def(block) && crafter_def(block)->oil_floor && !floor_sum(w, x, y, size, 1)) return BUILD_NO_LIQUID;
+    /* ThermalGenerator.canPlaceOn: some heat under it */
+    if (block == BLOCK_THERMAL_GENERATOR && !floor_sum(w, x, y, size, 3)) return BUILD_NO_LIQUID;
     if (drill_def(block)) {
         int count;
         if (world_drill_ore_tier(w, x, y, size, drill_def(block)->tier, &count) == ITEM_NONE) return BUILD_NO_ORE;
@@ -2494,7 +2536,9 @@ static void battery_update(World *w, Tile *t, int x, int y) {
     int g = graph_of(w, x, y);
     if (!g || battery_count >= MAX_BATTERIES) return;
     battery_at[battery_count++] = (int16_t)(y * WORLD_W + x);
-    battery_stored[g] += (uint64_t)t->timer * 100;
+    /* timer: whole units; aux: the hundredths (or a generator's 0.12 per
+     * tick would never get in) */
+    battery_stored[g] += (uint64_t)t->timer * 100 + t->aux % 100;
     battery_cap[g] += (uint64_t)battery_capacity(t->block) * 100;
 }
 
@@ -2553,7 +2597,9 @@ static void power_settle(World *w) {
         Tile *t = &w->tiles[battery_at[i]];
         int g = w->power_graph[battery_at[i]];
         if (!battery_cap[g]) continue;
-        t->timer = (uint16_t)(battery_stored[g] * (uint64_t)battery_capacity(t->block) / battery_cap[g]);
+        uint64_t hundredths = battery_stored[g] * (uint64_t)battery_capacity(t->block) * 100 / battery_cap[g];
+        t->timer = (uint16_t)(hundredths / 100);
+        t->aux = (uint8_t)(hundredths % 100);
     }
 }
 
@@ -3184,6 +3230,9 @@ void world_update(World *w) {
                 case BLOCK_SOLAR_PANEL:
                 case BLOCK_LARGE_SOLAR_PANEL:
                     if (t->part == 0) power_made[graph_of(w, x, y)] += (uint32_t)power_production(t->block);
+                    break;
+                case BLOCK_THERMAL_GENERATOR:
+                    if (t->part == 0) power_made[graph_of(w, x, y)] += (uint32_t)world_thermal_power(w, x, y);
                     break;
                 case BLOCK_BATTERY:
                 case BLOCK_BATTERY_LARGE: if (t->part == 0) battery_update(w, t, x, y); break;

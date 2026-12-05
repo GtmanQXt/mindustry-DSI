@@ -80,6 +80,9 @@ typedef enum {
     FLOOR_TAR,
     FLOOR_SAND_WATER,
     FLOOR_DARKSAND_WATER,
+    FLOOR_BASALT,         /* around the hot rocks */
+    FLOOR_HOTROCK,
+    FLOOR_MAGMAROCK,
     FLOOR_COUNT
 } FloorId;
 #define FLOOR_ORE_COUNT 3   /* floors with variants and ores */
@@ -91,6 +94,7 @@ typedef struct {
     uint8_t deep;         /* isDeep: nothing is built there, ground units go round */
     uint8_t speed;        /* speedMultiplier x100 for ground units */
     uint8_t oil;          /* Attribute.oil x100 (oil extractor) */
+    uint8_t heat;         /* Attribute.heat x100 (thermal generator) */
 } FloorDef;
 extern const FloorDef floor_defs[FLOOR_COUNT];
 
@@ -259,6 +263,11 @@ typedef enum {
                              angle (65536 a turn, 0 right) */
     BLOCK_CORE_FOUNDATION,/* core upgrades (CoreBlock): placed over a smaller */
     BLOCK_CORE_NUCLEUS,   /* core, which they replace at once */
+    BLOCK_THERMAL_GENERATOR,
+    BLOCK_SCRAP_WALL,
+    BLOCK_SCRAP_WALL_LARGE,
+    BLOCK_SCRAP_WALL_HUGE,
+    BLOCK_SCRAP_WALL_GIGANTIC,
     BLOCK_COUNT
 } BlockId;
 
@@ -344,7 +353,8 @@ extern const TechContent item_tech_parent[ITEM_COUNT];   /* TechContent; 0 = not
 TechContent tech_parent(TechContent c);
 /* The tree's nodes in the original's order (the core first): children are
  * laid out in this order. */
-#define TECH_NODE_COUNT 135
+#define THERMAL_POWER 180   /* ThermalGenerator.powerProduction 1.8 per unit of heat */
+#define TECH_NODE_COUNT 140
 extern const TechContent tech_order[TECH_NODE_COUNT];
 /* Item.cost x10 (copper 0.5, lead 0.7...): weighs each item in the
  * research progress percentage */

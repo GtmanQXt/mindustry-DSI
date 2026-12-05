@@ -16,6 +16,7 @@
 #define SPR_ITEMS 16
 #define SPR_LIQUIDS 4
 #define SPR_LIQUID_FLOORS 5
+#define SPR_HOT_FLOORS 3
 #define SPR_CONVEYOR_SHAPES 7
 #define SPR_UNIT_PX 32
 #define SPR_BULLET_PX 16
@@ -222,7 +223,17 @@
 #define SPR_GEN_CORE_FOUNDATION_VARIANTS 1
 #define SPR_GEN_CORE_NUCLEUS 1247
 #define SPR_GEN_CORE_NUCLEUS_VARIANTS 1
-#define SPR_GENERIC 1272
+#define SPR_GEN_THERMAL_GENERATOR 1272
+#define SPR_GEN_THERMAL_GENERATOR_VARIANTS 1
+#define SPR_GEN_SCRAP_WALL 1276
+#define SPR_GEN_SCRAP_WALL_VARIANTS 5
+#define SPR_GEN_SCRAP_WALL_LARGE 1281
+#define SPR_GEN_SCRAP_WALL_LARGE_VARIANTS 4
+#define SPR_GEN_SCRAP_WALL_HUGE 1297
+#define SPR_GEN_SCRAP_WALL_HUGE_VARIANTS 3
+#define SPR_GEN_SCRAP_WALL_GIGANTIC 1324
+#define SPR_GEN_SCRAP_WALL_GIGANTIC_VARIANTS 1
+#define SPR_GENERIC 1340
 /* spr_ui_icons: 16x16 masks (1 = icon) */
 #define SPR_UI_TURRET 0
 #define SPR_UI_PRODUCTION 1
@@ -248,10 +259,11 @@
 extern const uint16_t spr_palette[256];
 extern const uint8_t spr_floor[3][3][7][256];
 extern const uint8_t spr_liquid_floor[5][256];
+extern const uint8_t spr_hot_floor[3][3][256];
 extern const uint8_t spr_rock[2][256];
 extern const uint8_t spr_conveyor[4][7][4][256];
 extern const uint8_t spr_ticonveyor[4][7][4][256];
-extern const uint8_t spr_generic[1272][256];
+extern const uint8_t spr_generic[1340][256];
 extern const uint8_t spr_router[256];
 extern const uint8_t spr_junction[256];
 extern const uint8_t spr_sorter[17][256];

@@ -11,7 +11,8 @@
 #include <string.h>
 
 _Static_assert(SPR_ITEMS == ITEM_COUNT - 1, "sprites.c is out of date: run convert_sprites.py");
-_Static_assert(SPR_LIQUIDS == LIQUID_COUNT - 1 && SPR_LIQUID_FLOORS == FLOOR_COUNT - FLOOR_ORE_COUNT,
+_Static_assert(SPR_LIQUIDS == LIQUID_COUNT - 1 && SPR_LIQUID_FLOORS + SPR_HOT_FLOORS == FLOOR_COUNT - FLOOR_ORE_COUNT &&
+               FLOOR_BASALT == FLOOR_ORE_COUNT + SPR_LIQUID_FLOORS,
                "sprites.c is out of date: run convert_sprites.py");
 _Static_assert(BULLET_TYPE_COUNT == sizeof(spr_bullets) / sizeof(spr_bullets[0]),
                "sprites.c is out of date: run convert_sprites.py");
@@ -72,6 +73,7 @@ static const GenericBlock generic_blocks[] = {
     GEN(DISTRIBUTOR), GEN(ARMORED_CONVEYOR), GEN(PHASE_CONVEYOR), GEN(MULTI_PRESS), GEN(OVERDRIVE_DOME),
     GEN(BLAST_DRILL), GEN(IMPACT_REACTOR), GEN(REPAIR_POINT), GEN(DIODE),
     GEN(PLASTANIUM_CONVEYOR), GEN(MASS_DRIVER), GEN(CORE_FOUNDATION), GEN(CORE_NUCLEUS),
+    GEN(THERMAL_GENERATOR), GEN(SCRAP_WALL), GEN(SCRAP_WALL_LARGE), GEN(SCRAP_WALL_HUGE), GEN(SCRAP_WALL_GIGANTIC),
 };
 #undef GEN
 
@@ -330,7 +332,8 @@ uint8_t gfx_minimap_color(World *w, int x, int y) {
     if (!ready) {
         /* the floors' map colours (Floor.mapColor, from their sprites) */
         static const uint8_t rgb[FLOOR_COUNT - FLOOR_ORE_COUNT][3] = {
-            { 11, 13, 23 }, { 8, 9, 18 }, { 4, 5, 4 }, { 18, 16, 19 }, { 8, 9, 13 }
+            { 11, 13, 23 }, { 8, 9, 18 }, { 4, 5, 4 }, { 18, 16, 19 }, { 8, 9, 13 },
+            { 8, 7, 7 }, { 13, 9, 7 }, { 20, 12, 7 }   /* basalt, hot rock, magma rock */
         };
         for (int f = FLOOR_ORE_COUNT; f < FLOOR_COUNT; f++)
             liquid_lut[f] = nearest(rgb[f - FLOOR_ORE_COUNT][0], rgb[f - FLOOR_ORE_COUNT][1], rgb[f - FLOOR_ORE_COUNT][2]);
@@ -380,6 +383,9 @@ void gfx_build_tiles(uint8_t *out) {
             for (int o = 0; o < ORE_COUNT; o++)
                 put(out, GFX_FLOOR + (f * SPR_FLOOR_VARIANTS + v) * ORE_COUNT + o, spr_floor[f][v][o]);
     for (int f = 0; f < SPR_LIQUID_FLOORS; f++) put(out, GFX_FLOOR_LIQUID + f, spr_liquid_floor[f]);
+    for (int f = 0; f < SPR_HOT_FLOORS; f++)
+        for (int v = 0; v < SPR_FLOOR_VARIANTS; v++)
+            put(out, GFX_FLOOR_HOT + f * SPR_FLOOR_VARIANTS + v, spr_hot_floor[f][v]);
 
     put(out, GFX_ROCK, spr_rock[0]);
     put(out, GFX_ROCK + 1, spr_rock[1]);
@@ -477,8 +483,9 @@ static int is_rock(World *w, int x, int y) {
 int gfx_floor_at(World *w, int x, int y) {
     Tile *t = world_tile(w, x, y);
     if (!t) return GFX_FLOOR_DARK;
-    if (t->floor >= FLOOR_ORE_COUNT) return GFX_FLOOR_LIQUID + t->floor - FLOOR_ORE_COUNT;
     int v = (int)(tile_hash(x, y) % SPR_FLOOR_VARIANTS);
+    if (t->floor >= FLOOR_BASALT) return GFX_FLOOR_HOT + (t->floor - FLOOR_BASALT) * SPR_FLOOR_VARIANTS + v;
+    if (t->floor >= FLOOR_ORE_COUNT) return GFX_FLOOR_LIQUID + t->floor - FLOOR_ORE_COUNT;
     return GFX_FLOOR + (t->floor * SPR_FLOOR_VARIANTS + v) * ORE_COUNT + t->ore;
 }
 
@@ -514,6 +521,10 @@ static int generic_variant(World *w, const Tile *t, int x, int y) {
         case BLOCK_OVERDRIVE_PROJECTOR: case BLOCK_OVERDRIVE_DOME: return o->aux != 0;
         case BLOCK_IMPACT_REACTOR: return world_impact_warmup(w, ox, oy) >= 30;
         case BLOCK_DIODE: return o->rot & 3;
+        /* Wall.variants: Mathf.randomSeed(tile.pos()) */
+        case BLOCK_SCRAP_WALL:       return (int)(tile_hash(ox, oy) % SPR_GEN_SCRAP_WALL_VARIANTS);
+        case BLOCK_SCRAP_WALL_LARGE: return (int)(tile_hash(ox, oy) % SPR_GEN_SCRAP_WALL_LARGE_VARIANTS);
+        case BLOCK_SCRAP_WALL_HUGE:  return (int)(tile_hash(ox, oy) % SPR_GEN_SCRAP_WALL_HUGE_VARIANTS);
         case BLOCK_PLASTANIUM_CONVEYOR: {
             int joined, state = world_stack_state(w, x, y, &joined);
             return (state * 4 + (t->rot & 3)) * 16 + joined;

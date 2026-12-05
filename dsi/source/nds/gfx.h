@@ -46,8 +46,9 @@ enum {
     GFX_FLOOR_SET = GFX_LASER_DRILL_SPIN + 9,   /* transparent */
     GFX_FLOOR,                         /* + (floor * variants + variant) * ORE_COUNT + ore */
     GFX_FLOOR_LIQUID = GFX_FLOOR + FLOOR_ORE_COUNT * SPR_FLOOR_VARIANTS * ORE_COUNT,   /* + floor - FLOOR_ORE_COUNT */
-    GFX_FLOOR_DARK = GFX_FLOOR_LIQUID + FLOOR_COUNT - FLOOR_ORE_COUNT,
-    GFX_RUBBLE1,                       /* 2x2 pieces of 16 px (32x32 decal) */
+    GFX_FLOOR_DARK = GFX_FLOOR_LIQUID + SPR_LIQUID_FLOORS,
+    GFX_FLOOR_HOT,                     /* + (floor - FLOOR_BASALT) * variants + variant */
+    GFX_RUBBLE1 = GFX_FLOOR_HOT + SPR_HOT_FLOORS * SPR_FLOOR_VARIANTS,                       /* 2x2 pieces of 16 px (32x32 decal) */
     GFX_RUBBLE2 = GFX_RUBBLE1 + 4,     /* 2x2 */
     GFX_RUBBLE3 = GFX_RUBBLE2 + 4,     /* 3x3 */
     GFX_STRIP = GFX_RUBBLE3 + 9,       /* 8x8 tiles on both screens, see STRIP_* */

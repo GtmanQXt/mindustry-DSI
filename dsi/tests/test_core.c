@@ -2423,6 +2423,50 @@ static void test_new_enemies(void) {
     CHECK(!seen[UNIT_MONO] && !seen[UNIT_POLY] && !seen[UNIT_MEGA]);
 }
 
+static void test_thermal_and_scrap(void) {
+    printf("generador termico, suelos calientes y muros de chatarra\n");
+    /* the map has hot rocks away from the core, without ores or water */
+    world_generate(&w, 1234);
+    int hot = 0, magma = 0, bad = 0;
+    for (int y = 0; y < WORLD_H; y++)
+        for (int x = 0; x < WORLD_W; x++) {
+            Tile *t = world_tile(&w, x, y);
+            if (t->floor < FLOOR_BASALT) continue;
+            hot += t->floor == FLOOR_HOTROCK;
+            magma += t->floor == FLOOR_MAGMAROCK;
+            int dx = x - w.core_x, dy = y - w.core_y;
+            if (t->ore != ORE_NONE || dx * dx + dy * dy < 12 * 12) bad++;
+        }
+    printf("  mapa: %d de roca caliente, %d de magma\n", hot, magma);
+    CHECK(hot > 0 && magma > 0 && !bad);
+
+    /* only on heat; power = 1.8 x the heat of its four tiles */
+    flat_world();
+    give_all();
+    CHECK(world_place(&w, BLOCK_THERMAL_GENERATOR, 30, 30, 0) == BUILD_NO_LIQUID);
+    world_tile(&w, 30, 30)->floor = FLOOR_MAGMAROCK;
+    world_tile(&w, 31, 30)->floor = FLOOR_MAGMAROCK;
+    world_tile(&w, 30, 31)->floor = FLOOR_HOTROCK;
+    world_tile(&w, 31, 31)->floor = FLOOR_BASALT;
+    CHECK(world_place(&w, BLOCK_THERMAL_GENERATOR, 30, 30, 0) == BUILD_OK);
+    CHECK(world_thermal_power(&w, 30, 30) == 180 * 200 / 100);
+    CHECK(world_place(&w, BLOCK_BATTERY, 32, 30, 0) == BUILD_OK);
+    run(223);   /* 360 per tick into 4000 x 100: 20% in 222 ticks */
+    int charge = world_battery_percent(&w, 32, 30);
+    printf("  bateria tras 223 ticks: %d%%\n", charge);
+    CHECK(charge >= 19 && charge <= 20);
+
+    /* scrap walls: scrap, 60 x 4 of health per tile, walls */
+    w.core_items[ITEM_SCRAP] = 0;
+    CHECK(world_place(&w, BLOCK_SCRAP_WALL, 20, 20, 0) == BUILD_NO_RESOURCES);
+    w.core_items[ITEM_SCRAP] = 200;
+    CHECK(world_place(&w, BLOCK_SCRAP_WALL_GIGANTIC, 20, 20, 0) == BUILD_OK);
+    CHECK(w.core_items[ITEM_SCRAP] == 200 - 96 && world_tile(&w, 20, 20)->health == 3840);
+    CHECK(block_is_wall(BLOCK_SCRAP_WALL) && block_is_wall(BLOCK_SCRAP_WALL_HUGE));
+    CHECK(tech_tree[BLOCK_SCRAP_WALL].parent == BLOCK_WALL_COPPER_LARGE &&
+          tech_tree[BLOCK_DIFFERENTIAL_GENERATOR].parent == BLOCK_THERMAL_GENERATOR);
+}
+
 int main(void) {
     printf("sizeof(World) = %u bytes\n", (unsigned)sizeof(World));
     test_generate();
@@ -2451,6 +2495,7 @@ int main(void) {
     test_serpulo_rest();
     test_stack_and_driver();
     test_core_upgrade();
+    test_thermal_and_scrap();
     test_drills_and_crafters();
     test_player();
     test_bridge();

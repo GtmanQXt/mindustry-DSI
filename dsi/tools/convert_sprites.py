@@ -28,6 +28,7 @@ OUT_DIR = os.path.join(ROOT, "dsi", "source", "nds")
 # Must match the enums in dsi/source/core/content.h
 FLOORS = ["stone", "sand-floor", "darksand"]          # FloorId (with variants and ores)
 LIQUID_FLOORS = ["shallow-water", "deep-water", "tar", "sand-water", "darksand-water"]   # the FloorIds after them
+HOT_FLOORS = ["basalt", "hotrock", "magmarock"]   # then these, with variants and no ores
 LIQUIDS = ["water", "slag", "oil", "cryofluid"]       # LiquidId 1..4
 LIQUID_COLORS = ["596ab8", "ffa166", "313131", "6ecdec"]   # Liquids.java
 ORES = [None, "ore-copper", "ore-lead", "ore-coal", "ore-titanium", "ore-thorium", "ore-scrap"]   # OreId
@@ -164,6 +165,12 @@ GENERIC = [
     ("MASS_DRIVER", 3, "driver:mass-driver"),
     ("CORE_FOUNDATION", 4, [["core-foundation", ("core-foundation-team", TEAM_SHARDED)]]),
     ("CORE_NUCLEUS", 5, [["core-nucleus", ("core-nucleus-team", TEAM_SHARDED)]]),
+    ("THERMAL_GENERATOR", 2, [["thermal-generator"]]),
+    # Wall.variants: one picked by position
+    ("SCRAP_WALL", 1, [[f"scrap-wall{v}"] for v in range(1, 6)]),
+    ("SCRAP_WALL_LARGE", 2, [[f"scrap-wall-large{v}"] for v in range(1, 5)]),
+    ("SCRAP_WALL_HUGE", 3, [[f"scrap-wall-huge{v}"] for v in range(1, 4)]),
+    ("SCRAP_WALL_GIGANTIC", 4, [["scrap-wall-gigantic"]]),
 ]
 DRIVER_ANGLES = 16
 # Drills (sprite, size, item region): the item region is drawn in the marker
@@ -501,6 +508,7 @@ def build_images():
         floors.append(per_variant)
     imgs["floor"] = floors
     imgs["liquid_floor"] = [half(load(find(f))) for f in LIQUID_FLOORS]
+    imgs["hot_floor"] = [[half(load(find(f"{f}{v}"))) for v in range(1, FLOOR_VARIANTS + 1)] for f in HOT_FLOORS]
 
     imgs["rock"] = [half(load(find(f"stone-wall{v}"))) for v in (1, 2)]
 
@@ -1058,6 +1066,7 @@ def main():
     arrays = [
         ("spr_floor", [len(FLOORS), FLOOR_VARIANTS, len(ORES), 256], conv(imgs["floor"])),
         ("spr_liquid_floor", [len(LIQUID_FLOORS), 256], conv(imgs["liquid_floor"])),
+        ("spr_hot_floor", [len(HOT_FLOORS), FLOOR_VARIANTS, 256], conv(imgs["hot_floor"])),
         ("spr_rock", [2, 256], conv(imgs["rock"])),
         ("spr_conveyor", [CONVEYOR_FRAMES, len(CONVEYOR_SHAPES), 4, 256], conv(imgs["conveyor"])),
         ("spr_ticonveyor", [CONVEYOR_FRAMES, len(CONVEYOR_SHAPES), 4, 256], conv(imgs["ticonveyor"])),
@@ -1119,6 +1128,7 @@ def main():
     h.append(f"#define SPR_DRILL_FRAMES {DRILL_FRAMES}\n")
     h.append(f"#define SPR_ITEMS {nitems}\n")
     h.append(f"#define SPR_LIQUIDS {len(LIQUIDS)}\n#define SPR_LIQUID_FLOORS {len(LIQUID_FLOORS)}\n")
+    h.append(f"#define SPR_HOT_FLOORS {len(HOT_FLOORS)}\n")
     h.append(f"#define SPR_CONVEYOR_SHAPES {len(CONVEYOR_SHAPES)}\n")
     h.append(f"#define SPR_UNIT_PX {UNIT_PX}\n#define SPR_BULLET_PX {BULLET_PX}\n")
     h.append(f"#define SPR_FX_EXPLOSION_FRAMES {FX_EXPLOSION_FRAMES}\n#define SPR_FX_HIT_FRAMES {FX_HIT_FRAMES}\n")

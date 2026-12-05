@@ -329,6 +329,7 @@ int world_pump_liquid(const World *w, int x, int y, int size, int *count);
 /* thorium reactor heat 0..100 */
 int world_reactor_heat(const World *w, int x, int y);
 /* units walking on (x,y) go at this % of their speed (shallow water...) */
+int world_thermal_power(const World *w, int x, int y);   /* origin; hundredths per tick */
 int world_floor_speed(const World *w, int x, int y);
 
 /* blocks keeping their items in World.storages (containers, mass drivers) */

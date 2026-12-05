@@ -45,6 +45,9 @@ const FloorDef floor_defs[FLOOR_COUNT] = {
     [FLOOR_TAR]            = { "tar",            LIQUID_OIL,   100, 0,  19,   0 },
     [FLOOR_SAND_WATER]     = { "sand-water",     LIQUID_WATER, 100, 0,  80,   0 },
     [FLOOR_DARKSAND_WATER] = { "darksand-water", LIQUID_WATER, 100, 0,  80,   0 },
+    [FLOOR_BASALT]         = { "basalt",         LIQUID_NONE,    0, 0, 100,   0 },
+    [FLOOR_HOTROCK]        = { "hotrock",        LIQUID_NONE,    0, 0, 100,   0, 50 },
+    [FLOOR_MAGMAROCK]      = { "magmarock",      LIQUID_NONE,    0, 0, 100,   0, 75 },
 };
 
 const BlockDef block_defs[BLOCK_COUNT] = {
@@ -241,6 +244,14 @@ const BlockDef block_defs[BLOCK_COUNT] = {
                             { [ITEM_COPPER] = 3000, [ITEM_LEAD] = 3000, [ITEM_SILICON] = 2000 } },
     [BLOCK_CORE_NUCLEUS] = { "core-nucleus", "Nucleo: Nucleo", 1, 0, 5, 1, 0, 6000,
                             { [ITEM_COPPER] = 8000, [ITEM_LEAD] = 8000, [ITEM_SILICON] = 5000, [ITEM_THORIUM] = 4000 } },
+    [BLOCK_THERMAL_GENERATOR] = { "thermal-generator", "Gen. termico", 1, 0, 2, 1, 0, 160,
+                            { [ITEM_COPPER] = 40, [ITEM_GRAPHITE] = 35, [ITEM_LEAD] = 50, [ITEM_SILICON] = 35,
+                              [ITEM_METAGLASS] = 40 } },
+    /* Wall: 60 x wallHealthMultiplier (4) per tile */
+    [BLOCK_SCRAP_WALL]         = { "scrap-wall", "Muro chatarra", 1, 0, 1, 1, 0, 240, { [ITEM_SCRAP] = 6 } },
+    [BLOCK_SCRAP_WALL_LARGE]   = { "scrap-wall-large", "Muro chatarra 2x2", 1, 0, 2, 1, 0, 960, { [ITEM_SCRAP] = 24 } },
+    [BLOCK_SCRAP_WALL_HUGE]    = { "scrap-wall-huge", "Muro chatarra 3x3", 1, 0, 3, 1, 0, 2160, { [ITEM_SCRAP] = 54 } },
+    [BLOCK_SCRAP_WALL_GIGANTIC] = { "scrap-wall-gigantic", "Muro chatarra 4x4", 1, 0, 4, 1, 0, 3840, { [ITEM_SCRAP] = 96 } },
 };
 
 int32_t block_build_time10(int block) {
@@ -254,7 +265,9 @@ int32_t block_build_time10(int block) {
         case BLOCK_THORIUM_WALL: case BLOCK_THORIUM_WALL_LARGE: case BLOCK_PHASE_WALL: case BLOCK_PHASE_WALL_LARGE:
         case BLOCK_SURGE_WALL: case BLOCK_SURGE_WALL_LARGE: case BLOCK_DOOR: case BLOCK_DOOR_LARGE:
             return t * 6;
-        case BLOCK_ROUTER: return t * 4;
+        /* the scrap walls set it back to 4 */
+        case BLOCK_ROUTER: case BLOCK_SCRAP_WALL: case BLOCK_SCRAP_WALL_LARGE: case BLOCK_SCRAP_WALL_HUGE:
+        case BLOCK_SCRAP_WALL_GIGANTIC: return t * 4;
         case BLOCK_JUNCTION: case BLOCK_SORTER: case BLOCK_INVERTED_SORTER: case BLOCK_DISTRIBUTOR:
         case BLOCK_OVERFLOW_GATE: case BLOCK_UNDERFLOW_GATE:
             return t * 3;
@@ -311,6 +324,8 @@ const uint8_t block_category[BLOCK_COUNT] = {
     [BLOCK_REPAIR_TURRET] = CAT_UNITS, [BLOCK_DIODE] = CAT_POWER,
     [BLOCK_PLASTANIUM_CONVEYOR] = CAT_DISTRIBUTION, [BLOCK_MASS_DRIVER] = CAT_DISTRIBUTION,
     [BLOCK_CORE_FOUNDATION] = CAT_EFFECT, [BLOCK_CORE_NUCLEUS] = CAT_EFFECT,
+    [BLOCK_THERMAL_GENERATOR] = CAT_POWER, [BLOCK_SCRAP_WALL] = CAT_DEFENSE, [BLOCK_SCRAP_WALL_LARGE] = CAT_DEFENSE,
+    [BLOCK_SCRAP_WALL_HUGE] = CAT_DEFENSE, [BLOCK_SCRAP_WALL_GIGANTIC] = CAT_DEFENSE,
 };
 
 const char *const category_labels[CAT_COUNT] = {
@@ -387,6 +402,10 @@ const TechNode tech_tree[BLOCK_COUNT] = {
                                 [ITEM_THORIUM] = 1600 } },
     [BLOCK_SOLAR_PANEL]   = { BLOCK_POWER_NODE, { [ITEM_LEAD] = 300, [ITEM_SILICON] = 300 } },
     [BLOCK_LARGE_SOLAR_PANEL] = { BLOCK_SOLAR_PANEL, { [ITEM_LEAD] = 1900, [ITEM_SILICON] = 2300, [ITEM_PHASE_FABRIC] = 500 } },
+    [BLOCK_SCRAP_WALL]    = { BLOCK_WALL_COPPER_LARGE, { [ITEM_SCRAP] = 200 } },
+    [BLOCK_SCRAP_WALL_LARGE] = { BLOCK_SCRAP_WALL, { [ITEM_SCRAP] = 700 } },
+    [BLOCK_SCRAP_WALL_HUGE] = { BLOCK_SCRAP_WALL_LARGE, { [ITEM_SCRAP] = 1700 } },
+    [BLOCK_SCRAP_WALL_GIGANTIC] = { BLOCK_SCRAP_WALL_HUGE, { [ITEM_SCRAP] = 3200 } },
     [BLOCK_TITANIUM_WALL] = { BLOCK_WALL_COPPER_LARGE, { [ITEM_TITANIUM] = 200 } },
     [BLOCK_TITANIUM_WALL_LARGE] = { BLOCK_TITANIUM_WALL, { [ITEM_TITANIUM] = 700 } },
     [BLOCK_DOOR]          = { BLOCK_TITANIUM_WALL, { [ITEM_TITANIUM] = 200, [ITEM_SILICON] = 200 } },
@@ -473,7 +492,10 @@ const TechNode tech_tree[BLOCK_COUNT] = {
     /* under the combustion generator; the thermal generator is not ported */
     [BLOCK_STEAM_GENERATOR] = { BLOCK_COMBUSTION_GENERATOR,
                               { [ITEM_COPPER] = 1100, [ITEM_GRAPHITE] = 770, [ITEM_LEAD] = 1300, [ITEM_SILICON] = 930 } },
-    [BLOCK_DIFFERENTIAL_GENERATOR] = { BLOCK_STEAM_GENERATOR,
+    [BLOCK_THERMAL_GENERATOR] = { BLOCK_STEAM_GENERATOR,
+                              { [ITEM_COPPER] = 1300, [ITEM_GRAPHITE] = 1100, [ITEM_LEAD] = 1600, [ITEM_SILICON] = 1100,
+                                [ITEM_METAGLASS] = 1300 } },
+    [BLOCK_DIFFERENTIAL_GENERATOR] = { BLOCK_THERMAL_GENERATOR,
                               { [ITEM_COPPER] = 2300, [ITEM_TITANIUM] = 1600, [ITEM_LEAD] = 3400, [ITEM_SILICON] = 2100,
                                 [ITEM_METAGLASS] = 1600 } },
     [BLOCK_THORIUM_REACTOR] = { BLOCK_DIFFERENTIAL_GENERATOR,
@@ -545,9 +567,10 @@ const TechContent tech_order[TECH_NODE_COUNT] = {
     BLOCK_COMBUSTION_GENERATOR, BLOCK_POWER_NODE, BLOCK_POWER_NODE_LARGE, BLOCK_DIODE, BLOCK_SURGE_TOWER,
     BLOCK_BATTERY, BLOCK_BATTERY_LARGE, BLOCK_MENDER, BLOCK_MEND_PROJECTOR, BLOCK_FORCE_PROJECTOR,
     BLOCK_OVERDRIVE_PROJECTOR, BLOCK_OVERDRIVE_DOME, BLOCK_REPAIR_POINT, BLOCK_REPAIR_TURRET,
-    BLOCK_STEAM_GENERATOR, BLOCK_DIFFERENTIAL_GENERATOR, BLOCK_THORIUM_REACTOR, BLOCK_IMPACT_REACTOR,
+    BLOCK_STEAM_GENERATOR, BLOCK_THERMAL_GENERATOR, BLOCK_DIFFERENTIAL_GENERATOR, BLOCK_THORIUM_REACTOR, BLOCK_IMPACT_REACTOR,
     BLOCK_RTG_GENERATOR, BLOCK_SOLAR_PANEL, BLOCK_LARGE_SOLAR_PANEL,
-    BLOCK_DUO, BLOCK_WALL_COPPER, BLOCK_WALL_COPPER_LARGE, BLOCK_TITANIUM_WALL, BLOCK_TITANIUM_WALL_LARGE,
+    BLOCK_DUO, BLOCK_WALL_COPPER, BLOCK_WALL_COPPER_LARGE, BLOCK_SCRAP_WALL, BLOCK_SCRAP_WALL_LARGE,
+    BLOCK_SCRAP_WALL_HUGE, BLOCK_SCRAP_WALL_GIGANTIC, BLOCK_TITANIUM_WALL, BLOCK_TITANIUM_WALL_LARGE,
     BLOCK_DOOR, BLOCK_DOOR_LARGE, BLOCK_PLASTANIUM_WALL, BLOCK_PLASTANIUM_WALL_LARGE, BLOCK_THORIUM_WALL,
     BLOCK_THORIUM_WALL_LARGE, BLOCK_SURGE_WALL, BLOCK_SURGE_WALL_LARGE, BLOCK_PHASE_WALL, BLOCK_PHASE_WALL_LARGE,
     BLOCK_SCATTER, BLOCK_HAIL,
@@ -1098,7 +1121,8 @@ const LiquidGeneratorDef *liquid_generator_def(int block) {
 
 int block_is_wall(int block) {
     return block == BLOCK_WALL_COPPER || block == BLOCK_WALL_COPPER_LARGE ||
-           (block >= BLOCK_TITANIUM_WALL && block <= BLOCK_DOOR_LARGE);
+           (block >= BLOCK_TITANIUM_WALL && block <= BLOCK_DOOR_LARGE) ||
+           (block >= BLOCK_SCRAP_WALL && block <= BLOCK_SCRAP_WALL_GIGANTIC);
 }
 int block_is_door(int block) { return block == BLOCK_DOOR || block == BLOCK_DOOR_LARGE; }
 int block_is_conveyor(int block) {

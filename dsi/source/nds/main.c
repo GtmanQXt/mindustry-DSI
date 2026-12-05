@@ -938,6 +938,12 @@ static void block_info(char lines[3][24]) {
         case BLOCK_RTG_GENERATOR:
             snprintf(lines[1], 24, "To%d Fa%d", o->slot_item[0], o->slot_item[1]);
             break;
+        case BLOCK_THERMAL_GENERATOR: {
+            /* the efficiency (heat of its tiles) and power per second */
+            int p = world_thermal_power(&world, ox, oy);
+            snprintf(lines[1], 24, "Calor %d%% %d/s", p * 100 / THERMAL_POWER, p * 60 / 100);
+            break;
+        }
         case BLOCK_OVERDRIVE_DOME:
             snprintf(lines[1], 24, "Fa%d Si%d", o->slot_item[0], o->slot_item[1]);
             break;

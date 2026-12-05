@@ -1332,6 +1332,37 @@ static void core_scene(void) {
     render(0, 0, "preview_core.ppm");
 }
 
+/* hot rocks with thermal generators on them, a battery, and the four scrap
+ * walls (their variants by position) */
+static void thermal_scene(void) {
+    memset(&w, 0, sizeof(w));
+    w.core_x = 40; w.core_y = 40;
+    for (int y = 0; y < WORLD_H; y++)
+        for (int x = 0; x < WORLD_W; x++) {
+            int dx = x - 5, dy = y - 6, d2 = dx * dx + dy * dy;
+            Tile *t = world_tile(&w, x, y);
+            t->floor = (uint8_t)(d2 <= 2 ? FLOOR_MAGMAROCK : d2 <= 6 ? FLOOR_HOTROCK : d2 <= 14 + (x * 7 + y * 3) % 5 ? FLOOR_BASALT
+                                 : (x * 5 + y * 3) % 13 == 0 ? FLOOR_DARKSAND : FLOOR_STONE);
+        }
+    w.wave_timer = 1 << 30;
+    w.mine_x = w.mine_y = -1;
+    w.respawn_timer = 0xffff;
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 9000;
+    world_place(&w, BLOCK_THERMAL_GENERATOR, 4, 5, 0);
+    world_place(&w, BLOCK_THERMAL_GENERATOR, 2, 5, 0);
+    world_place(&w, BLOCK_BATTERY, 6, 5, 0);
+    world_place(&w, BLOCK_POWER_NODE, 6, 6, 0);
+    for (int x = 11; x < 15; x++) world_place(&w, BLOCK_SCRAP_WALL, x, 1, 0);
+    world_place(&w, BLOCK_SCRAP_WALL_LARGE, 11, 3, 0);
+    world_place(&w, BLOCK_SCRAP_WALL_LARGE, 13, 3, 0);
+    world_place(&w, BLOCK_SCRAP_WALL_HUGE, 11, 6, 0);
+    world_place(&w, BLOCK_SCRAP_WALL_GIGANTIC, 11, 10, 0);
+    for (int i = 0; i < 60; i++) world_update(&w);
+    printf("termico: %d y %d por tick, bateria %d%%\n", world_thermal_power(&w, 4, 5), world_thermal_power(&w, 2, 5),
+           world_battery_percent(&w, 6, 5));
+    render(0, 0, "preview_thermal.ppm");
+}
+
 /* the construction system: plans (ghosts), sites at several stages, the
  * ship and a poly building, a wall being taken down and one marked for it */
 static void stage(int block, int x, int y, int flags, int steps) {
@@ -1520,6 +1551,7 @@ int main(void) {
     construct_scene();
     driver_scene();
     core_scene();
+    thermal_scene();
     printf("preview.ppm y preview_blocks.ppm escritos; nucleo: cobre %u, plomo %u, grafito %u\n",
            (unsigned)w.core_items[ITEM_COPPER], (unsigned)w.core_items[ITEM_LEAD],
            (unsigned)w.core_items[ITEM_GRAPHITE]);

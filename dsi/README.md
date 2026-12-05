@@ -28,6 +28,8 @@ original, que usamos como base y referencia.
 
 ![Las mejoras del núcleo: el shard pasó a Fundación y luego a Núcleo (5x5), con un almacén unido a su izquierda; la gamma que sale de él mina carbón](docs/preview_core.png)
 
+![El generador térmico: dos sobre roca de magma y roca caliente (con basalto alrededor) cargando una batería, y los cuatro muros de chatarra con sus variantes](docs/preview_thermal.png)
+
 ![La cinta de plastanio (un muelle de carga, pilas de 10 items en camino y la descarga en una cinta) y dos impulsores de masa: el de la izquierda acaba de disparar su carga al de la derecha, que la reparte](docs/preview_driver.png)
 
 ![Las torretas 4x4: Spectre (balas de torio), Meltdown (láser continuo, enfriado con agua) y Foreshadow (raíl) contra unidades grandes](docs/preview_turrets4.png)
@@ -41,7 +43,8 @@ original, que usamos como base y referencia.
 Lo que ya funciona:
 
 - Mapa de 64x64 casillas generado por semilla: piedra, arena, arena oscura, rocas, vetas de cobre, plomo,
-  carbón, titanio y torio (estas dos, lejos del núcleo).
+  carbón, titanio y torio (estas dos, lejos del núcleo), y zonas calientes (roca de magma, roca caliente
+  y basalto alrededor) lejos del núcleo.
 - Núcleo (core shard) de 3x3 que recibe los recursos.
 - Bloques, con los costos del original:
   - **Cinta transportadora**, con las piezas curvas y en T del original (autotiling de `Autotiler.java`).
@@ -154,6 +157,14 @@ Lo que ya funciona:
     límite de unidades por tipo (8 → 16 → 24).
     - **Beta** (170 de vida, minería de nivel 1, carga 50) y **gamma** (220 de vida, nivel 2, así que
       también mina carbón y arena; carga 70), con dos cañones alternos y la misma bala que la alpha.
+  - **Generador térmico** (2x2): solo sobre suelo caliente; da 1,8 de energía por tick por cada unidad
+    de calor de sus casillas (roca caliente 0,5, roca de magma 0,75), hasta 5,4 sobre magma. Al
+    tocarlo muestra el calor y la energía por segundo.
+  - **Muros de chatarra** (1x1, 2x2, 3x3 y 4x4; 240 de vida por casilla, 6 de chatarra por casilla),
+    con el dibujo elegido por posición entre las variantes del original; se construyen más deprisa
+    que los demás muros (`buildCostMultiplier` 4).
+  - El **iluminador** no está: el original solo lo deja construir en mapas con oscuridad
+    (`BuildVisibility.lightingOnly`) y aquí no hay iluminación del entorno.
   - Faltan (próximas fases): los bloques de cargas (`payload`), las fábricas navales y las unidades de
     nivel 4 y 5.
 - Items: cobre, plomo, arena, carbón, grafito, silicio, titanio, torio, plastanio, tejido de fase,
@@ -450,7 +461,7 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 
 1. Probar la ROM en hardware real (DSi con TWiLight Menu++) y en melonDS.
 2. Probar en hardware las paletas extendidas de sprites (colores de equipo y parpadeo).
-3. Resto de bloques de Serpulo (generador térmico, muros de chatarra, iluminador, cargas).
+3. Resto de bloques de Serpulo (cargas).
 4. Unidades navales y de los niveles 4 y 5.
 5. Música.
 
