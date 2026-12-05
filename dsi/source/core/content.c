@@ -252,6 +252,9 @@ const BlockDef block_defs[BLOCK_COUNT] = {
     [BLOCK_SCRAP_WALL_LARGE]   = { "scrap-wall-large", "Muro chatarra 2x2", 1, 0, 2, 1, 0, 960, { [ITEM_SCRAP] = 24 } },
     [BLOCK_SCRAP_WALL_HUGE]    = { "scrap-wall-huge", "Muro chatarra 3x3", 1, 0, 3, 1, 0, 2160, { [ITEM_SCRAP] = 54 } },
     [BLOCK_SCRAP_WALL_GIGANTIC] = { "scrap-wall-gigantic", "Muro chatarra 4x4", 1, 0, 4, 1, 0, 3840, { [ITEM_SCRAP] = 96 } },
+    [BLOCK_EXPONENTIAL_RECONSTRUCTOR] = { "exponential-reconstructor", "Reconstr. expon.", 1, 1, 7, 1, 0, 1960,
+                            { [ITEM_LEAD] = 2000, [ITEM_SILICON] = 1000, [ITEM_TITANIUM] = 2000, [ITEM_THORIUM] = 750,
+                              [ITEM_PLASTANIUM] = 450, [ITEM_PHASE_FABRIC] = 600 } },
 };
 
 int32_t block_build_time10(int block) {
@@ -326,6 +329,7 @@ const uint8_t block_category[BLOCK_COUNT] = {
     [BLOCK_CORE_FOUNDATION] = CAT_EFFECT, [BLOCK_CORE_NUCLEUS] = CAT_EFFECT,
     [BLOCK_THERMAL_GENERATOR] = CAT_POWER, [BLOCK_SCRAP_WALL] = CAT_DEFENSE, [BLOCK_SCRAP_WALL_LARGE] = CAT_DEFENSE,
     [BLOCK_SCRAP_WALL_HUGE] = CAT_DEFENSE, [BLOCK_SCRAP_WALL_GIGANTIC] = CAT_DEFENSE,
+    [BLOCK_EXPONENTIAL_RECONSTRUCTOR] = CAT_UNITS,
 };
 
 const char *const category_labels[CAT_COUNT] = {
@@ -427,6 +431,9 @@ const TechNode tech_tree[BLOCK_COUNT] = {
                               { [ITEM_COPPER] = 7200, [ITEM_LEAD] = 4100, [ITEM_SILICON] = 3000 } },
     [BLOCK_MULTIPLICATIVE_RECONSTRUCTOR] = { BLOCK_ADDITIVE_RECONSTRUCTOR,
                               { [ITEM_LEAD] = 27000, [ITEM_SILICON] = 18000, [ITEM_TITANIUM] = 13000, [ITEM_THORIUM] = 27000 } },
+    [BLOCK_EXPONENTIAL_RECONSTRUCTOR] = { BLOCK_MULTIPLICATIVE_RECONSTRUCTOR,
+                              { [ITEM_LEAD] = 92000, [ITEM_SILICON] = 43000, [ITEM_TITANIUM] = 92000, [ITEM_THORIUM] = 31000,
+                                [ITEM_PLASTANIUM] = 18000, [ITEM_PHASE_FABRIC] = 24000 } },
     /* the rest of Serpulo */
     [BLOCK_DISTRIBUTOR]   = { BLOCK_ROUTER, { [ITEM_LEAD] = 200, [ITEM_COPPER] = 200 } },
     /* researchCostMultiplier 0.07 and 0.11 */
@@ -578,6 +585,7 @@ const TechContent tech_order[TECH_NODE_COUNT] = {
     BLOCK_ARC, BLOCK_SCORCH, BLOCK_WAVE, BLOCK_PARALLAX, BLOCK_SEGMENT, BLOCK_TSUNAMI, BLOCK_LANCER,
     BLOCK_MELTDOWN, BLOCK_FORESHADOW, BLOCK_SHOCK_MINE,
     BLOCK_GROUND_FACTORY, BLOCK_AIR_FACTORY, BLOCK_ADDITIVE_RECONSTRUCTOR, BLOCK_MULTIPLICATIVE_RECONSTRUCTOR,
+    BLOCK_EXPONENTIAL_RECONSTRUCTOR,
     TECH_ITEM + ITEM_COPPER, TECH_LIQUID + LIQUID_WATER, TECH_ITEM + ITEM_LEAD, TECH_ITEM + ITEM_TITANIUM,
     TECH_LIQUID + LIQUID_CRYOFLUID, TECH_ITEM + ITEM_THORIUM,
     TECH_ITEM + ITEM_SURGE_ALLOY, TECH_ITEM + ITEM_PHASE_FABRIC, TECH_ITEM + ITEM_METAGLASS,
@@ -731,6 +739,27 @@ const BulletType bullet_types[BULLET_TYPE_COUNT] = {
                                   .hits = BOTH },
     [BULLET_DRIVER]           = { .speed = DRIVER_BOLT_SPEED, .damage = 75, .lifetime = DRIVER_BOLT_LIFE,
                                   .ammo_multiplier = 1, .reload_percent = 100, .hits = BOTH },
+    /* scepter: BasicBulletType(8, 70), lightning 2 x 6 (lightningDamage 20);
+     * its intervalBullet (small lightning every 4 ticks) is not ported */
+    [BULLET_SCEPTER]          = { .speed = WU(8), .damage = 70, .lifetime = 27, .ammo_multiplier = 1, .reload_percent = 100,
+                                  .hits = BOTH, .lightning = 2, .lightning_length = 6, .lightning_damage = 20 },
+    /* scepter mounts: BasicBulletType(12, 20), lifetime 26 tiles / 12 */
+    [BULLET_SCEPTER_SMALL]    = { .speed = WU(12), .damage = 20, .lifetime = 17, .ammo_multiplier = 1, .reload_percent = 100,
+                                  .hits = BOTH },
+    /* arkyid: ArtilleryBulletType(2, 12), splash 65 in 70, lightning 3 x 10 */
+    [BULLET_ARKYID_SHELL]     = { .speed = WU(2), .damage = 12, .lifetime = 70, .ammo_multiplier = 1, .reload_percent = 100,
+                                  .splash_hits = HITS_GROUND, .splash_damage = 65, .splash_radius = WU(70),
+                                  .scale_life = 1, .knockback = 80, .lightning = 3, .lightning_length = 10,
+                                  .lightning_damage = 12 },
+    /* antumbra: MissileBulletType(2.7, 18), splash 37 in 20; BasicBulletType(7, 55) */
+    [BULLET_ANTUMBRA_MISSILE] = { .speed = WU(2.7f), .damage = 18, .lifetime = 50, .ammo_multiplier = 1, .reload_percent = 100,
+                                  .hits = BOTH, .splash_hits = BOTH, .splash_damage = 37, .splash_radius = WU(20) },
+    [BULLET_ANTUMBRA_BULLET]  = { .speed = WU(7), .damage = 55, .lifetime = 25, .ammo_multiplier = 1, .reload_percent = 100,
+                                  .hits = BOTH },
+    /* quad: a bomb of speed 0 that goes off after 70 ticks: splash 220 in
+     * 80 on the ground, healPercent 15 */
+    [BULLET_QUAD_BOMB]        = { .speed = 0, .damage = 0, .lifetime = 70, .ammo_multiplier = 1, .reload_percent = 100,
+                                  .splash_hits = HITS_GROUND, .splash_damage = 220, .splash_radius = WU(80), .heal = 150 },
 };
 
 /* fuse: ShrapnelBulletType, length = range + 10 */
@@ -1047,6 +1076,7 @@ int liquid_capacity(int block) {
         case BLOCK_PLASTANIUM_COMPRESSOR: return 60;
         case BLOCK_WAVE:             return 10;
         case BLOCK_TSUNAMI:          return 40;
+        case BLOCK_EXPONENTIAL_RECONSTRUCTOR: return 600;
         default:
             /* turrets with coolant: Turret.liquidCapacity = 20 */
             return turret_def(block) && turret_def(block)->coolant ? 20 : 0;
@@ -1209,6 +1239,47 @@ const UnitDef unit_defs[UNIT_TYPE_COUNT] = {
                        .mine_tier = 2, .mine_speed = 80, .item_capacity = 70, .weapon_count = 1,
                        .weapon = { { .kind = WEAPON_BULLET, .bullet = BULLET_GAMMA_BOLT, .reload = 15, .shots = 2,
                                      .inaccuracy = 2, .mirror = 1, .alternate = 1, .x = WU(1), .y = WU(2) } } },
+    /* tier 4. Scepter: its main gun's 3 shots (4 ticks apart) come out
+     * together; ShieldRegenFieldAbility */
+    [UNIT_SCEPTER] = { "scepter", 9000, WU(0.36f), WU(22), 0, WU(8 * 27), .ai = AI_GROUND, .armor = 20, .targets = BOTH,
+                       .rotate_speed = 1, .shield_field = 1, .weapon_count = 3,
+                       .weapon = { { .kind = WEAPON_BULLET, .bullet = BULLET_SCEPTER, .reload = 45, .shots = 3,
+                                     .inaccuracy = DEG(3), .mirror = 1, .alternate = 1, .x = WU(16), .y = WU(1) },
+                                   { .kind = WEAPON_BULLET, .bullet = BULLET_SCEPTER_SMALL, .reload = 12, .mirror = 1,
+                                     .alternate = 1, .rotate = 1, .x = WU(8.5f), .y = WU(6) },
+                                   { .kind = WEAPON_BULLET, .bullet = BULLET_SCEPTER_SMALL, .reload = 15, .mirror = 1,
+                                     .alternate = 1, .rotate = 1, .x = WU(8.5f), .y = -WU(7) } } },
+    /* vela: ContinuousLaserBulletType, 35 every 5 ticks for 160 along 180,
+     * healPercent 1 on our buildings. Boosting over walls, the slow while it
+     * fires and its repair beam are not ported */
+    [UNIT_VELA]    = { "vela", 8200, WU(0.44f), WU(24), 0, WU(180), .ai = AI_GROUND, .armor = 16, .targets = BOTH,
+                       .rotate_speed = 1, .weapon_count = 1,
+                       .weapon = { { .kind = WEAPON_CONTINUOUS, .reload = 155, .shots = 160 / CONTINUOUS_INTERVAL,
+                                     .damage = 35, .length = WU(180), .heal = 10 } } },
+    /* arkyid: three sappers (sapStrength 0.85, 40 within 55) and artillery */
+    [UNIT_ARKYID]  = { "arkyid", 8000, WU(0.62f), WU(23), 0, WU(2 * 70), .ai = AI_GROUND, .legs = 1, .armor = 14,
+                       .targets = BOTH, .rotate_speed = 2, .weapon_count = 4,
+                       .weapon = { { .kind = WEAPON_SAP, .reload = 9, .mirror = 1, .alternate = 1, .rotate = 1,
+                                     .x = WU(4), .y = WU(8), .damage = 40, .length = WU(55), .sap = 85 },
+                                   { .kind = WEAPON_SAP, .reload = 14, .mirror = 1, .alternate = 1, .rotate = 1,
+                                     .x = WU(9), .y = WU(6), .damage = 40, .length = WU(55), .sap = 85 },
+                                   { .kind = WEAPON_SAP, .reload = 22, .mirror = 1, .alternate = 1, .rotate = 1,
+                                     .x = WU(14), .damage = 40, .length = WU(55), .sap = 85 },
+                                   { .kind = WEAPON_BULLET, .bullet = BULLET_ARKYID_SHELL, .reload = 45, .mirror = 1,
+                                     .alternate = 1, .rotate = 1, .x = WU(9), .y = -WU(7) } } },
+    [UNIT_ANTUMBRA] = { "antumbra", 7200, WU(0.8f), WU(46), 1, WU(7 * 25), .ai = AI_FLYING, .armor = 17, .targets = BOTH,
+                       .rotate_speed = 1, .accel = 4, .drag = 4, .weapon_count = 3,
+                       .weapon = { { .kind = WEAPON_BULLET, .bullet = BULLET_ANTUMBRA_MISSILE, .reload = 20, .mirror = 1,
+                                     .alternate = 1, .rotate = 1, .x = WU(17), .y = WU(8) },
+                                   { .kind = WEAPON_BULLET, .bullet = BULLET_ANTUMBRA_MISSILE, .reload = 35, .mirror = 1,
+                                     .alternate = 1, .rotate = 1, .x = WU(17), .y = -WU(8) },
+                                   { .kind = WEAPON_BULLET, .bullet = BULLET_ANTUMBRA_BULLET, .reload = 12, .mirror = 1,
+                                     .alternate = 1, .rotate = 1, .x = WU(10), .y = WU(2) } } },
+    /* quad: drops its bomb within 30 of a ground target (circleTarget);
+     * carrying blocks and units (payloads) is not ported */
+    [UNIT_QUAD]    = { "quad", 6000, WU(1.2f), WU(36), 1, WU(140), .ai = AI_FLYING, .armor = 10, .targets = HITS_GROUND,
+                       .rotate_speed = 1, .accel = 5, .drag = 2, .circle = 1, .build_speed = 250, .weapon_count = 1,
+                       .weapon = { { .kind = WEAPON_BULLET, .bullet = BULLET_QUAD_BOMB, .reload = 55, .length = WU(30) } } },
 };
 
 int block_is_core(int block) {
@@ -1228,7 +1299,8 @@ int core_unit_cap(int block) {
 const char *unit_label(int unit) {
     static const char *const labels[UNIT_TYPE_COUNT] = {
         "Dagger", "Crawler", "Flare", "Alpha", "Mace", "Fortress", "Nova", "Pulsar", "Quasar", "Atrax", "Spiroct",
-        "Horizon", "Zenith", "Mono", "Poly", "Mega",
+        "Horizon", "Zenith", "Mono", "Poly", "Mega", "Beta", "Gamma", "Scepter", "Vela", "Arkyid", "Antumbra",
+        "Quad",
     };
     return unit >= 0 && unit < UNIT_TYPE_COUNT ? labels[unit] : "";
 }
@@ -1260,9 +1332,18 @@ static const ReconstructorDef multiplicative = {
     .from = { UNIT_HORIZON, UNIT_MACE, UNIT_POLY, UNIT_PULSAR, UNIT_ATRAX },
     .to   = { UNIT_ZENITH, UNIT_FORTRESS, UNIT_MEGA, UNIT_QUASAR, UNIT_SPIROCT },
 };
+/* the original also turns bryde into sei and cyerce into aegires (naval) */
+static const ReconstructorDef exponential = {
+    .items = { ITEM_SILICON, ITEM_TITANIUM, ITEM_PLASTANIUM }, .amount = { 850, 750, 650 },
+    .capacity = { 1700, 1500, 1300 }, .time = 60 * 60 * 3 / 2, .power = 1300,
+    .liquid = LIQUID_CRYOFLUID, .liquid_use = 100, .count = 5,
+    .from = { UNIT_ZENITH, UNIT_SPIROCT, UNIT_FORTRESS, UNIT_MEGA, UNIT_QUASAR },
+    .to   = { UNIT_ANTUMBRA, UNIT_ARKYID, UNIT_SCEPTER, UNIT_QUAD, UNIT_VELA },
+};
 const ReconstructorDef *reconstructor_def(int block) {
     return block == BLOCK_ADDITIVE_RECONSTRUCTOR ? &additive
-         : block == BLOCK_MULTIPLICATIVE_RECONSTRUCTOR ? &multiplicative : 0;
+         : block == BLOCK_MULTIPLICATIVE_RECONSTRUCTOR ? &multiplicative
+         : block == BLOCK_EXPONENTIAL_RECONSTRUCTOR ? &exponential : 0;
 }
 int reconstructor_upgrade(int block, int unit) {
     const ReconstructorDef *r = reconstructor_def(block);
@@ -1272,8 +1353,8 @@ int reconstructor_upgrade(int block, int unit) {
 }
 
 #define NEVER 1000000
-/* Waves.java default groups for the unit types of this port (scepter,
- * reign, antumbra, vela, corvus and toxopid are left out). The "effect"
+/* Waves.java default groups for the unit types of this port (reign,
+ * corvus and toxopid are left out). The "effect"
  * (overdrive) and "items" of some groups are not ported. */
 const SpawnGroup spawn_groups[] = {
     /* type        begin end   amount spacing max scaling shieldScaling shields */
@@ -1299,6 +1380,9 @@ const SpawnGroup spawn_groups[] = {
     { UNIT_NOVA,    53, NEVER, 2, 4, 100, 30, 30,  0 },
     { UNIT_ATRAX,   31, NEVER, 4, 3, 100, 10, 10,  0 },
     { UNIT_HORIZON, 90, NEVER, 2, 4, 100, 30, 30, 40 },
+    { UNIT_SCEPTER, 41, NEVER, 1, 30, 100, 10, 30, 0 },
+    { UNIT_ANTUMBRA, 120, NEVER, 1, 40, 100, 10, 30, 0 },
+    { UNIT_VELA,    100, NEVER, 1, 30, 100, 10, 30, 0 },
 };
 const int spawn_group_count = (int)(sizeof(spawn_groups) / sizeof(spawn_groups[0]));
 

@@ -414,6 +414,14 @@ static int flagged(int block, int type) {
         return crafter_def(block) || factory_def(block) || reconstructor_def(block) || separator_def(block) ||
                block == BLOCK_GRAPHITE_PRESS || block == BLOCK_SILICON_SMELTER;
     if (type == UNIT_ZENITH) return storage_capacity(block) || battery_capacity(block);
+    /* antumbra: generators (then the core); quad: batteries, factories */
+    if (type == UNIT_ANTUMBRA)
+        return block == BLOCK_COMBUSTION_GENERATOR || block == BLOCK_STEAM_GENERATOR ||
+               block == BLOCK_DIFFERENTIAL_GENERATOR || block == BLOCK_THORIUM_REACTOR || block == BLOCK_IMPACT_REACTOR ||
+               block == BLOCK_RTG_GENERATOR || block == BLOCK_THERMAL_GENERATOR || power_production(block);
+    if (type == UNIT_QUAD)
+        return battery_capacity(block) || crafter_def(block) || factory_def(block) || reconstructor_def(block) ||
+               separator_def(block) || block == BLOCK_GRAPHITE_PRESS || block == BLOCK_SILICON_SMELTER;
     return 0;
 }
 
@@ -658,6 +666,23 @@ static void bullet_hit(World *w, Bullet *b) {
             tile_damage(w, b->x / SUB_PER_TILE, b->y / SUB_PER_TILE, bt->splash_radius, bt->splash_damage * 100);
     }
     if (bt->frag) bullet_frag(w, b);
+    /* lightning: bolts in random directions (lightningDamage) */
+    for (int i = 0; i < bt->lightning; i++)
+        lightning(w, b->team, b->x, b->y, rnd(w, 256), bt->lightning_damage, bt->lightning_length,
+                  bt->hits | bt->splash_hits | HITS_GROUND, 0, BEAM_LIGHTNING);
+    /* createSplashDamage with healPercent: our damaged buildings around mend */
+    if (bt->heal && bt->splash_radius && b->team == TEAM_SHARDED) {
+        int r = bt->splash_radius / SUB_PER_TILE + 1, cx = b->x / SUB_PER_TILE, cy = b->y / SUB_PER_TILE;
+        for (int y = cy - r; y <= cy + r; y++)
+            for (int x = cx - r; x <= cx + r; x++) {
+                Tile *t = world_tile(w, x, y);
+                if (!is_building(t) || t->part) continue;
+                int32_t half = block_defs[t->block].size * HALF_TILE;
+                if (dist2(b->x, b->y, x * SUB_PER_TILE + half, y * SUB_PER_TILE + half) <=
+                    bt->splash_radius * bt->splash_radius)
+                    heal_building(w, x, y, bt->heal);
+            }
+    }
 }
 
 static int bullet_hits_unit(const Bullet *b, const Unit *u, int hits) {
@@ -720,7 +745,7 @@ static void bullet_update(World *w, Bullet *b) {
     if (--b->life == 0) {
         /* despawnHit: bullets with splash damage or fragments explode where they end */
         b->alive = 0;
-        if (bt->splash_damage || bt->frag) bullet_hit(w, b);
+        if (bt->splash_damage || bt->frag || bt->lightning) bullet_hit(w, b);
         return;
     }
     if (bt->flak && b->life > FLAK_DELAY && b->life % FLAK_INTERVAL == 0) {
@@ -762,7 +787,7 @@ static void bullet_update(World *w, Bullet *b) {
     }
     if (b->team == TEAM_SHARDED) {
         /* collidesTeam: healing bullets mend our damaged buildings */
-        if (!bt->heal) return;
+        if (!bt->heal || !bt->hits) return;   /* bombs (quad) heal where they go off */
         int tx = b->x / SUB_PER_TILE, ty = b->y / SUB_PER_TILE;
         Tile *t = world_tile(w, tx, ty);
         if (!is_building(t) || (block_defs[t->block].under_bullets && (tx != b->aim_x || ty != b->aim_y)) ||
@@ -886,9 +911,14 @@ static void fly(Unit *u, int32_t want_x, int32_t want_y, int accel_x100, int dra
     int32_t speed = unit_defs[u->type].speed;
     int32_t dx = want_x - u->vx, dy = want_y - u->vy;
     int32_t len = isqrt((uint32_t)(dx * dx + dy * dy));
-    int32_t max = speed * accel_x100 / 100;
+    int32_t max = (speed * accel_x100 + 50) / 100;
     if (max < 1) max = 1;
-    if (len > max && len > 0) { dx = dx * max / len; dy = dy * max / len; }
+    /* rounded: with a small accel (quad, antumbra) truncating would leave
+     * the smaller component at 0 and the unit could not turn */
+    if (len > max && len > 0) {
+        dx = (dx * max * 2 + (dx < 0 ? -len : len)) / (2 * len);
+        dy = (dy * max * 2 + (dy < 0 ? -len : len)) / (2 * len);
+    }
     int32_t vx = u->vx + dx, vy = u->vy + dy;
     vx -= vx * drag_x100 / 100;
     vy -= vy * drag_x100 / 100;
@@ -930,6 +960,7 @@ static void face_motion(Unit *u) {
 static int32_t weapon_range(const UnitDef *def, const WeaponDef *wd) {
     if (wd->kind == WEAPON_BULLET) {
         const BulletType *bt = &bullet_types[wd->bullet];
+        if (wd->length) return wd->length;   /* maxRange */
         int32_t r = bt->speed * bt->lifetime;
         return bt->scale_life && def->range > r ? def->range : r;
     }
@@ -1006,6 +1037,38 @@ static void weapon_shoot(World *w, Unit *u, const WeaponDef *wd, int side, int32
     }
 }
 
+/* ShieldRegenFieldAbility: our units around (itself too) get some shield */
+static void shield_field(World *w, Unit *u) {
+    for (int i = 0; i < MAX_UNITS; i++) {
+        Unit *o = &w->units[i];
+        if (!o->alive || o->team != u->team ||
+            dist2(o->x, o->y, u->x, u->y) > SHIELD_FIELD_RANGE * SHIELD_FIELD_RANGE || o->shield >= SHIELD_FIELD_MAX)
+            continue;
+        int s = o->shield + SHIELD_FIELD_AMOUNT;
+        o->shield = (int16_t)(s > SHIELD_FIELD_MAX ? SHIELD_FIELD_MAX : s);
+    }
+}
+
+/* ContinuousLaserBulletType (vela): while u->burst pulses are left, one
+ * every CONTINUOUS_INTERVAL ticks along the facing, after the charge */
+static void unit_laser_update(World *w, Unit *u, const WeaponDef *wd) {
+    if (!u->burst) return;
+    if (u->burst_timer > 0) { u->burst_timer--; return; }
+    u->burst--;
+    u->burst_timer = CONTINUOUS_INTERVAL - 1;
+    int32_t len = wd->length;
+    line_damage(w, u->team, u->x, u->y, u->angle, len, wd->damage, unit_defs[u->type].targets, 0, WU(8));
+    /* healPercent on our damaged buildings along it */
+    if (wd->heal && u->team == TEAM_SHARDED)
+        for (int32_t d = 0; d < len; d += HALF_TILE) {
+            int32_t px = u->x + trig_cos(u->angle) * (d / 16) / TRIG_ONE * 16;
+            int32_t py = u->y - trig_sin(u->angle) * (d / 16) / TRIG_ONE * 16;
+            heal_building(w, px / SUB_PER_TILE, py / SUB_PER_TILE, wd->heal);
+        }
+    world_emit_beam(BEAM_HEAL_LASER, u->x, u->y, u->x + trig_cos(u->angle) * (len / 16) / TRIG_ONE * 16,
+                    u->y - trig_sin(u->angle) * (len / 16) / TRIG_ONE * 16);
+}
+
 /* the unit's weapons: each reloads on its own; mirrored ones fire from
  * both sides, in turn when they alternate. `aim_ok`: the target is in
  * front (faceTarget) or the weapon turns by itself. */
@@ -1015,15 +1078,29 @@ static void weapons_update(World *w, Unit *u, int has_target, int32_t tx, int32_
     int32_t d2 = dist2(u->x, u->y, tx, ty);
     for (int i = 0; i < def->weapon_count; i++) {
         const WeaponDef *wd = &def->weapon[i];
-        uint8_t *reload = i ? &u->reload2 : &u->reload, *gun = i ? &u->gun2 : &u->gun;
+        /* weapons 3 and 4 keep their side in the second bit of gun / gun2 */
+        uint8_t *reload = i == 0 ? &u->reload : i == 1 ? &u->reload2 : i == 2 ? &u->reload3 : &u->reload4;
+        uint8_t *gun = i & 1 ? &u->gun2 : &u->gun, bit = i < 2 ? 1 : 2;
+        if (wd->kind == WEAPON_CONTINUOUS) {
+            unit_laser_update(w, u, wd);
+            if (u->burst) continue;   /* firing: no reload */
+        }
         if (*reload > 0) (*reload)--;
         if (!has_target || *reload) continue;
         if (!wd->rotate && angle_diff(u->angle, to_target) >= 12) continue;
         int32_t reach = weapon_range(def, wd) + WU(4);
-        if (wd->kind != WEAPON_BULLET && d2 > reach * reach) continue;
+        if ((wd->kind != WEAPON_BULLET || wd->length) && d2 > reach * reach) continue;
+        if (wd->kind == WEAPON_CONTINUOUS) {
+            /* the charge, then the pulses (see unit_laser_update) */
+            u->burst = wd->shots;
+            u->burst_timer = CONTINUOUS_CHARGE;
+            *reload = wd->reload;
+            world_emit(EV_SHOOT, u->x, u->y, u->type, 0);
+            continue;
+        }
         if (wd->mirror && wd->alternate) {
-            weapon_shoot(w, u, wd, *gun ? 1 : -1, tx, ty);
-            *gun ^= 1;
+            weapon_shoot(w, u, wd, (*gun & bit) ? 1 : -1, tx, ty);
+            *gun ^= bit;
             *reload = (uint8_t)((wd->reload + 1) / 2);
         } else if (wd->mirror) {
             weapon_shoot(w, u, wd, -1, tx, ty);
@@ -1198,7 +1275,8 @@ static void flying_update(World *w, Unit *u) {
         int want = to_target;
         int32_t circle = u->type == UNIT_FLARE ? FLARE_CIRCLE : WU(40);
         if (angle_diff(to_target, u->angle) > 50 && d2 < circle * circle) want = u->angle;
-        u->angle = turn_towards(u->angle, want, def->rotate_speed);   /* omniMovement = false */
+        /* circleAttack() turns the flight by 6 degrees a tick at least */
+        u->angle = turn_towards(u->angle, want, def->rotate_speed > 4 ? def->rotate_speed : 4);   /* omniMovement = false */
         fly(u, trig_cos(u->angle) * def->speed / TRIG_ONE, -trig_sin(u->angle) * def->speed / TRIG_ONE,
             def->accel, def->drag);
     } else {
@@ -2279,6 +2357,8 @@ void combat_update(World *w) {
             case AI_REPAIR:  repair_update(w, u); break;
             default:         ground_update(w, u); break;
         }
+        if (u->alive && unit_defs[u->type].shield_field && (w->tick + (uint32_t)i) % SHIELD_FIELD_RELOAD == 0)
+            shield_field(w, u);
         if (w->game_over) return;
     }
     separate_units(w);

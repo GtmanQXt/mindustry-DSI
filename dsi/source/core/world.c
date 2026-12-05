@@ -1124,7 +1124,7 @@ static int in_tree(BlockId b) {
 
 int world_research_left(const World *w, BlockId b, ItemId item) {
     if (!in_tree(b) || w->unlocked[b]) return 0;
-    int left = tech_tree[b].cost[item] - w->research_done[b][item];
+    int left = (int)tech_tree[b].cost[item] - w->research_done[b][item] * RESEARCH_SCALE(b, item);
     return left > 0 ? left : 0;
 }
 
@@ -1137,7 +1137,7 @@ int world_research_can_spend(const World *w, BlockId b) {
     for (int i = 0; i < ITEM_COUNT; i++) {
         if (!world_research_left(w, b, (ItemId)i)) continue;
         missing = 1;
-        if (w->core_items[i] > 0) return 1;
+        if (w->core_items[i] >= (uint32_t)RESEARCH_SCALE(b, i)) return 1;
     }
     return !missing;
 }
@@ -1147,7 +1147,7 @@ int world_research_percent(const World *w, BlockId b) {
     int sum = 0, used = 0;
     for (int i = 0; i < ITEM_COUNT; i++) {
         sum += tech_tree[b].cost[i] * item_research_weight[i];
-        used += w->research_done[b][i] * item_research_weight[i];
+        used += w->research_done[b][i] * RESEARCH_SCALE(b, i) * item_research_weight[i];
     }
     if (!used || !sum) return -1;
     int pct = used * 100 / sum;
@@ -1193,8 +1193,10 @@ ResearchResult world_research(World *w, BlockId b) {
         int left = world_research_left(w, b, (ItemId)i);
         int have = (int)w->core_items[i];
         int used = left < have ? left : have;
+        int scale = RESEARCH_SCALE(b, i);
+        used -= used % scale;   /* in hundreds for the biggest costs */
         w->core_items[i] -= (uint32_t)used;
-        w->research_done[b][i] += used;
+        w->research_done[b][i] = (uint16_t)(w->research_done[b][i] + used / scale);
         if (used < left) complete = 0;
     }
     if (!complete) return RESEARCH_PROGRESS;
@@ -1546,6 +1548,7 @@ static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit,
         case BLOCK_AIR_FACTORY:
         case BLOCK_ADDITIVE_RECONSTRUCTOR:
         case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
+        case BLOCK_EXPONENTIAL_RECONSTRUCTOR:
             return unit_block_accept(w, x, y, item, commit);
         case BLOCK_INCINERATOR:
             /* Incinerator: burns everything while it has power */
@@ -1827,6 +1830,7 @@ static int liquid_target(World *w, int x, int y, int dir, int liquid, Tile **tan
                     break;
                 case BLOCK_THORIUM_REACTOR:
                 case BLOCK_IMPACT_REACTOR:
+                case BLOCK_EXPONENTIAL_RECONSTRUCTOR:
                     if (liquid != LIQUID_CRYOFLUID) return 0;
                     break;
                 case BLOCK_REPAIR_TURRET:
@@ -3049,26 +3053,49 @@ int world_liquid_out(const World *w, int x, int y, int *amount, int *capacity) {
 /* Units: UnitFactory and Reconstructor                                */
 /* ------------------------------------------------------------------ */
 
-/* the item slots of a unit block, and how much each takes */
-static const uint8_t *unit_block_items(int block, const uint8_t **capacity) {
+/* item slot i of a unit block: its item and how much it takes */
+static int unit_block_slot(int block, int i, int *capacity) {
     const FactoryDef *f = factory_def(block);
-    if (f) { *capacity = f->capacity; return f->items; }
+    if (f) { *capacity = f->capacity[i]; return f->items[i]; }
     const ReconstructorDef *r = reconstructor_def(block);
-    if (r) { *capacity = r->capacity; return r->items; }
+    if (r) { *capacity = r->capacity[i]; return r->items[i]; }
+    *capacity = 0;
     return 0;
+}
+
+/* items in slot i of a unit block (origin ox, oy): slot_item, or for the
+ * exponential reconstructor (more than 255) the timer of part i + 1 */
+static int big_slots(int block) { return block == BLOCK_EXPONENTIAL_RECONSTRUCTOR; }
+static int unit_slot_get(World *w, int ox, int oy, int i) {
+    Tile *o = world_tile(w, ox, oy);
+    return big_slots(o->block) ? world_tile(w, ox + 1 + i, oy)->timer : o->slot_item[i];
+}
+static void unit_slot_add(World *w, int ox, int oy, int i, int n) {
+    Tile *o = world_tile(w, ox, oy);
+    if (big_slots(o->block)) {
+        Tile *p = world_tile(w, ox + 1 + i, oy);
+        p->timer = (uint16_t)(p->timer + n);
+    } else {
+        o->slot_item[i] = (uint8_t)(o->slot_item[i] + n);
+    }
+}
+int world_unit_block_items(World *w, int x, int y, int i) {
+    Tile *t = world_tile(w, x, y);
+    if (!t || (!factory_def(t->block) && !reconstructor_def(t->block)) || i < 0 || i > 3) return 0;
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    return unit_slot_get(w, ox, oy, i);
 }
 
 static int unit_block_accept(World *w, int x, int y, ItemId item, int commit) {
     Tile *t = world_tile(w, x, y);
-    const uint8_t *cap = 0, *items = unit_block_items(t->block, &cap);
-    if (!items) return 0;
     int ox, oy;
     world_origin(w, x, y, &ox, &oy);
-    Tile *o = world_tile(w, ox, oy);
     for (int i = 0; i < 4; i++) {
-        if (!cap[i] || items[i] != item) continue;
-        if (o->slot_item[i] >= cap[i]) return 0;
-        if (commit) o->slot_item[i]++;
+        int cap, it = unit_block_slot(t->block, i, &cap);
+        if (!cap || it != (int)item) continue;
+        if (unit_slot_get(w, ox, oy, i) >= cap) return 0;
+        if (commit) unit_slot_add(w, ox, oy, i, 1);
         return 1;
     }
     return 0;
@@ -3142,11 +3169,16 @@ static void reconstructor_update(World *w, Tile *t, int x, int y) {
     int to = reconstructor_upgrade(t->block, t->progress - 1);
     if (to < 0) { t->progress = 0; return; }
     for (int i = 0; i < 4; i++)
-        if (t->slot_item[i] < r->amount[i]) return;
+        if (unit_slot_get(w, x, y, i) < r->amount[i]) return;
+    /* consumeLiquid: a tick's worth to work (LIQ_UNIT per unit) */
+    int use = r->liquid_use * LIQ_UNIT / 100;
+    if (r->liquid && tank_has(t, r->liquid) < use) return;
     if (!combat_can_create(w, to)) return;
-    unit_progress_add(t, power_use(w, x, y, r->power) * world_boost(w, x, y) / 100);
+    int sat = power_use(w, x, y, r->power);
+    if (r->liquid && sat) tank_take(t, use * sat / 100);
+    unit_progress_add(t, sat * world_boost(w, x, y) / 100);
     if (unit_progress(t) < (uint32_t)r->time * 100) return;
-    for (int i = 0; i < 4; i++) t->slot_item[i] = (uint8_t)(t->slot_item[i] - r->amount[i]);
+    for (int i = 0; i < 4; i++) unit_slot_add(w, x, y, i, -(int)r->amount[i]);
     unit_progress_reset(t);
     t->progress = (uint8_t)(to + 1);
     t->slot_time[0] = 1;
@@ -3287,7 +3319,8 @@ void world_update(World *w) {
                 case BLOCK_GROUND_FACTORY:
                 case BLOCK_AIR_FACTORY: if (t->part == 0) factory_update(w, t, x, y); break;
                 case BLOCK_ADDITIVE_RECONSTRUCTOR:
-                case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR: if (t->part == 0) reconstructor_update(w, t, x, y); break;
+                case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
+                case BLOCK_EXPONENTIAL_RECONSTRUCTOR: if (t->part == 0) reconstructor_update(w, t, x, y); break;
                 default:
                     if (t->part == 0 && turret_def(t->block)) turret_update(w, t, x, y);
                     break;

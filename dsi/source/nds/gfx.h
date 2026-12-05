@@ -252,6 +252,7 @@ uint8_t gfx_black(void);
  * point, mapping screen offsets to texture offsets:
  *   tex_x = pa*X + pb*Y, tex_y = pc*X + pd*Y */
 #define GFX_ROTATIONS 32
+void gfx_quarter_offset(int angle, int quarter, int *dx, int *dy);
 int gfx_rotation_index(int angle);
 void gfx_affine(int index, int *pa, int *pb, int *pc, int *pd);
 void gfx_build_cursor(uint8_t *out, int size_px, int valid);

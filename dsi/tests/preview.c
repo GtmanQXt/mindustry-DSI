@@ -96,6 +96,27 @@ static void blit_affine_team(const uint8_t *data, int n, int angle, int cx, int 
         }
 }
 
+/* a 128 px unit as the DS draws it: four 64x64 affine sprites of double
+ * size, each centred on its quarter turned with the unit */
+static void blit_big_team(const uint8_t *data, int angle, int cx, int cy, int team) {
+    int pa, pb, pc, pd;
+    gfx_affine(gfx_rotation_index(angle), &pa, &pb, &pc, &pd);
+    for (int q = 0; q < 4; q++) {
+        int dx, dy;
+        gfx_quarter_offset(angle, q, &dx, &dy);
+        const uint8_t *quarter = data + q * 64 * 64;
+        for (int y = 0; y < 128; y++)
+            for (int x = 0; x < 128; x++) {
+                int X = x - 64, Y = y - 64;
+                int u = ((pa * X + pb * Y) >> 8) + 32, v = ((pc * X + pd * Y) >> 8) + 32;
+                if (u < 0 || v < 0 || u >= 64 || v >= 64) continue;
+                uint8_t c = quarter[((v / 8) * 8 + u / 8) * 64 + (v % 8) * 8 + u % 8];
+                int sx = cx + dx - 64 + x, sy = cy + dy - 64 + y;
+                if (c && sx >= 0 && sy >= 0 && sx < VIEW_W && sy < VIEW_H) fb[sy][sx] = gfx_team_index(c, team);
+            }
+    }
+}
+
 static void blit_affine(const uint8_t *data, int n, int angle, int cx, int cy) {
     blit_affine_team(data, n, angle, cx, cy, TEAM_SHARDED);
 }
@@ -197,7 +218,8 @@ static void render(int ox, int oy, const char *path) {
             if (!u->alive || unit_defs[u->type].flying != air) continue;
             int n;
             const uint8_t *spr = gfx_unit_sprite(u->type, &n);
-            blit_affine_team(spr, n, u->angle, u->x / 16 - ox, u->y / 16 - oy, u->team);
+            if (n == 128) blit_big_team(spr, u->angle, u->x / 16 - ox, u->y / 16 - oy, u->team);
+            else blit_affine_team(spr, n, u->angle, u->x / 16 - ox, u->y / 16 - oy, u->team);
         }
     /* mining beam (dots of the ore's icon), as main.c draws it */
     const Unit *p = world_player(&w);
@@ -1363,6 +1385,46 @@ static void thermal_scene(void) {
     render(0, 0, "preview_thermal.ppm");
 }
 
+/* tier 4: the exponential reconstructor, a scepter, a vela firing its
+ * laser, an arkyid, an antumbra and a quad (crux ones in red) */
+static void tier4_scene(void) {
+    memset(&w, 0, sizeof(w));
+    w.core_x = 60; w.core_y = 60;
+    for (int y = 0; y < WORLD_H; y++)
+        for (int x = 0; x < WORLD_W; x++)
+            world_tile(&w, x, y)->floor = (uint8_t)((x * 5 + y * 3) % 13 == 0 ? FLOOR_DARKSAND : FLOOR_STONE);
+    w.wave_timer = 1 << 30;
+    w.mine_x = w.mine_y = -1;
+    w.respawn_timer = 0xffff;
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 9000;
+    world_place(&w, BLOCK_EXPONENTIAL_RECONSTRUCTOR, 0, 4, 0);
+    static const struct { int type, team, x, y, angle; } units[] = {
+        { UNIT_SCEPTER, TEAM_SHARDED, 9, 3, 0 }, { UNIT_VELA, TEAM_SHARDED, 9, 9, 0 },
+        { UNIT_ARKYID, TEAM_CRUX, 13, 3, 160 }, { UNIT_ANTUMBRA, TEAM_CRUX, 14, 9, 140 },
+        { UNIT_QUAD, TEAM_SHARDED, 4, 13, 64 },
+    };
+    for (unsigned i = 0; i < sizeof(units) / sizeof(units[0]); i++) {
+        Unit *u = &w.units[i + 1];
+        memset(u, 0, sizeof(*u));
+        u->alive = 1;
+        u->type = (uint8_t)units[i].type;
+        u->team = (uint8_t)units[i].team;
+        u->health = (int16_t)unit_defs[u->type].health;
+        u->x = units[i].x * SUB_PER_TILE;
+        u->y = units[i].y * SUB_PER_TILE;
+        u->angle = (uint8_t)units[i].angle;
+        u->target_unit = -1;
+        u->target_x = u->target_y = -1;
+    }
+    nrubble = 0;
+    memset(pfx, 0, sizeof(pfx));
+    memset(pbeam, 0, sizeof(pbeam));
+    /* the vela's laser at its target: a pulse along its facing */
+    world_emit_beam(BEAM_HEAL_LASER, 9 * SUB_PER_TILE, 9 * SUB_PER_TILE, 9 * SUB_PER_TILE + WU(180), 9 * SUB_PER_TILE);
+    fx_step();
+    render(0, 0, "preview_tier4.ppm");
+}
+
 /* the construction system: plans (ghosts), sites at several stages, the
  * ship and a poly building, a wall being taken down and one marked for it */
 static void stage(int block, int x, int y, int flags, int steps) {
@@ -1552,6 +1614,7 @@ int main(void) {
     driver_scene();
     core_scene();
     thermal_scene();
+    tier4_scene();
     printf("preview.ppm y preview_blocks.ppm escritos; nucleo: cobre %u, plomo %u, grafito %u\n",
            (unsigned)w.core_items[ITEM_COPPER], (unsigned)w.core_items[ITEM_LEAD],
            (unsigned)w.core_items[ITEM_GRAPHITE]);

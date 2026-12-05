@@ -268,6 +268,7 @@ typedef enum {
     BLOCK_SCRAP_WALL_LARGE,
     BLOCK_SCRAP_WALL_HUGE,
     BLOCK_SCRAP_WALL_GIGANTIC,
+    BLOCK_EXPONENTIAL_RECONSTRUCTOR,
     BLOCK_COUNT
 } BlockId;
 
@@ -330,10 +331,11 @@ extern const char *const category_labels[CAT_COUNT];
  * again by UI.roundAmount, times researchCostMultiplier. */
 typedef struct {
     uint8_t parent;               /* BlockId */
-    uint16_t cost[ITEM_COUNT];
+    uint32_t cost[ITEM_COUNT];   /* World.research_done counts the ones over 65535 in hundreds */
     uint16_t requires;            /* Research objective: TechContent to research first, 0 = none */
 } TechNode;
 extern const TechNode tech_tree[BLOCK_COUNT];
+#define RESEARCH_SCALE(b, i) (tech_tree[b].cost[i] > 0xffffu ? 100 : 1)
 
 /* What a tech tree node holds: a block (its BlockId), or an item
  * (TECH_ITEM + ItemId) like the original's nodeProduce(), unlocked when the
@@ -354,7 +356,7 @@ TechContent tech_parent(TechContent c);
 /* The tree's nodes in the original's order (the core first): children are
  * laid out in this order. */
 #define THERMAL_POWER 180   /* ThermalGenerator.powerProduction 1.8 per unit of heat */
-#define TECH_NODE_COUNT 140
+#define TECH_NODE_COUNT 141
 extern const TechContent tech_order[TECH_NODE_COUNT];
 /* Item.cost x10 (copper 0.5, lead 0.7...): weighs each item in the
  * research progress percentage */
@@ -648,6 +650,12 @@ typedef enum {
     BULLET_DRIVER,        /* MassDriverBolt: carries the items (World.shots) */
     BULLET_BETA_BOLT,     /* LaserBoltBulletType of the beta and the gamma */
     BULLET_GAMMA_BOLT,
+    BULLET_SCEPTER,       /* with lightning where it hits */
+    BULLET_SCEPTER_SMALL,
+    BULLET_ARKYID_SHELL,  /* ArtilleryBulletType, lightning where it lands */
+    BULLET_ANTUMBRA_MISSILE,
+    BULLET_ANTUMBRA_BULLET,
+    BULLET_QUAD_BOMB,     /* stays where it drops; heals our buildings around */
     BULLET_TYPE_COUNT
 } BulletTypeId;
 
@@ -679,6 +687,9 @@ typedef struct {
     uint8_t liquid;       /* LiquidBulletType: its LiquidId */
     uint8_t pierce_cap;   /* pierce: units it goes through at most (0 = all) */
     uint8_t heal;         /* healPercent x10: heals the buildings of its team it hits */
+    uint8_t lightning;    /* lightning bolts where it hits */
+    uint8_t lightning_length;
+    uint8_t lightning_damage;
 } BulletType;
 
 extern const BulletType bullet_types[BULLET_TYPE_COUNT];
@@ -777,6 +788,11 @@ typedef enum {
     UNIT_MEGA,
     UNIT_BETA,            /* the player's ship from a foundation */
     UNIT_GAMMA,           /* from a nucleus */
+    UNIT_SCEPTER,         /* tier 4 (exponential reconstructor) */
+    UNIT_VELA,
+    UNIT_ARKYID,
+    UNIT_ANTUMBRA,
+    UNIT_QUAD,
     UNIT_TYPE_COUNT
 } UnitTypeId;
 
@@ -795,7 +811,9 @@ typedef enum {
     WEAPON_BULLET = 0,
     WEAPON_LIGHTNING,     /* LightningBulletType: damage, length = segments */
     WEAPON_LASER,         /* LaserBulletType: damage along `length` (sub) */
-    WEAPON_SAP            /* SapBulletType: hits the target within `length`, heals the shooter */
+    WEAPON_SAP,           /* SapBulletType: hits the target within `length`, heals the shooter */
+    WEAPON_CONTINUOUS     /* ContinuousLaserBulletType: `shots` pulses of damage along `length`,
+                             one every CONTINUOUS_INTERVAL ticks, after CONTINUOUS_CHARGE */
 } WeaponKind;
 
 typedef struct {
@@ -811,8 +829,11 @@ typedef struct {
     uint8_t heal;         /* lasers: healPercent x10 on our buildings */
     uint8_t sap;          /* SapBulletType.sapStrength x100 */
     int x, y;             /* sub, from the centre: across and along the facing */
-    int damage, length;
+    int damage, length;   /* bullets: length = maxRange (0 = how far the bullet goes) */
 } WeaponDef;
+#define CONTINUOUS_INTERVAL 5    /* ContinuousBulletType.damageInterval */
+#define CONTINUOUS_CHARGE   39   /* vela: Fx.greenLaserChargeSmall.lifetime - 1 */
+#define MAX_WEAPONS 4
 
 typedef struct {
     const char *name;
@@ -833,8 +854,15 @@ typedef struct {
     uint8_t item_capacity;
     uint8_t build_speed;  /* x100 */
     uint8_t weapon_count;
-    WeaponDef weapon[2];
+    uint8_t shield_field; /* ShieldRegenFieldAbility (scepter) */
+    WeaponDef weapon[MAX_WEAPONS];
 } UnitDef;
+/* ShieldRegenFieldAbility(25, 250, 60, 60): every second, our units around
+ * get 25 of shield, up to 250 */
+#define SHIELD_FIELD_AMOUNT 25
+#define SHIELD_FIELD_MAX    250
+#define SHIELD_FIELD_RELOAD 60
+#define SHIELD_FIELD_RANGE  WU(60)
 
 extern const UnitDef unit_defs[UNIT_TYPE_COUNT];
 
@@ -892,10 +920,13 @@ const FactoryDef *factory_def(int block);   /* NULL if not a unit factory */
 
 /* Reconstructor: upgrades a unit that comes in (from[i] -> to[i]) */
 typedef struct {
-    uint8_t items[4], amount[4], capacity[4];
+    uint8_t items[4];
+    uint16_t amount[4], capacity[4];   /* over 255: kept in the timers of parts 1-4 */
     uint16_t time, power;
+    uint8_t liquid;       /* consumeLiquid: LiquidId, and how much per tick (x100) */
+    uint8_t liquid_use;
     uint8_t count;
-    uint8_t from[5], to[5];
+    uint8_t from[7], to[7];
 } ReconstructorDef;
 const ReconstructorDef *reconstructor_def(int block);
 int reconstructor_upgrade(int block, int unit);   /* UnitTypeId, -1 if none */

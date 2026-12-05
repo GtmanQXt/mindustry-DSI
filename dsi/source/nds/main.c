@@ -83,6 +83,10 @@ static int minimap_row;               /* next world row to refresh */
 /* Sprite graphics in VRAM. */
 static u16 *spr_item[ITEM_COUNT];
 static u16 *spr_cursor[2][2];     /* [size 1 or 2 tiles][valid] */
+#define BIG_SLOTS 6
+static u16 *vram_big[BIG_SLOTS][4];
+static int big_type[BIG_SLOTS];
+static uint32_t big_used[BIG_SLOTS];
 static u16 *vram_unit[UNIT_TYPE_COUNT], *vram_head[BLOCK_COUNT], *vram_bullet[BULLET_TYPE_COUNT];
 static u16 *vram_bridge_seg[GFX_BRIDGE_KINDS][2];
 static u16 *vram_stack;   /* the plastanium conveyor's stack */
@@ -210,7 +214,9 @@ static u16 pal[256];
 static void video_init_sub(void) {
     videoSetModeSub(MODE_0_2D);
     vramSetBankC(VRAM_C_SUB_BG);
-    vramSetBankD(VRAM_D_SUB_SPRITE);
+    /* the bottom screen's few sprites fit in VRAM I (16 KB): D is the top
+     * screen's background, so that A and B hold its sprites */
+    vramSetBankI(VRAM_I_SUB_SPRITE);
 
     /* console: map at 0 KB, font from 16 KB */
     consoleInit(&bottom_console, 0, BgType_Text4bpp, BgSize_T_256x256, 0, 1, false, true);
@@ -315,8 +321,10 @@ static void video_init_sub(void) {
 
 static void video_init(void) {
     videoSetMode(MODE_0_2D);
-    vramSetBankA(VRAM_A_MAIN_BG);
-    vramSetBankB(VRAM_B_MAIN_SPRITE);
+    /* background in VRAM D; sprites in A and B: 256 KB */
+    vramSetBankD(VRAM_D_MAIN_BG_0x06000000);
+    vramSetBankB(VRAM_B_MAIN_SPRITE_0x06400000);
+    vramSetBankA(VRAM_A_MAIN_SPRITE_0x06420000);
     lcdMainOnTop();   /* the world on the top screen */
 
     /* 512x256 maps so a 17x13-tile view can scroll with wrap-around. */
@@ -368,9 +376,8 @@ static void video_init(void) {
     }
     vramSetBankF(VRAM_F_SPRITE_EXT_PALETTE);
 
-    /* 1D mapping with 128-byte steps: up to 128 KB of sprite graphics (the
-     * explosion frames alone take 32 KB, the limit of the 32-byte mode) */
-    oamInit(&oamMain, SpriteMapping_1D_128, true);
+    /* 1D mapping with 256-byte steps: up to 256 KB of sprite graphics */
+    oamInit(&oamMain, SpriteMapping_1D_256, true);
     for (int i = ITEM_COPPER; i < ITEM_COUNT; i++) {
         spr_item[i] = oamAllocateGfx(&oamMain, SpriteSize_8x8, SpriteColorFormat_256Color);
         vram_copy(spr_item[i], gfx_item_sprite((ItemId)i), 64);
@@ -390,6 +397,7 @@ static void video_init(void) {
         /* the core's ships (only the player's, one at a time) share a slot:
          * draw_units() copies the right one in */
         if (i == UNIT_BETA || i == UNIT_GAMMA) { vram_unit[i] = vram_unit[UNIT_ALPHA]; continue; }
+        if (px == 128) continue;   /* the big ones: vram_big[] */
         vram_unit[i] = oamAllocateGfx(&oamMain, px == 64 ? SpriteSize_64x64 : SpriteSize_32x32, SpriteColorFormat_256Color);
         vram_copy(vram_unit[i], spr, px * px);
     }
@@ -420,6 +428,11 @@ static void video_init(void) {
         if (vram_bullet[i]) continue;
         vram_bullet[i] = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
         vram_copy(vram_bullet[i], gfx_bullet_sprite(i), SPR_BULLET_PX * SPR_BULLET_PX);
+    }
+
+    for (int s = 0; s < BIG_SLOTS; s++) {
+        for (int q = 0; q < 4; q++) vram_big[s][q] = oamAllocateGfx(&oamMain, SpriteSize_64x64, SpriteColorFormat_256Color);
+        big_type[s] = -1;
     }
 
     fx_init(bgGetMapPtr(bg_decal));
@@ -565,6 +578,40 @@ static void put_rotated_pal(u16 *gfx, int size_px, int px, int py, int angle, in
            gfx, gfx_rotation_index(angle), false, false, false, false, false);
 }
 
+/* 128 px units (tier 4 and up): BIG_SLOTS of them at a time in VRAM,
+ * copied in when a type comes into view (the least recently drawn goes) */
+static int big_slot(int type) {
+    static uint32_t frame;
+    int free_slot = -1;
+    frame++;
+    for (int s = 0; s < BIG_SLOTS; s++) {
+        if (big_type[s] == type) { big_used[s] = frame; return s; }
+        if (big_used[s] + 1 < frame && (free_slot < 0 || big_used[s] < big_used[free_slot])) free_slot = s;
+    }
+    if (free_slot < 0) return -1;   /* all in use this frame */
+    const uint8_t *spr = gfx_unit_sprite(type, NULL);
+    for (int q = 0; q < 4; q++) vram_copy(vram_big[free_slot][q], spr + q * 64 * 64, 64 * 64);
+    big_type[free_slot] = type;
+    big_used[free_slot] = frame;
+    return free_slot;
+}
+
+/* four 64x64 affine sprites of double size, one per quarter */
+static void put_big(int type, int px, int py, int angle, int priority, int pal) {
+    int cx = px - cam_x, cy = py - cam_y;
+    if (cx < -96 || cy < -96 || cx >= SCREEN_W + 96 || cy >= MAP_H + 96) return;
+    int s = big_slot(type);
+    if (s < 0) return;
+    for (int q = 0; q < 4 && sprite_id < MAX_SPRITES; q++) {
+        int dx, dy;
+        gfx_quarter_offset(angle, q, &dx, &dy);
+        int sx = cx + dx - 64, sy = cy + dy - 64;
+        if (sx <= -128 || sy <= -128 || sx >= SCREEN_W || sy >= MAP_H) continue;
+        oamSet(&oamMain, sprite_id++, sx, sy, priority, pal, SpriteSize_64x64, SpriteColorFormat_256Color,
+               vram_big[s][q], gfx_rotation_index(angle), true, false, false, false, false);
+    }
+}
+
 static void put_rotated(u16 *gfx, int size_px, int px, int py, int angle, int priority) {
     put_rotated_pal(gfx, size_px, px, py, angle, priority, GFX_SPR_PAL_NORMAL);
 }
@@ -637,7 +684,8 @@ static void draw_sprites(void) {
             int px;
             gfx_unit_sprite(u->type, &px);
             int pal = fx_unit_flash(i) ? GFX_SPR_PAL_WHITE : u->team == TEAM_CRUX ? GFX_SPR_PAL_CRUX : GFX_SPR_PAL_NORMAL;
-            put_rotated_pal(vram_unit[u->type], px, u->x / 16, u->y / 16, u->angle, 1, pal);
+            if (px == 128) put_big(u->type, u->x / 16, u->y / 16, u->angle, 1, pal);
+            else put_rotated_pal(vram_unit[u->type], px, u->x / 16, u->y / 16, u->angle, 1, pal);
         }
     int tx0 = cam_x / TILE_PX, ty0 = cam_y / TILE_PX;
     /* turret heads, from the origin tile (2x2 turrets start off screen) */
@@ -957,7 +1005,8 @@ static void block_info(char lines[3][24]) {
             snprintf(lines[1], 24, "%s", o->aux ? "Escudo roto" : o->slot_item[0] ? "Escudo activo" : "Sin energia");
             break;
         case BLOCK_GROUND_FACTORY: case BLOCK_AIR_FACTORY:
-        case BLOCK_ADDITIVE_RECONSTRUCTOR: case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR: {
+        case BLOCK_ADDITIVE_RECONSTRUCTOR: case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
+        case BLOCK_EXPONENTIAL_RECONSTRUCTOR: {
             /* the unit it makes (or holds) and how far along */
             int unit = world_factory_unit(&world, ox, oy);
             if (unit >= 0) snprintf(lines[1], 24, "%s %d%%", unit_label(unit), world_factory_progress(&world, ox, oy));

@@ -30,6 +30,8 @@ original, que usamos como base y referencia.
 
 ![El generador térmico: dos sobre roca de magma y roca caliente (con basalto alrededor) cargando una batería, y los cuatro muros de chatarra con sus variantes](docs/preview_thermal.png)
 
+![El nivel 4: un scepter con su escudo, un arkyid, una antumbra y un quad enemigos, y una vela disparando su láser continuo](docs/preview_tier4.png)
+
 ![La cinta de plastanio (un muelle de carga, pilas de 10 items en camino y la descarga en una cinta) y dos impulsores de masa: el de la izquierda acaba de disparar su carga al de la derecha, que la reparte](docs/preview_driver.png)
 
 ![Las torretas 4x4: Spectre (balas de torio), Meltdown (láser continuo, enfriado con agua) y Foreshadow (raíl) contra unidades grandes](docs/preview_turrets4.png)
@@ -165,8 +167,20 @@ Lo que ya funciona:
     que los demás muros (`buildCostMultiplier` 4).
   - El **iluminador** no está: el original solo lo deja construir en mapas con oscuridad
     (`BuildVisibility.lightingOnly`) y aquí no hay iluminación del entorno.
-  - Faltan (próximas fases): los bloques de cargas (`payload`), las fábricas navales y las unidades de
-    nivel 4 y 5.
+  - **Reconstructor exponencial** (7x7; fase 10): mejora unidades de nivel 3 al 4 en 90 s con
+    silicio 850, titanio 750 y plastanio 650, 13 de energía por tick y 1 de criofluido por tick (sin
+    criofluido se para). Zenith → antumbra, spiroct → arkyid, fortress → scepter, mega → quad y
+    quasar → vela. Su investigación cuesta más de 65535 de algunos items, así que se cobra de cien en cien.
+    - **Scepter** (9000 de vida, blindaje 20): cañón principal con relámpagos y dos ametralladoras;
+      cada segundo da escudo (25, hasta 250) a las unidades aliadas cercanas.
+    - **Vela** (8200): láser continuo (unas 22 casillas de alcance) que daña enemigos y cura edificios propios.
+    - **Arkyid** (8000, patas): cuatro rayos de sap que le devuelven vida y un mortero.
+    - **Antumbra** (7200, aérea): misiles y balas; prefiere atacar generadores.
+    - **Quad** (6000, aérea): sobrevuela en círculos soltando bombas que dañan enemigos y curan
+      edificios propios; prefiere baterías y fábricas.
+    - En las oleadas aparecen scepter (desde la 41), vela (100) y antumbra (120), como en `Waves.java`.
+  - Faltan (próximas fases): las unidades de nivel 5 (reconstructor tetrativo), los bloques de cargas
+    (`payload`), las fábricas navales y la lógica.
 - Items: cobre, plomo, arena, carbón, grafito, silicio, titanio, torio, plastanio, tejido de fase,
   pirotita, metavidrio, chatarra (vetas nuevas), esporas, compuesto explosivo y aleación sobrecargada.
   Cadenas de producción: carbón → prensa → grafito, carbón + arena + energía → silicio,
@@ -424,8 +438,14 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
   del jugador, que es la única de esos tipos.
 - Las unidades no tienen animación de piernas; las de patas (atrax, spiroct) usan otro campo de rutas
   en vez de patas de verdad. No se ve la unidad dentro de la fábrica, solo el porcentaje en el panel.
-- No hay unidades navales ni de los niveles 4 y 5; de `Waves.java` faltan los grupos de esas unidades y
+- No hay unidades navales ni de nivel 5; de `Waves.java` faltan los grupos de esas unidades y
   los efectos de estado (`overdrive`, `boss`).
+- Las unidades de 128 px se dibujan como 4 sprites de 64x64 que giran juntos, guardados en una caché
+  de 6 huecos: si hay más de 6 tipos grandes distintos en pantalla a la vez, el resto no se dibuja.
+- Nivel 4: el scepter no dispara relámpagos durante el vuelo de la bala (`intervalBullet`) ni
+  escalona sus disparos; la vela no se eleva sobre los bloques ni frena al disparar, y no tiene el
+  rayo de reparación; las patas del arkyid no hacen daño al pisar; el quad no carga bloques
+  (`payload`). El exponencial no da unidades navales (sei, aegires).
 - El láser del quasar y el relámpago del pulsar solo dañan enemigos (no curan edificios), y las
   unidades no tienen órdenes: siempre hacen lo de su IA por defecto.
 - El cruce guarda un item por dirección (el original, hasta 6) y tarda lo mismo que una casilla de cinta.
@@ -439,8 +459,8 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
   rechaza otro líquido mientras quede uno). No hay charcos ni fuego al derramarse.
 - Las balas incendiarias (pirotita) no prenden fuego, y no hay efectos de estado (tampoco el
   `melting` del Meltdown).
-- El logo del título usa la misma memoria de sprites que las explosiones (la DS tiene 128 KB para los
-  sprites de la pantalla de arriba y con las torretas 4x4 no cabía todo).
+- El logo del título usa la misma memoria de sprites que las explosiones. Los sprites de la pantalla
+  de arriba usan los bancos A y B (256 KB) y el fondo el banco D; aun así no cabe todo de una vez.
 - Los requisitos de sector del árbol (p. ej. la fundidora de silicio pide completar Frozen Forest, y la Hail, Craters) no
   están, porque no hay sectores.
 - La investigación es por partida (se guarda con ella) y no hay campaña: en el original lo investigado
@@ -448,7 +468,7 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 - Los sonidos son mono a 16 kHz para que quepan en la memoria (unos 370 KB en total). No hay música.
 - Los efectos son solo explosión, chispa de impacto y escombros; no hay humo, fuego ni partículas
   de disparo.
-- No está el generador térmico, porque el mapa no tiene suelos de calor. El taladro explosivo no se
+- El taladro explosivo no se
   acelera con agua (en esta versión ningún taladro lo hace) y la cinta blindada no se anima, para no
   gastar ranuras fijas de la VRAM.
 - Cinta de plastanio: la pila no gira al tomar una curva y no se ven las entradas que asoman a los
@@ -462,7 +482,7 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 1. Probar la ROM en hardware real (DSi con TWiLight Menu++) y en melonDS.
 2. Probar en hardware las paletas extendidas de sprites (colores de equipo y parpadeo).
 3. Resto de bloques de Serpulo (cargas).
-4. Unidades navales y de los niveles 4 y 5.
+4. Unidades de nivel 5, navales y lógica.
 5. Música.
 
 ## Licencia y créditos

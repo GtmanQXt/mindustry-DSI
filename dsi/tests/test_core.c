@@ -2467,6 +2467,91 @@ static void test_thermal_and_scrap(void) {
           tech_tree[BLOCK_DIFFERENTIAL_GENERATOR].parent == BLOCK_THERMAL_GENERATOR);
 }
 
+static void test_tier4(void) {
+    printf("reconstructor exponencial y unidades de nivel 4\n");
+    /* the exponential reconstructor: a zenith in, items, cryofluid and 13
+     * power a tick; an antumbra out after 90 s */
+    flat_world();
+    give_all();
+    CHECK(world_place(&w, BLOCK_EXPONENTIAL_RECONSTRUCTOR, 20, 20, 0) == BUILD_OK);
+    for (int k = 0; k < 3; k++) {
+        for (int dy = 0; dy < 2; dy++)
+            for (int dx = 0; dx < 2; dx++) world_tile(&w, 18 + dx, 20 + 2 * k + dy)->floor = FLOOR_MAGMAROCK;
+        CHECK(world_place(&w, BLOCK_THERMAL_GENERATOR, 18, 20 + 2 * k, 0) == BUILD_OK);
+    }
+    Tile *r = world_tile(&w, 20, 20);
+    /* more than 255 of an item: kept in the timers of parts 1-3 */
+    world_tile(&w, 21, 20)->timer = 850;
+    world_tile(&w, 22, 20)->timer = 750;
+    world_tile(&w, 23, 20)->timer = 650;
+    CHECK(world_unit_block_items(&w, 24, 24, 0) == 850 && world_unit_block_items(&w, 24, 24, 2) == 650);
+    r->progress = UNIT_ZENITH + 1;
+    int t;
+    for (t = 0; t < 60 * 100 && !alive_of(TEAM_SHARDED, UNIT_ANTUMBRA); t++) {
+        if (r->liquid_amount < 100 * LIQ_UNIT) { r->liquid = LIQUID_CRYOFLUID; r->liquid_amount = 600 * LIQ_UNIT; }
+        run(1);
+    }
+    printf("  antumbra en %d s\n", t / 60);
+    CHECK(alive_of(TEAM_SHARDED, UNIT_ANTUMBRA) == 1 && t >= 60 * 90 - 2 && t <= 60 * 90 + 5);
+    CHECK(world_unit_block_items(&w, 20, 20, 0) == 0 && world_unit_block_items(&w, 20, 20, 1) == 0);
+    /* without cryofluid it waits */
+    world_tile(&w, 21, 20)->timer = 850;
+    world_tile(&w, 22, 20)->timer = 750;
+    world_tile(&w, 23, 20)->timer = 650;
+    r->liquid_amount = 0;
+    r->progress = UNIT_FORTRESS + 1;
+    run(600);
+    CHECK(world_factory_progress(&w, 20, 20) == 0 && !alive_of(TEAM_SHARDED, UNIT_SCEPTER));
+    CHECK(reconstructor_upgrade(BLOCK_EXPONENTIAL_RECONSTRUCTOR, UNIT_MEGA) == UNIT_QUAD &&
+          reconstructor_upgrade(BLOCK_EXPONENTIAL_RECONSTRUCTOR, UNIT_QUASAR) == UNIT_VELA &&
+          reconstructor_upgrade(BLOCK_EXPONENTIAL_RECONSTRUCTOR, UNIT_SPIROCT) == UNIT_ARKYID);
+
+    /* research costs over 65535 count in hundreds */
+    flat_world();
+    for (int b = 0; b < BLOCK_COUNT; b++) w.unlocked[b] = 1;
+    w.unlocked[BLOCK_EXPONENTIAL_RECONSTRUCTOR] = 0;
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 150;
+    CHECK(world_research(&w, BLOCK_EXPONENTIAL_RECONSTRUCTOR) == RESEARCH_PROGRESS);
+    CHECK(world_research_left(&w, BLOCK_EXPONENTIAL_RECONSTRUCTOR, ITEM_LEAD) == 92000 - 100 &&
+          w.core_items[ITEM_LEAD] == 50);
+
+    /* the scepter's field gives shield to its side */
+    flat_world();
+    Unit *sc = add_unit(UNIT_SCEPTER, 40, 40), *dg = add_unit(UNIT_DAGGER, 42, 40);
+    sc->target_unit = dg->target_unit = -1;
+    run(SHIELD_FIELD_RELOAD + 1);
+    printf("  escudo del dagger junto al scepter: %d\n", dg->shield);
+    CHECK(dg->shield >= SHIELD_FIELD_AMOUNT && sc->shield >= SHIELD_FIELD_AMOUNT);
+
+    /* the vela's laser burns a crux dagger in front of it */
+    flat_world();
+    w.spawn_x = 60; w.spawn_y = 30;
+    Unit *v = add_unit(UNIT_VELA, 30, 30);
+    v->team = TEAM_SHARDED;
+    v->angle = 0;
+    Unit *e = add_unit(UNIT_MACE, 38, 30);
+    for (t = 0; t < 400 && e->alive; t++) run(1);
+    printf("  vela contra mace: %d ticks\n", t);
+    CHECK(!e->alive);
+
+    /* the quad's bomb: damage on the ground, our wall around mended */
+    flat_world();
+    give_all();
+    world_tile(&w, 9, 9)->health = 60000;   /* the fortress walks to the core: it must not end the game */
+    CHECK(world_place(&w, BLOCK_THORIUM_WALL_LARGE, 53, 52, 0) == BUILD_OK);
+    world_tile(&w, 53, 52)->health = 1000;   /* the fortress shoots it too */
+    Unit *q = add_unit(UNIT_QUAD, 40, 50);
+    q->team = TEAM_SHARDED;
+    Unit *g = add_unit(UNIT_FORTRESS, 52, 50);
+    int best = 0;
+    for (t = 0; t < 1200 && g->alive; t++) {
+        run(1);
+        if (world_tile(&w, 53, 52)->health > best) best = world_tile(&w, 53, 52)->health;
+    }
+    printf("  quad contra fortress: %d ticks, muro 1000 -> %d\n", t, best);
+    CHECK(!g->alive && best > 1000);
+}
+
 int main(void) {
     printf("sizeof(World) = %u bytes\n", (unsigned)sizeof(World));
     test_generate();
@@ -2496,6 +2581,7 @@ int main(void) {
     test_stack_and_driver();
     test_core_upgrade();
     test_thermal_and_scrap();
+    test_tier4();
     test_drills_and_crafters();
     test_player();
     test_bridge();

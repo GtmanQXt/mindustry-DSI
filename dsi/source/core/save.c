@@ -503,7 +503,7 @@ int save_validate(const World *w) {
         if (w->core_items[i] > CORE_CAPACITY_MAX || (i >= ITEM_COUNT && w->core_items[i])) return 0;
     for (int b = 0; b < BLOCK_COUNT; b++)
         for (int i = 0; i < ITEM_COUNT; i++)
-            if (w->research_done[b][i] > tech_tree[b].cost[i]) return 0;
+            if ((uint32_t)w->research_done[b][i] * RESEARCH_SCALE(b, i) > tech_tree[b].cost[i]) return 0;
     return w->wave >= 0;
 }
 

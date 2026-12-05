@@ -166,6 +166,7 @@ static int construct_gfx(int b, int rot, int part) {
         case BLOCK_ARMORED_CONVEYOR: case BLOCK_DIODE: case BLOCK_CONDUIT: case BLOCK_PULSE_CONDUIT:
         case BLOCK_PLATED_CONDUIT: case BLOCK_GROUND_FACTORY: case BLOCK_AIR_FACTORY:
         case BLOCK_ADDITIVE_RECONSTRUCTOR: case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
+        case BLOCK_EXPONENTIAL_RECONSTRUCTOR:
             return src + (rot & 3) * size * size + part;
         default: return src + part;
     }
@@ -565,6 +566,7 @@ static int generic_variant(World *w, const Tile *t, int x, int y) {
         /* unit blocks: the side the unit leaves by */
         case BLOCK_GROUND_FACTORY: case BLOCK_AIR_FACTORY:
         case BLOCK_ADDITIVE_RECONSTRUCTOR: case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
+        case BLOCK_EXPONENTIAL_RECONSTRUCTOR:
             return o->rot & 3;
         default: return 0;
     }
@@ -714,8 +716,11 @@ const uint8_t *gfx_unit_sprite(int unit_type, int *size_px) {
         SPR_UNIT_DAGGER, SPR_UNIT_CRAWLER, SPR_UNIT_FLARE, SPR_UNIT_ALPHA, SPR_UNIT_MACE, SPR_UNIT_FORTRESS,
         SPR_UNIT_NOVA, SPR_UNIT_PULSAR, SPR_UNIT_QUASAR, SPR_UNIT_ATRAX, SPR_UNIT_SPIROCT, SPR_UNIT_HORIZON,
         SPR_UNIT_ZENITH, SPR_UNIT_MONO, SPR_UNIT_POLY, SPR_UNIT_MEGA, SPR_UNIT_BETA, SPR_UNIT_GAMMA,
+        SPR_UNIT_SCEPTER, SPR_UNIT_VELA, SPR_UNIT_ARKYID, SPR_UNIT_ANTUMBRA, SPR_UNIT_QUAD,
     };
     if (size_px) *size_px = unit_px[unit_type];
+    /* 128 px: four 64x64 quarters one after the other */
+    if (unit_px[unit_type] == 128) return spr_units128[index[unit_type]][0];
     return unit_px[unit_type] == 64 ? spr_units64[index[unit_type]] : spr_units32[index[unit_type]];
 }
 
@@ -787,6 +792,18 @@ void gfx_affine(int index, int *pa, int *pb, int *pc, int *pd) {
     *pb = -s;
     *pc = s;
     *pd = c;
+}
+
+/* A 128 px unit is four 64x64 quarters (q: TL, TR, BL, BR), each an
+ * affine sprite of double size; turned with the unit, a quarter's centre
+ * moves from (+-32, +-32) to (dx, dy) from the unit's centre. The inverse
+ * of gfx_affine()'s matrix maps the texture offset to the screen. */
+void gfx_quarter_offset(int angle, int q, int *dx, int *dy) {
+    int theta = gfx_rotation_index(angle) * 256 / GFX_ROTATIONS - 64;
+    int c = trig_cos(theta), s = trig_sin(theta);
+    int tx = q & 1 ? 32 : -32, ty = q & 2 ? 32 : -32;
+    *dx = (c * tx + s * ty) / TRIG_ONE;
+    *dy = (-s * tx + c * ty) / TRIG_ONE;
 }
 
 /* Corner brackets like the original placement cursor. `out` receives

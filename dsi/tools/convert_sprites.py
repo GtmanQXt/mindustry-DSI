@@ -171,6 +171,7 @@ GENERIC = [
     ("SCRAP_WALL_LARGE", 2, [[f"scrap-wall-large{v}"] for v in range(1, 5)]),
     ("SCRAP_WALL_HUGE", 3, [[f"scrap-wall-huge{v}"] for v in range(1, 4)]),
     ("SCRAP_WALL_GIGANTIC", 4, [["scrap-wall-gigantic"]]),
+    ("EXPONENTIAL_RECONSTRUCTOR", 7, "unit:exponential-reconstructor:reconstructor"),
 ]
 DRIVER_ANGLES = 16
 # Drills (sprite, size, item region): the item region is drawn in the marker
@@ -231,7 +232,13 @@ BULLETS = [("basic", "eac1a8", "d39169", 7, 9),     # duo copper: copperAmmoFron
            ("basic", "ffffff", "f3e979", 4, 4),    # foreshadow: never drawn (an instant rail)
            ("shell", "fff8e8", "f9c27a", 11, 13),  # mass driver: MassDriverBolt (sprite "shell")
            ("bolt", "ffd27e", None, 0, 0),         # beta: as the alpha's
-           ("bolt", "ffd27e", None, 0, 0)]         # gamma
+           ("bolt", "ffd27e", None, 0, 0),         # gamma
+           ("basic", "fff8e8", "f9c27a", 11, 20),  # scepter (Pal.bulletYellow / bulletYellowBack)
+           ("basic", "fff8e8", "f9c27a", 5, 20),   # scepter mounts (4.5 x 35, shorter here)
+           ("shell", "bf92f9", "6d56bf", 12, 12),  # arkyid: Pal.sapBullet / sapBulletBack
+           ("missile", "fff8e8", "f9c27a", 8, 8),  # antumbra
+           ("basic", "fff8e8", "f9c27a", 12, 18),  # antumbra
+           ("shell", "ffffff", "98ffa9", 12, 12)]  # quad: large-bomb, Pal.heal
 TEAM_CRUX = "f25555"
 UNIT_PX = 32       # sprite canvas for units / turret heads (rotated by the DS hardware)
 # Units in UnitTypeId order (content.h), at rest and facing up, in the
@@ -257,7 +264,15 @@ UNITS = [("dagger", 32, "mech", [("large-weapon", 4, 2)], False),
          ("poly", 32, "air", [("poly-weapon", 3.75, -2.5)], True),
          ("mega", 64, "air", [("heal-weapon-mount", 8, -6), ("heal-weapon-mount", 4, 5)], True),
          ("beta", 32, "air-under", [("small-mount-weapon", 3, 1)], True),
-         ("gamma", 32, "air-under", [("small-mount-weapon", 1, 2)], True)]
+         ("gamma", 32, "air-under", [("small-mount-weapon", 1, 2)], True),
+         # tier 4: 128 px, drawn with four 64x64 hardware sprites
+         ("scepter", 128, "mech", [("scepter-weapon", 16, 1), ("scepter-mount", 8.5, 6), ("scepter-mount", 8.5, -7)], True),
+         ("vela", 128, "mech", [("repair-beam-weapon-center-large", 11, -7.5)], True),
+         ("arkyid", 128, "legs6", [("spiroct-weapon", 4, 8), ("spiroct-weapon", 9, 6), ("spiroct-weapon", 14, 0),
+                                   ("large-purple-mount", 9, -7)], True),
+         ("antumbra", 128, "air", [("missiles-mount", 17, 8), ("missiles-mount", 17, -8), ("large-bullet-mount", 10, 2)],
+          True),
+         ("quad", 128, "air", [], True)]
 # rotating turret heads: 32x32 sprites (1x1 and 2x2 turrets), 64x64 (3x3)
 HEADS32 = ["duo", "scatter", "hail", "scorch", "arc", "lancer", "parallax", "segment", "salvo", "swarmer", "wave",
            "repair-point", "repair-turret"]
@@ -1062,6 +1077,9 @@ def main():
     nitems = len(ITEMS)
     units32 = [im for im, u in zip(imgs["units"], UNITS) if u[1] == 32]
     units64 = [im for im, u in zip(imgs["units"], UNITS) if u[1] == 64]
+    # 128 px units: four 64x64 quarters (top left, top right, bottom left, bottom right)
+    units128 = [[im.crop((qx, qy, qx + 64, qy + 64)) for qy in (0, 64) for qx in (0, 64)]
+                for im, u in zip(imgs["units"], UNITS) if u[1] == 128]
     ngeneric = len(flatten(imgs["generic"]))
     arrays = [
         ("spr_floor", [len(FLOORS), FLOOR_VARIANTS, len(ORES), 256], conv(imgs["floor"])),
@@ -1103,6 +1121,7 @@ def main():
         ("spr_beams", [len(BEAMS), UNIT_PX * UNIT_PX], conv(imgs["beams"])),
         ("spr_units32", [len(units32), 32 * 32], conv(units32)),
         ("spr_units64", [len(units64), 64 * 64], conv(units64)),
+        ("spr_units128", [len(units128), 4, 64 * 64], conv(units128)),
         ("spr_bullets", [len(imgs["bullets"]), BULLET_PX * BULLET_PX], conv(imgs["bullets"])),
         ("spr_fx_explosion", [FX_EXPLOSION_FRAMES, 64 * 64], conv(imgs["fx_explosion"])),
         ("spr_fx_hit", [FX_HIT_FRAMES, 16 * 16], conv(imgs["fx_hit"])),
@@ -1138,14 +1157,11 @@ def main():
     h.append(f"#define SPR_PAL_TEAM {SPR_PAL_TEAM}   /* 4 team colours, sharded; their crux ones: */\n")
     h.append("#define SPR_TEAM_CRUX_COLORS { " +
              ", ".join(f"0x{bgr15(c):04x}" for c in TEAM_CRUX_COLORS) + " }\n")
-    h.append("/* units, in UnitTypeId order: index in spr_units32 or spr_units64 */\n")
-    k32 = k64 = 0
+    h.append("/* units, in UnitTypeId order: index in spr_units32, spr_units64 or spr_units128 */\n")
+    k = {32: 0, 64: 0, 128: 0}
     for name, px, *_ in UNITS:
-        h.append(f"#define SPR_UNIT_{name.upper().replace('-', '_')} {k32 if px == 32 else k64}   /* {px} px */\n")
-        if px == 32:
-            k32 += 1
-        else:
-            k64 += 1
+        h.append(f"#define SPR_UNIT_{name.upper().replace('-', '_')} {k[px]}   /* {px} px */\n")
+        k[px] += 1
     h.append("#define SPR_UNIT_PX_LIST { " + ", ".join(str(u[1]) for u in UNITS) + " }\n")
     for i, name in enumerate(HEADS32):
         h.append(f"#define SPR_HEAD32_{name.upper().replace('-', '_')} {i}\n")

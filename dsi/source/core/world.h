@@ -86,7 +86,7 @@ typedef struct {
     uint8_t state;        /* miner: 1 = taking its items to the core */
     uint8_t stuck;        /* ticks without moving (ground units) */
     uint16_t timer;       /* mining x10, building progress */
-    uint16_t pad;
+    uint8_t reload3, reload4; /* the third and fourth weapons */
 } Unit;
 _Static_assert(MAX_UNITS <= 96, "Bullet.hit has 96 bits");
 
@@ -450,6 +450,7 @@ int world_unit_type_count(const World *w, TeamId team, int type);
  * next plan of a factory (UnitFactory.configure) returns the new unit or
  * -1 if (x,y) is not a factory */
 int world_factory_unit(const World *w, int x, int y);
+int world_unit_block_items(World *w, int x, int y, int slot);   /* items in a unit block's slot */
 int world_factory_progress(const World *w, int x, int y);
 int world_factory_next_plan(World *w, int x, int y);
 

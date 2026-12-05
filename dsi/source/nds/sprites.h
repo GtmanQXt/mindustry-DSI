@@ -31,7 +31,7 @@
 #define SPR_PAL_FIRST 11   /* first colour of the sprites */
 #define SPR_PAL_TEAM 7   /* 4 team colours, sharded; their crux ones: */
 #define SPR_TEAM_CRUX_COLORS { 0x295e, 0x2914, 0x295e, 0x2117 }
-/* units, in UnitTypeId order: index in spr_units32 or spr_units64 */
+/* units, in UnitTypeId order: index in spr_units32, spr_units64 or spr_units128 */
 #define SPR_UNIT_DAGGER 0   /* 32 px */
 #define SPR_UNIT_CRAWLER 1   /* 32 px */
 #define SPR_UNIT_FLARE 2   /* 32 px */
@@ -50,7 +50,12 @@
 #define SPR_UNIT_MEGA 3   /* 64 px */
 #define SPR_UNIT_BETA 12   /* 32 px */
 #define SPR_UNIT_GAMMA 13   /* 32 px */
-#define SPR_UNIT_PX_LIST { 32, 32, 32, 32, 32, 32, 32, 32, 64, 32, 64, 32, 64, 32, 32, 64, 32, 32 }
+#define SPR_UNIT_SCEPTER 0   /* 128 px */
+#define SPR_UNIT_VELA 1   /* 128 px */
+#define SPR_UNIT_ARKYID 2   /* 128 px */
+#define SPR_UNIT_ANTUMBRA 3   /* 128 px */
+#define SPR_UNIT_QUAD 4   /* 128 px */
+#define SPR_UNIT_PX_LIST { 32, 32, 32, 32, 32, 32, 32, 32, 64, 32, 64, 32, 64, 32, 32, 64, 32, 32, 128, 128, 128, 128, 128 }
 #define SPR_HEAD32_DUO 0
 #define SPR_HEAD32_SCATTER 1
 #define SPR_HEAD32_HAIL 2
@@ -233,7 +238,9 @@
 #define SPR_GEN_SCRAP_WALL_HUGE_VARIANTS 3
 #define SPR_GEN_SCRAP_WALL_GIGANTIC 1324
 #define SPR_GEN_SCRAP_WALL_GIGANTIC_VARIANTS 1
-#define SPR_GENERIC 1340
+#define SPR_GEN_EXPONENTIAL_RECONSTRUCTOR 1340
+#define SPR_GEN_EXPONENTIAL_RECONSTRUCTOR_VARIANTS 4
+#define SPR_GENERIC 1536
 /* spr_ui_icons: 16x16 masks (1 = icon) */
 #define SPR_UI_TURRET 0
 #define SPR_UI_PRODUCTION 1
@@ -263,7 +270,7 @@ extern const uint8_t spr_hot_floor[3][3][256];
 extern const uint8_t spr_rock[2][256];
 extern const uint8_t spr_conveyor[4][7][4][256];
 extern const uint8_t spr_ticonveyor[4][7][4][256];
-extern const uint8_t spr_generic[1340][256];
+extern const uint8_t spr_generic[1536][256];
 extern const uint8_t spr_router[256];
 extern const uint8_t spr_junction[256];
 extern const uint8_t spr_sorter[17][256];
@@ -296,7 +303,8 @@ extern const uint8_t spr_heads64[7][4096];
 extern const uint8_t spr_beams[12][1024];
 extern const uint8_t spr_units32[14][1024];
 extern const uint8_t spr_units64[4][4096];
-extern const uint8_t spr_bullets[49][256];
+extern const uint8_t spr_units128[5][4][4096];
+extern const uint8_t spr_bullets[55][256];
 extern const uint8_t spr_fx_explosion[8][4096];
 extern const uint8_t spr_fx_hit[4][256];
 extern const uint8_t spr_rubble1[4][256];
