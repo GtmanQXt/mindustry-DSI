@@ -51,7 +51,6 @@ static int rubble_next;
 static uint32_t frames;
 static uint8_t flash[MAX_UNITS];
 static u16 *vram_explosion[SPR_FX_EXPLOSION_FRAMES], *vram_hit[SPR_FX_HIT_FRAMES];
-static u16 *vram_white[UNIT_TYPE_COUNT];
 static u16 *decals;
 static uint32_t last_played[MSL_NSAMPS];
 
@@ -72,14 +71,6 @@ void fx_init(u16 *decal_map) {
     for (int i = 0; i < BEAM_KINDS; i++) {
         vram_beam[i] = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
         vram_copy(vram_beam[i], gfx_beam_sprite(i), 32 * 32);
-    }
-    /* white silhouettes for the hit flash */
-    static u8 white[SPR_UNIT_PX * SPR_UNIT_PX];
-    for (int t = 0; t < UNIT_TYPE_COUNT; t++) {
-        const uint8_t *src = gfx_unit_sprite(t);
-        for (int i = 0; i < SPR_UNIT_PX * SPR_UNIT_PX; i++) white[i] = src[i] ? SPR_PAL_WHITE : 0;
-        vram_white[t] = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
-        vram_copy(vram_white[t], white, sizeof(white));
     }
 
     mmInitDefaultMem((mm_addr)soundbank_bin);
@@ -185,6 +176,9 @@ void fx_event(const WorldEvent *e, int cam_x, int cam_y) {
                          (uint8_t)(e->arg < BEAM_KINDS ? e->arg : 0), 1 };
             break;
         }
+        case EV_UNIT_CREATED:   /* a unit leaves its factory */
+            spawn(FX_HIT, px, py, 0);
+            break;
         case EV_HEAL:
             /* MendProjector: a flash on the mender (Fx.healWaveDynamic) */
             spawn(FX_HIT, px, py, 0);
@@ -249,8 +243,8 @@ int fx_draw(int id, int max, int cam_x, int cam_y) {
     return id;
 }
 
-u16 *fx_unit_gfx(int unit_index, int unit_type, u16 *normal) {
-    return unit_index < MAX_UNITS && flash[unit_index] ? vram_white[unit_type] : normal;
+int fx_unit_flash(int unit_index) {
+    return unit_index < MAX_UNITS && flash[unit_index];
 }
 
 /* decal map: 64x32 hardware tiles, like the other backgrounds */

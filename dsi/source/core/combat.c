@@ -4,9 +4,11 @@
  * Port (simplified, integer-only) of these parts of the original
  * https://github.com/Anuken/Mindustry (GPLv3):
  *   ai/Pathfinder.java (costGround, flow field)  -> flow_update()
- *   ai/types/GroundAI.java                       -> dagger_update()
+ *   ai/types/GroundAI.java                       -> ground_update()
  *   ai/types/SuicideAI.java                      -> crawler_update()
- *   ai/types/FlyingAI.java (circleAttack)        -> flare_update()
+ *   ai/types/FlyingAI.java (circleAttack)        -> flying_update()
+ *   ai/types/MinerAI, BuilderAI, RepairAI        -> miner/builder/repair_update()
+ *   entities/comp/WeaponsComp, type/Weapon       -> weapons_update()
  *   entities/comp/MinerComp.java                 -> player_mine()
  *   entities/Damage.java (damage, tileDamage)    -> explode()
  *   content/UnitTypes.java                       -> unit_defs in content.c
@@ -15,8 +17,9 @@
  *   entities/bullet/FlakBulletType.java, ArtilleryBulletType.java -> bullet_update()
  *   game/Waves.java, ai/WaveSpawner.java         -> spawn_wave()
  *
- * Simplifications: no target leading or homing, no unit legs or knockback,
- * units only avoid each other with a simple push.
+ * Simplifications: legs are a cost field, not real legs; healing lasers and
+ * lightning of our units only hurt enemies; units only avoid each other
+ * with a simple push.
  *
  * This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.
  */
@@ -34,7 +37,10 @@ static int rnd(World *w, int n) { /* 0..n-1 */
     return (int)((w->rng >> 16) % (uint32_t)n);
 }
 
-static void lightning(World *w, int32_t x, int32_t y, int angle, int damage, int length, int hits, int pierce_cap);
+static void lightning(World *w, int team, int32_t x, int32_t y, int angle, int damage, int length, int hits, int pierce_cap,
+                      BeamKind beam);
+static void line_damage(World *w, int team, int32_t x, int32_t y, int angle, int32_t length, int damage,
+                        int hits, int cap, int32_t width);
 
 static int is_building(const Tile *t) {
     return t && t->block != BLOCK_AIR && t->block != BLOCK_ROCK && t->block != BLOCK_SPAWN;
@@ -67,13 +73,14 @@ static int angle_diff(int a, int b) {
 /* Path field (Pathfinder.costGround): cost of walking to the core.    */
 /* ------------------------------------------------------------------ */
 
+/* Pathfinder.costGround for the enemy: our buildings can be walked
+ * "through" by destroying them */
 static int tile_cost(World *w, int x, int y) {
     Tile *t = world_tile(w, x, y);
     if (!t || t->block == BLOCK_ROCK || floor_defs[t->floor].deep) return -1;
     int cost = 1;
     if (floor_defs[t->floor].liquid) cost += 2;   /* Pathfinder: wet floors cost more */
     if (world_solid(w, x, y)) {
-        /* enemy buildings can be walked "through" by destroying them */
         int ox, oy;
         world_origin(w, x, y, &ox, &oy);
         cost += 1 + world_tile(w, ox, oy)->health / 20;
@@ -83,6 +90,28 @@ static int tile_cost(World *w, int x, int y) {
         if (!n || n->block == BLOCK_ROCK) { cost += 2; break; } /* nearSolid */
     }
     return cost;
+}
+
+/* costGround for our units: our own solid buildings are in the way (doors
+ * are teamPassable) */
+static int tile_cost_ally(World *w, int x, int y) {
+    Tile *t = world_tile(w, x, y);
+    if (!t || t->block == BLOCK_ROCK || floor_defs[t->floor].deep) return -1;
+    if (block_defs[t->block].solid && !block_is_door(t->block)) return -1;
+    int cost = 1;
+    if (floor_defs[t->floor].liquid) cost += 2;
+    for (int d = 0; d < 4; d++) {
+        Tile *n = world_tile(w, x + dir_dx[d], y + dir_dy[d]);
+        if (!n || n->block == BLOCK_ROCK) { cost += 2; break; }
+    }
+    return cost;
+}
+
+/* Pathfinder.costLegs: over buildings and deep water, round the rocks */
+static int tile_cost_legs(World *w, int x, int y) {
+    Tile *t = world_tile(w, x, y);
+    if (!t || t->block == BLOCK_ROCK) return -1;
+    return 1 + (floor_defs[t->floor].deep ? 6 : 0) + (block_defs[t->block].solid ? 5 : 0);
 }
 
 /* Dijkstra with a bucket queue (Dial's algorithm): edge costs are small
@@ -99,6 +128,11 @@ static uint16_t ent_node[POOL];
 static int16_t ent_next[POOL];   /* POOL < 32768 */
 static int pool_used;
 
+/* the other fields (Pathfinder's flow fields per team and cost type), not
+ * saved: made again with w->flow */
+enum { FIELD_LEGS = 0, FIELD_ALLY, FIELD_ALLY_LEGS, FIELDS };
+static uint16_t fields[FIELDS][NTILES];
+
 static void push(int node, uint32_t d) {
     int b = (int)(d % BUCKETS);
     ent_node[pool_used] = (uint16_t)node;
@@ -107,17 +141,22 @@ static void push(int node, uint32_t d) {
     pool_used++;
 }
 
-static void flow_update(World *w) {
+/* targets: the core (enemies) or the spawn (our units) */
+static void flow_field(World *w, uint16_t *out, int (*cost_fn)(World *, int, int), int to_spawn) {
     for (int i = 0; i < NTILES; i++) {
         dist[i] = UINT32_MAX;
-        int c = tile_cost(w, i % WORLD_W, i / WORLD_W);
+        int c = cost_fn(w, i % WORLD_W, i / WORLD_W);
         cost[i] = (int16_t)(c >= BUCKETS ? BUCKETS - 1 : c);
     }
     for (int b = 0; b < BUCKETS; b++) bucket_head[b] = -1;
     pool_used = 0;
     int pending = 0;
     for (int i = 0; i < NTILES; i++)
-        if (w->tiles[i].block == BLOCK_CORE) { dist[i] = 0; push(i, 0); pending++; }
+        if (to_spawn ? i == w->spawn_y * WORLD_W + w->spawn_x : w->tiles[i].block == BLOCK_CORE) {
+            dist[i] = 0;
+            push(i, 0);
+            pending++;
+        }
 
     for (uint32_t d = 0; pending > 0; d++) {
         int b = (int)(d % BUCKETS);
@@ -132,7 +171,7 @@ static void flow_update(World *w) {
                     int nx = x + dir_dx[k], ny = y + dir_dy[k];
                     if (nx < 0 || ny < 0 || nx >= WORLD_W || ny >= WORLD_H) continue;
                     int m = ny * WORLD_W + nx;
-                    if (cost[m] < 0 || w->tiles[m].block == BLOCK_CORE) continue;
+                    if (cost[m] < 0 || (!to_spawn && w->tiles[m].block == BLOCK_CORE)) continue;
                     uint32_t nd = d + (uint32_t)cost[m];
                     if (nd < dist[m] && pool_used < POOL) {
                         dist[m] = nd;
@@ -145,8 +184,36 @@ static void flow_update(World *w) {
         }
     }
     for (int i = 0; i < NTILES; i++)
-        w->flow[i] = dist[i] >= FLOW_IMPASSABLE ? FLOW_IMPASSABLE : (uint16_t)dist[i];
+        out[i] = dist[i] >= FLOW_IMPASSABLE ? FLOW_IMPASSABLE : (uint16_t)dist[i];
+}
+
+static uint8_t fields_wanted;   /* fields some unit used since they were made */
+
+static void flow_update(World *w) {
+    flow_field(w, w->flow, tile_cost, 0);
+    /* the others only while some unit walks them (most games have no legs
+     * and few units of ours on the ground) */
+    if (fields_wanted & (1 << FIELD_LEGS)) flow_field(w, fields[FIELD_LEGS], tile_cost_legs, 0);
+    if (fields_wanted & (1 << FIELD_ALLY)) flow_field(w, fields[FIELD_ALLY], tile_cost_ally, 1);
+    if (fields_wanted & (1 << FIELD_ALLY_LEGS)) flow_field(w, fields[FIELD_ALLY_LEGS], tile_cost_legs, 1);
     w->flow_dirty = 0;
+}
+
+/* the field a unit walks: made the first time it is asked for */
+static uint16_t *unit_field(World *w, const Unit *u) {
+    int legs = unit_defs[u->type].legs;
+    if (u->team == TEAM_CRUX && !legs) return w->flow;
+    int f = u->team == TEAM_CRUX ? FIELD_LEGS : legs ? FIELD_ALLY_LEGS : FIELD_ALLY;
+    if (!(fields_wanted & (1 << f))) {
+        fields_wanted |= (uint8_t)(1 << f);
+        flow_field(w, fields[f], f == FIELD_ALLY ? tile_cost_ally : tile_cost_legs, f != FIELD_LEGS);
+    }
+    return fields[f];
+}
+
+static uint16_t field_at(const uint16_t *field, int x, int y) {
+    if (x < 0 || y < 0 || x >= WORLD_W || y >= WORLD_H) return FLOW_IMPASSABLE;
+    return field[y * WORLD_W + x];
 }
 
 static uint16_t flow_at(World *w, int x, int y) {
@@ -217,6 +284,7 @@ static void spawn_player(World *w) {
     u->y = w->core_y * SUB_PER_TILE + HALF_TILE;
     u->angle = 64;
     u->target_x = u->target_y = u->target_unit = -1;
+    u->task_x = u->task_y = -1;
     w->goal_x = u->x;
     w->goal_y = u->y;
     w->stack_amount = 0;
@@ -225,6 +293,7 @@ static void spawn_player(World *w) {
 
 void combat_init(World *w, uint32_t seed) {
     w->rng = seed | 1;
+    fields_wanted = 0;
     memset(w->units, 0, sizeof(w->units));
     memset(w->bullets, 0, sizeof(w->bullets));
     w->wave = 0;
@@ -271,6 +340,9 @@ void combat_init(World *w, uint32_t seed) {
 /* Targets                                                             */
 /* ------------------------------------------------------------------ */
 
+static int is_flying(const Unit *u) { return unit_defs[u->type].flying; }
+static int hits_unit(int hits, const Unit *u) { return hits & (is_flying(u) ? HITS_AIR : HITS_GROUND); }
+
 static int building_center(World *w, int x, int y, int32_t *cx, int32_t *cy, int *size) {
     Tile *t = world_tile(w, x, y);
     if (!is_building(t)) return 0;
@@ -285,7 +357,7 @@ static int building_center(World *w, int x, int y, int32_t *cx, int32_t *cy, int
 static void clear_target(Unit *u) { u->target_x = u->target_y = u->target_unit = -1; }
 
 /* Position and size (sub) of what a unit is aiming at; 0 when it has none
- * or it no longer exists. */
+ * or it no longer exists. Our units aim at buildings only to heal them. */
 static int target_pos(World *w, Unit *u, int32_t *x, int32_t *y, int *size) {
     if (u->target_unit >= 0) {
         Unit *t = &w->units[u->target_unit];
@@ -301,18 +373,19 @@ static int target_pos(World *w, Unit *u, int32_t *x, int32_t *y, int *size) {
     return 0;
 }
 
-/* Units.closestTarget(): the closest enemy unit within range, otherwise
- * the closest building (the player has no enemy buildings to shoot). */
-static int find_target(World *w, Unit *u, int32_t range, int under_bullets) {
+/* Units.closestTarget(): the closest enemy unit within range that the unit
+ * can hurt (`hits`), otherwise the closest building (only the enemy has
+ * buildings to shoot at). */
+static int find_target(World *w, Unit *u, int32_t range, int under_bullets, int hits) {
     int32_t best = range * range;
     clear_target(u);
     for (int i = 0; i < MAX_UNITS; i++) {
         Unit *o = &w->units[i];
-        if (!o->alive || o->team == u->team) continue;
+        if (!o->alive || o->team == u->team || !hits_unit(hits, o)) continue;
         int32_t d = dist2(u->x, u->y, o->x, o->y);
         if (d < best) { best = d; u->target_unit = (int8_t)i; }
     }
-    if (u->target_unit >= 0 || u->team == TEAM_SHARDED) return u->target_unit >= 0;
+    if (u->target_unit >= 0 || u->team == TEAM_SHARDED || !(hits & HITS_GROUND)) return u->target_unit >= 0;
 
     int r = range / SUB_PER_TILE + 1;
     int ux = u->x / SUB_PER_TILE, uy = u->y / SUB_PER_TILE;
@@ -331,6 +404,35 @@ static void target_core(World *w, Unit *u) {
     clear_target(u);
     u->target_x = (int8_t)w->core_x;
     u->target_y = (int8_t)w->core_y;
+}
+
+/* BlockFlag targets of flying units (UnitType.targetFlags): the closest of
+ * our buildings of a kind, anywhere. Horizon: factories (crafters and unit
+ * factories); zenith: storage and batteries. */
+static int flagged(int block, int type) {
+    if (type == UNIT_HORIZON)
+        return crafter_def(block) || factory_def(block) || reconstructor_def(block) || separator_def(block) ||
+               block == BLOCK_GRAPHITE_PRESS || block == BLOCK_SILICON_SMELTER;
+    if (type == UNIT_ZENITH) return storage_capacity(block) || battery_capacity(block);
+    return 0;
+}
+
+static int target_flag(World *w, Unit *u) {
+    int32_t best = INT32_MAX;
+    int bx = -1, by = -1;
+    for (int y = 0; y < WORLD_H; y++)
+        for (int x = 0; x < WORLD_W; x++) {
+            Tile *t = &w->tiles[y * WORLD_W + x];
+            if (t->block == BLOCK_AIR || t->part != 0 || !flagged(t->block, u->type)) continue;
+            int32_t half = block_defs[t->block].size * HALF_TILE;
+            int32_t d = dist2(u->x, u->y, x * SUB_PER_TILE + half, y * SUB_PER_TILE + half);
+            if (d < best) { best = d; bx = x; by = y; }
+        }
+    if (bx < 0) return 0;
+    clear_target(u);
+    u->target_x = (int8_t)bx;
+    u->target_y = (int8_t)by;
+    return 1;
 }
 
 /* ------------------------------------------------------------------ */
@@ -378,8 +480,15 @@ static void kill_unit(World *w, Unit *u) {
     else world_emit(EV_UNIT_DIED, u->x, u->y, u->type, 0);
 }
 
+/* Damage.applyArmor(): armor comes off every hit, but at least
+ * minArmorDamage (a tenth) is left; then the shield takes it first */
 static void damage_unit(World *w, Unit *u, int damage) {
     if (!u->alive) return;
+    int armor = unit_defs[u->type].armor;
+    if (armor && damage > 0) {
+        int min = (damage + 5) / 10;
+        damage = damage - armor > min ? damage - armor : min;
+    }
     if (u->shield > 0) {
         int absorbed = damage < u->shield ? damage : u->shield;
         u->shield = (int16_t)(u->shield - absorbed);
@@ -388,6 +497,36 @@ static void damage_unit(World *w, Unit *u, int damage) {
     u->health = (int16_t)(u->health - damage);
     world_emit(EV_UNIT_HIT, u->x, u->y, (int)(u - w->units), 0);
     if (u->health <= 0) kill_unit(w, u);
+}
+
+static void heal_unit(Unit *u, int amount) {
+    int max = unit_defs[u->type].health;
+    int h = u->health + amount;
+    u->health = (int16_t)(h > max ? max : h);
+}
+
+/* healPercent: a building of ours gets back a share of its health */
+static int heal_building(World *w, int x, int y, int percent_x10) {
+    Tile *t = world_tile(w, x, y);
+    if (!is_building(t)) return 0;
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    Tile *o = world_tile(w, ox, oy);
+    int max = block_defs[o->block].health;
+    if (!max || o->health >= max) return 0;
+    int h = o->health + max * percent_x10 / 1000;
+    if (h == o->health) h++;
+    o->health = (uint16_t)(h > max ? max : h);
+    return 1;
+}
+
+static int building_damaged(World *w, int x, int y) {
+    Tile *t = world_tile(w, x, y);
+    if (!is_building(t) || t->block == BLOCK_CORE || !block_defs[t->block].health) return 0;
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    Tile *o = world_tile(w, ox, oy);
+    return o->health < block_defs[o->block].health;
 }
 
 /* Damage.tileDamage(): rays from the centre; every building hit takes the
@@ -412,6 +551,7 @@ static void tile_damage(World *w, int cx, int cy, int32_t radius, int damage100)
     static int32_t damages[2 * SPLASH_MAX_R + 1][2 * SPLASH_MAX_R + 1];
     memset(damages, 0, sizeof(damages));
     int rad_x2 = radius * 2 / SUB_PER_TILE;              /* radius in half tiles */
+    if (rad_x2 < 1) rad_x2 = 1;
     int32_t r2_x4 = rad_x2 * rad_x2;                     /* radius^2 in quarter tiles */
     int rays = (int)((radius * 2 * 314 / 100 + SUB_PER_TILE - 1) / SUB_PER_TILE) + 1;
     for (int i = 0; i <= rays; i++) {
@@ -507,12 +647,16 @@ static void bullet_frag(World *w, Bullet *b) {
                             20 + rnd(w, 81));
 }
 
-/* Bullet.hit(): the hit effect, the splash damage and the fragments */
+/* Bullet.hit(): the hit effect, the splash damage (enemy shells also hurt
+ * our buildings: Damage.damage with ground = true) and the fragments */
 static void bullet_hit(World *w, Bullet *b) {
     const BulletType *bt = &bullet_types[b->type];
     world_emit(EV_HIT, b->x, b->y, bt->splash_damage ? 1 : 0, 0);
-    if (bt->splash_damage)
+    if (bt->splash_damage) {
         splash_units(w, b->x, b->y, b->team, bt->splash_radius, bt->splash_damage, bt->splash_hits);
+        if (b->team == TEAM_CRUX && (bt->splash_hits & HITS_GROUND))
+            tile_damage(w, b->x / SUB_PER_TILE, b->y / SUB_PER_TILE, bt->splash_radius, bt->splash_damage * 100);
+    }
     if (bt->frag) bullet_frag(w, b);
 }
 
@@ -547,6 +691,7 @@ static void bullet_home(World *w, Bullet *b, const BulletType *bt) {
 }
 
 static int tile_walkable(World *w, int x, int y);
+static int unit_can_stand(World *w, const Unit *u, int32_t x, int32_t y);
 
 /* BulletType.knockback: impulse(knockback * 80) on a unit of mass
  * hitSize^2 * pi, which its drag (about 0.3) stops: a shove of
@@ -558,8 +703,7 @@ static void knock_back(World *w, Unit *u, const Bullet *b, const BulletType *bt)
     if (hs < 4) hs = 4;
     int32_t dist = WU(1) * bt->knockback * 800 / (hs * hs * 314 * 3);
     int32_t nx = u->x + b->vx * dist / speed, ny = u->y + b->vy * dist / speed;
-    if (nx < 0 || ny < 0 || nx >= MAP_W_SUB || ny >= MAP_H_SUB) return;
-    if (!unit_defs[u->type].flying && !tile_walkable(w, nx / SUB_PER_TILE, ny / SUB_PER_TILE)) return;
+    if (!unit_can_stand(w, u, nx, ny)) return;
     u->x = nx;
     u->y = ny;
 }
@@ -597,12 +741,14 @@ static void bullet_update(World *w, Bullet *b) {
         int r = bt->hit_size ? unit_defs[u->type].hit_size / 2 + bt->hit_size / 2 : hit_radius(u);
         if (dist2(u->x, u->y, b->x, b->y) >= r * r) continue;
         if (bt->pierce) {
-            uint32_t *mask = i < 32 ? &b->hit_lo : &b->hit_hi;
+            uint32_t *mask = &b->hit[i >> 5];
             uint32_t bit = 1u << (i & 31);
             if (*mask & bit) continue;
             *mask |= bit;
             damage_unit(w, u, bt->damage);
             world_emit(EV_HIT, b->x, b->y, 0, 0);
+            /* pierceCap: it stops after that many */
+            if (bt->pierce_cap && ++b->pierced >= bt->pierce_cap) { b->alive = 0; return; }
             continue;
         }
         b->alive = 0;
@@ -611,38 +757,52 @@ static void bullet_update(World *w, Bullet *b) {
         bullet_hit(w, b);
         return;
     }
-    if (b->team == TEAM_CRUX) {
-        /* ForceProjector: the shield takes the bullet */
-        if (world_shield_absorb(w, b->x, b->y, bt->damage)) {
-            world_emit(EV_HIT, b->x, b->y, 0, 0);
-            b->alive = 0;
-            return;
-        }
+    if (b->team == TEAM_SHARDED) {
+        /* collidesTeam: healing bullets mend our damaged buildings */
+        if (!bt->heal) return;
         int tx = b->x / SUB_PER_TILE, ty = b->y / SUB_PER_TILE;
         Tile *t = world_tile(w, tx, ty);
-        if (is_building(t) && t->block != BLOCK_SHOCK_MINE &&
-            (!block_defs[t->block].under_bullets || (tx == b->aim_x && ty == b->aim_y))) {
-            world_emit(EV_HIT, b->x, b->y, 0, 0);
-            /* Wall.collision: phase walls send bullets back (chanceDeflect
-             * 10 / damage), surge walls shoot lightning (5%) */
-            if ((t->block == BLOCK_PHASE_WALL || t->block == BLOCK_PHASE_WALL_LARGE) && bt->damage > 0 &&
-                rnd(w, bt->damage * 10) < 100) {
-                b->vx = -b->vx;
-                b->vy = -b->vy;
-                b->team = TEAM_SHARDED;
-                b->life = 0;
-                return;
-            }
-            if ((t->block == BLOCK_SURGE_WALL || t->block == BLOCK_SURGE_WALL_LARGE) && rnd(w, 100) < 5)
-                lightning(w, b->x, b->y, angle_to(b->x, b->y, b->x - b->vx, b->y - b->vy), 20, 17, HITS_GROUND | HITS_AIR, 0);
-            world_damage_building(w, tx, ty, bt->damage);
-            b->alive = 0;
+        if (!is_building(t) || (block_defs[t->block].under_bullets && (tx != b->aim_x || ty != b->aim_y)) ||
+            !building_damaged(w, tx, ty))
+            return;
+        heal_building(w, tx, ty, bt->heal);
+        world_emit(EV_HIT, b->x, b->y, 0, 0);
+        b->alive = 0;
+        return;
+    }
+    /* enemy bullets: the shields of force projectors, then our buildings */
+    if (world_shield_absorb(w, b->x, b->y, bt->damage)) {
+        world_emit(EV_HIT, b->x, b->y, 0, 0);
+        b->alive = 0;
+        return;
+    }
+    if (!bt->hits) return;   /* shells and bombs: only where they stop */
+    int tx = b->x / SUB_PER_TILE, ty = b->y / SUB_PER_TILE;
+    Tile *t = world_tile(w, tx, ty);
+    if (is_building(t) && t->block != BLOCK_SHOCK_MINE &&
+        (!block_defs[t->block].under_bullets || (tx == b->aim_x && ty == b->aim_y))) {
+        world_emit(EV_HIT, b->x, b->y, 0, 0);
+        /* Wall.collision: phase walls send bullets back (chanceDeflect
+         * 10 / damage), surge walls shoot lightning (5%) */
+        if ((t->block == BLOCK_PHASE_WALL || t->block == BLOCK_PHASE_WALL_LARGE) && bt->damage > 0 &&
+            rnd(w, bt->damage * 10) < 100) {
+            b->vx = -b->vx;
+            b->vy = -b->vy;
+            b->team = TEAM_SHARDED;
+            b->life = 0;
+            return;
         }
+        if ((t->block == BLOCK_SURGE_WALL || t->block == BLOCK_SURGE_WALL_LARGE) && rnd(w, 100) < 5)
+            lightning(w, TEAM_SHARDED, b->x, b->y, angle_to(b->x, b->y, b->x - b->vx, b->y - b->vy), 20, 17,
+                      HITS_GROUND | HITS_AIR, 0, BEAM_LIGHTNING);
+        world_damage_building(w, tx, ty, bt->damage);
+        b->alive = 0;
+        if (bt->splash_damage || bt->frag) bullet_hit(w, b);
     }
 }
 
 /* ------------------------------------------------------------------ */
-/* Ground units: dagger (GroundAI) and crawler (SuicideAI)             */
+/* Moving: on the ground (mechs), on legs, in the air                  */
 /* ------------------------------------------------------------------ */
 
 static int tile_walkable(World *w, int x, int y) {
@@ -650,20 +810,38 @@ static int tile_walkable(World *w, int x, int y) {
     return t && t->block != BLOCK_ROCK && !floor_defs[t->floor].deep && !world_solid(w, x, y);
 }
 
+/* legs step over buildings and water, not over rocks */
+static int leg_walkable(World *w, int x, int y) {
+    Tile *t = world_tile(w, x, y);
+    return t && t->block != BLOCK_ROCK;
+}
+
+static int unit_can_stand(World *w, const Unit *u, int32_t x, int32_t y) {
+    if (x < 0 || y < 0 || x >= MAP_W_SUB || y >= MAP_H_SUB) return 0;
+    const UnitDef *def = &unit_defs[u->type];
+    if (def->flying) return 1;
+    int tx = x / SUB_PER_TILE, ty = y / SUB_PER_TILE;
+    return def->legs ? leg_walkable(w, tx, ty) : tile_walkable(w, tx, ty);
+}
+
 static int32_t core_cx(World *w) { return w->core_x * SUB_PER_TILE + HALF_TILE; }
 static int32_t core_cy(World *w) { return w->core_y * SUB_PER_TILE + HALF_TILE; }
+static int32_t spawn_cx(World *w) { return w->spawn_x * SUB_PER_TILE + HALF_TILE; }
+static int32_t spawn_cy(World *w) { return w->spawn_y * SUB_PER_TILE + HALF_TILE; }
 
-/* move towards a point by at most `speed`; returns the angle moved in, -1 if none */
-static int step_towards(World *w, Unit *u, int32_t gx, int32_t gy, int speed, int ground) {
+/* move a walking unit towards a point by at most `speed`; returns the
+ * angle moved in, -1 if none */
+static int step_towards(World *w, Unit *u, int32_t gx, int32_t gy, int speed) {
     int32_t dx = gx - u->x, dy = gy - u->y;
     int32_t len = isqrt((uint32_t)(dx * dx + dy * dy));
     if (len == 0) return -1;
-    /* Floor.speedMultiplier: shallow water, tar... slow ground units */
-    if (ground) speed = speed * world_floor_speed(w, u->x / SUB_PER_TILE, u->y / SUB_PER_TILE) / 100;
+    /* Floor.speedMultiplier: shallow water, tar... slow mechs (legs hover) */
+    if (!unit_defs[u->type].legs)
+        speed = speed * world_floor_speed(w, u->x / SUB_PER_TILE, u->y / SUB_PER_TILE) / 100;
     if (speed < 1) speed = 1;
     int32_t step = len < speed ? len : speed;
     int32_t nx = u->x + dx * step / len, ny = u->y + dy * step / len;
-    if (ground && !tile_walkable(w, nx / SUB_PER_TILE, ny / SUB_PER_TILE)) return -1;
+    if (!unit_can_stand(w, u, nx, ny)) return -1;
     u->vx = (int16_t)(nx - u->x);
     u->vy = (int16_t)(ny - u->y);
     u->x = nx;
@@ -671,51 +849,212 @@ static int step_towards(World *w, Unit *u, int32_t gx, int32_t gy, int speed, in
     return angle_to(0, 0, dx, dy);
 }
 
-/* Follow the flow field one step. Returns the angle moved in, -1 if the
- * unit did not move; *blocked_x/y get the building in the way, if any. */
+/* Follow the unit's flow field one step. Returns the angle moved in, -1 if
+ * the unit did not move; *blocked_x/y get the building in the way, if any. */
 static int follow_path(World *w, Unit *u, int *blocked_x, int *blocked_y) {
+    const uint16_t *field = unit_field(w, u);
+    int legs = unit_defs[u->type].legs;
     int tx = u->x / SUB_PER_TILE, ty = u->y / SUB_PER_TILE;
-    int best = flow_at(w, tx, ty), bx = tx, by = ty;
+    int best = field_at(field, tx, ty), bx = tx, by = ty;
     static const int8_t ndx[8] = { 1, 0, -1, 0, 1, -1, -1, 1 };
     static const int8_t ndy[8] = { 0, -1, 0, 1, -1, -1, 1, 1 };
     *blocked_x = *blocked_y = -1;
     for (int i = 0; i < 8; i++) {
         int nx = tx + ndx[i], ny = ty + ndy[i];
         /* diagonals only when both sides are free, so units do not cut corners */
-        if (i >= 4 && (!tile_walkable(w, tx + ndx[i], ty) || !tile_walkable(w, tx, ty + ndy[i])))
+        if (i >= 4 && (legs ? !leg_walkable(w, tx + ndx[i], ty) || !leg_walkable(w, tx, ty + ndy[i])
+                            : !tile_walkable(w, tx + ndx[i], ty) || !tile_walkable(w, tx, ty + ndy[i])))
             continue;
-        int f = flow_at(w, nx, ny);
+        int f = field_at(field, nx, ny);
         if (f < best) { best = f; bx = nx; by = ny; }
     }
     if (bx == tx && by == ty) return -1;
-    if (!tile_walkable(w, bx, by)) {
+    if (!legs && !tile_walkable(w, bx, by)) {
         *blocked_x = bx;
         *blocked_y = by;
         return -1;
     }
-    return step_towards(w, u, bx * SUB_PER_TILE + HALF_TILE, by * SUB_PER_TILE + HALF_TILE,
-                        unit_defs[u->type].speed, 1);
+    return step_towards(w, u, bx * SUB_PER_TILE + HALF_TILE, by * SUB_PER_TILE + HALF_TILE, unit_defs[u->type].speed);
 }
 
-/* fire one gun of a unit at a point; mirrored weapons alternate sides */
-static void fire(World *w, Unit *u, int32_t tx, int32_t ty, int aim_angle) {
+/* moveAt(): the velocity approaches the wanted one by at most
+ * accel * speed per tick, then drag slows it down */
+static void fly(Unit *u, int32_t want_x, int32_t want_y, int accel_x100, int drag_x100) {
+    int32_t speed = unit_defs[u->type].speed;
+    int32_t dx = want_x - u->vx, dy = want_y - u->vy;
+    int32_t len = isqrt((uint32_t)(dx * dx + dy * dy));
+    int32_t max = speed * accel_x100 / 100;
+    if (max < 1) max = 1;
+    if (len > max && len > 0) { dx = dx * max / len; dy = dy * max / len; }
+    int32_t vx = u->vx + dx, vy = u->vy + dy;
+    vx -= vx * drag_x100 / 100;
+    vy -= vy * drag_x100 / 100;
+    u->vx = (int16_t)vx;
+    u->vy = (int16_t)vy;
+    u->x += vx;
+    u->y += vy;
+    /* stay over the map */
+    if (u->x < HALF_TILE) u->x = HALF_TILE;
+    if (u->y < HALF_TILE) u->y = HALF_TILE;
+    if (u->x > MAP_W_SUB - HALF_TILE) u->x = MAP_W_SUB - HALF_TILE;
+    if (u->y > MAP_H_SUB - HALF_TILE) u->y = MAP_H_SUB - HALF_TILE;
+}
+
+/* moveTo(target, circleLength): fly at full speed until `stop` away,
+ * slowing down on arrival */
+static void fly_to(Unit *u, int32_t gx, int32_t gy, int32_t stop) {
     const UnitDef *def = &unit_defs[u->type];
-    int32_t bx = u->x, by = u->y;
-    if (def->gun_x) {
-        int side = u->gun ? 1 : -1;
-        int perp = u->angle - 64;  /* to the right of the facing direction */
-        bx += side * trig_cos(perp) * def->gun_x / TRIG_ONE;
-        by -= side * trig_sin(perp) * def->gun_x / TRIG_ONE;
-        u->gun ^= 1;
-    }
-    int angle = aim_angle >= 0 ? aim_angle : angle_to(bx, by, tx, ty);
-    world_emit(EV_SHOOT, bx, by, u->type, 0);
-    int aim_x = u->target_unit >= 0 ? -1 : u->target_x, aim_y = u->target_unit >= 0 ? -1 : u->target_y;
-    spawn_bullet(w, bx, by, angle, def->bullet, (TeamId)u->team, aim_x, aim_y);
+    int32_t dx = gx - u->x, dy = gy - u->y;
+    int32_t len = isqrt((uint32_t)(dx * dx + dy * dy));
+    int32_t want = len > stop ? (len - stop) / 4 : 0;
+    if (want > def->speed) want = def->speed;
+    int32_t wx = len ? dx * want / len : 0, wy = len ? dy * want / len : 0;
+    fly(u, wx, wy, def->accel, def->drag);
 }
 
-static void dagger_update(World *w, Unit *u) {
-    int32_t range = unit_defs[UNIT_DAGGER].range;
+/* turn towards where it flies when it has no target */
+static void face_motion(Unit *u) {
+    if (u->vx * u->vx + u->vy * u->vy > WU(0.3f) * WU(0.3f))
+        u->angle = turn_towards(u->angle, angle_to(0, 0, u->vx, u->vy), unit_defs[u->type].rotate_speed);
+}
+
+/* ------------------------------------------------------------------ */
+/* Weapons                                                             */
+/* ------------------------------------------------------------------ */
+
+
+/* reach of a weapon: the bullet's speed * lifetime, or its length */
+static int32_t weapon_range(const UnitDef *def, const WeaponDef *wd) {
+    if (wd->kind == WEAPON_BULLET) {
+        const BulletType *bt = &bullet_types[wd->bullet];
+        int32_t r = bt->speed * bt->lifetime;
+        return bt->scale_life && def->range > r ? def->range : r;
+    }
+    if (wd->kind == WEAPON_LIGHTNING) return def->range;
+    return wd->length;
+}
+
+/* SapBulletType: hurts the target if it is within reach of the gun and
+ * gives the shooter sapStrength of the damage as health */
+static void sap(World *w, Unit *u, const WeaponDef *wd, int32_t bx, int32_t by) {
+    int32_t tx, ty;
+    int size = 0;
+    if (!target_pos(w, u, &tx, &ty, &size)) return;
+    int32_t reach = wd->length + size / 2;
+    if (dist2(bx, by, tx, ty) > reach * reach) return;
+    if (u->target_unit >= 0) {
+        Unit *t = &w->units[u->target_unit];
+        int before = t->health;
+        damage_unit(w, t, wd->damage);
+        int dealt = before - (t->alive ? t->health : 0);
+        if (dealt > 0) heal_unit(u, dealt * wd->sap / 100);
+    } else {
+        world_damage_building(w, u->target_x, u->target_y, wd->damage);
+        heal_unit(u, wd->damage * wd->sap / 100);
+    }
+    world_emit_beam(BEAM_SAP, bx, by, tx, ty);
+}
+
+/* one weapon fires from the gun at `side` (-1, 0, 1) */
+static void weapon_shoot(World *w, Unit *u, const WeaponDef *wd, int side, int32_t tx, int32_t ty) {
+    const UnitDef *def = &unit_defs[u->type];
+    int perp = u->angle - 64;  /* to the right of the facing direction */
+    int32_t bx = u->x + trig_cos(u->angle) * wd->y / TRIG_ONE + side * trig_cos(perp) * wd->x / TRIG_ONE;
+    int32_t by = u->y - trig_sin(u->angle) * wd->y / TRIG_ONE - side * trig_sin(perp) * wd->x / TRIG_ONE;
+    int aim = wd->rotate ? angle_to(bx, by, tx, ty) : u->angle;
+    if (!wd->rotate && dist2(bx, by, tx, ty) > WU(4) * WU(4)) aim = angle_to(bx, by, tx, ty);
+    int shots = wd->shots ? wd->shots : 1;
+    int aim_x = u->target_unit >= 0 ? -1 : u->target_x, aim_y = u->target_unit >= 0 ? -1 : u->target_y;
+    world_emit(EV_SHOOT, bx, by, u->type, 0);
+    for (int k = 0; k < shots; k++) {
+        int angle = aim;
+        if (wd->inaccuracy) angle += rnd(w, 2 * wd->inaccuracy + 1) - wd->inaccuracy;
+        angle &= 255;
+        switch (wd->kind) {
+            case WEAPON_LIGHTNING:
+                /* lightningLength + random(lightningLengthRand) */
+                lightning(w, u->team, bx, by, angle, wd->damage, wd->length + rnd(w, 8), def->targets, 0,
+                          BEAM_HEAL_LIGHTNING);
+                break;
+            case WEAPON_LASER:
+                line_damage(w, u->team, bx, by, angle, wd->length, wd->damage, def->targets, 0, WU(4));
+                world_emit_beam(BEAM_HEAL_LASER, bx, by, bx + trig_cos(angle) * (wd->length / 16) / TRIG_ONE * 16,
+                                by - trig_sin(angle) * (wd->length / 16) / TRIG_ONE * 16);
+                break;
+            case WEAPON_SAP:
+                sap(w, u, wd, bx, by);
+                break;
+            default: {
+                const BulletType *bt = &bullet_types[wd->bullet];
+                int speed_pct = wd->velocity_rnd ? 100 - rnd(w, wd->velocity_rnd + 1) : 100;
+                int bi = spawn_bullet_scaled(w, bx, by, angle, (BulletTypeId)wd->bullet, (TeamId)u->team, aim_x, aim_y,
+                                             speed_pct);
+                if (bi >= 0 && bt->scale_life) {
+                    /* scaleLife: the shell comes down where it was aimed */
+                    int32_t d = isqrt((uint32_t)dist2(bx, by, tx, ty));
+                    int32_t max = weapon_range(def, wd);
+                    if (d > max) d = max;
+                    int life = d / bt->speed;
+                    w->bullets[bi].life = (uint8_t)(life < 1 ? 1 : life > 255 ? 255 : life);
+                }
+                break;
+            }
+        }
+    }
+}
+
+/* the unit's weapons: each reloads on its own; mirrored ones fire from
+ * both sides, in turn when they alternate. `aim_ok`: the target is in
+ * front (faceTarget) or the weapon turns by itself. */
+static void weapons_update(World *w, Unit *u, int has_target, int32_t tx, int32_t ty) {
+    const UnitDef *def = &unit_defs[u->type];
+    int to_target = angle_to(u->x, u->y, tx, ty);
+    int32_t d2 = dist2(u->x, u->y, tx, ty);
+    for (int i = 0; i < def->weapon_count; i++) {
+        const WeaponDef *wd = &def->weapon[i];
+        uint8_t *reload = i ? &u->reload2 : &u->reload, *gun = i ? &u->gun2 : &u->gun;
+        if (*reload > 0) (*reload)--;
+        if (!has_target || *reload) continue;
+        if (!wd->rotate && angle_diff(u->angle, to_target) >= 12) continue;
+        int32_t reach = weapon_range(def, wd) + WU(4);
+        if (wd->kind != WEAPON_BULLET && d2 > reach * reach) continue;
+        if (wd->mirror && wd->alternate) {
+            weapon_shoot(w, u, wd, *gun ? 1 : -1, tx, ty);
+            *gun ^= 1;
+            *reload = (uint8_t)((wd->reload + 1) / 2);
+        } else if (wd->mirror) {
+            weapon_shoot(w, u, wd, -1, tx, ty);
+            weapon_shoot(w, u, wd, 1, tx, ty);
+            *reload = wd->reload;
+        } else {
+            weapon_shoot(w, u, wd, 0, tx, ty);
+            *reload = wd->reload;
+        }
+    }
+}
+
+/* where to aim at the target: ahead of a moving unit (Predict.intercept)
+ * for the first weapon's bullets */
+static void aim_point(World *w, Unit *u, int32_t *tx, int32_t *ty) {
+    const UnitDef *def = &unit_defs[u->type];
+    if (u->target_unit < 0 || !def->weapon_count || def->weapon[0].kind != WEAPON_BULLET) return;
+    lead(u->x, u->y, &w->units[u->target_unit], bullet_types[def->weapon[0].bullet].speed, tx, ty);
+}
+
+/* ------------------------------------------------------------------ */
+/* Ground units: GroundAI (dagger, mace, fortress, nova, pulsar,       */
+/* quasar; atrax and spiroct on legs) and SuicideAI (crawler)          */
+/* ------------------------------------------------------------------ */
+
+/* ours stop short of the enemy's drop zone, like GroundAI does */
+static int ally_should_move(World *w, Unit *u) {
+    return dist2(u->x, u->y, spawn_cx(w), spawn_cy(w)) > DROP_ZONE_STOP * DROP_ZONE_STOP;
+}
+
+static void ground_update(World *w, Unit *u) {
+    const UnitDef *def = &unit_defs[u->type];
+    int crux = u->team == TEAM_CRUX;
+    int32_t range = def->range;
     int32_t core_d2 = dist2(u->x, u->y, core_cx(w), core_cy(w));
     int32_t core_r = range * 10 / 13 + CORE_SIZE * HALF_TILE;
     int32_t tcx, tcy;
@@ -723,18 +1062,19 @@ static void dagger_update(World *w, Unit *u) {
 
     if (!target_pos(w, u, &tcx, &tcy, 0) || u->retarget == 0) {
         u->retarget = RETARGET_TIME;
-        if (core_d2 < core_r * core_r) target_core(w, u);
-        else find_target(w, u, range, 1);
+        if (crux && core_d2 < core_r * core_r) target_core(w, u);
+        else find_target(w, u, range, 1, def->targets);
     } else {
         u->retarget--;
     }
 
-    /* move along the path field unless close enough to the core */
+    /* move along the path field unless close enough to the core (ours:
+     * towards the enemy spawn) */
     int moving_angle = -1;
-    if (core_d2 > (range / 2) * (range / 2)) {
+    if (crux ? core_d2 > (range / 2) * (range / 2) : ally_should_move(w, u)) {
         int bx, by;
         moving_angle = follow_path(w, u, &bx, &by);
-        if (bx >= 0) {             /* a building blocks the way: shoot it */
+        if (bx >= 0 && crux) {     /* a building blocks the way: shoot it */
             clear_target(u);
             u->target_x = (int8_t)bx;
             u->target_y = (int8_t)by;
@@ -744,17 +1084,10 @@ static void dagger_update(World *w, Unit *u) {
     /* face the target (faceTarget) or the direction of movement */
     int has_target = target_pos(w, u, &tcx, &tcy, 0) &&
                      dist2(u->x, u->y, tcx, tcy) <= (range + SUB_PER_TILE) * (range + SUB_PER_TILE);
-    if (has_target && u->target_unit >= 0)
-        lead(u->x, u->y, &w->units[u->target_unit], bullet_types[BULLET_STANDARD].speed, &tcx, &tcy);
-    if (has_target) u->angle = turn_towards(u->angle, angle_to(u->x, u->y, tcx, tcy), 4);
-    else if (moving_angle >= 0) u->angle = turn_towards(u->angle, moving_angle, 4);
-
-    /* shoot: two guns (x = +-4) alternate, each with reload 13 */
-    if (u->reload > 0) u->reload--;
-    if (has_target && u->reload == 0 && angle_diff(u->angle, angle_to(u->x, u->y, tcx, tcy)) < 12) {
-        fire(w, u, tcx, tcy, -1);
-        u->reload = (uint8_t)((unit_defs[UNIT_DAGGER].reload + 1) / 2);
-    }
+    if (has_target) aim_point(w, u, &tcx, &tcy);
+    if (has_target) u->angle = turn_towards(u->angle, angle_to(u->x, u->y, tcx, tcy), def->rotate_speed);
+    else if (moving_angle >= 0) u->angle = turn_towards(u->angle, moving_angle, def->rotate_speed);
+    weapons_update(w, u, has_target, tcx, tcy);
 }
 
 /* SuicideAI walks to its target and blows up next to it; it does not walk
@@ -771,121 +1104,134 @@ static int avoid_walking_to(const Tile *t) {
 }
 
 static void crawler_update(World *w, Unit *u) {
-    const UnitDef *def = &unit_defs[UNIT_CRAWLER];
+    const UnitDef *def = &unit_defs[u->type];
+    int crux = u->team == TEAM_CRUX;
     int32_t tcx, tcy;
     int tsize = 0;
     u->vx = u->vy = 0;
     if (!target_pos(w, u, &tcx, &tcy, 0) || u->retarget == 0) {
         u->retarget = RETARGET_TIME;
-        if (!find_target(w, u, def->range, 1)) target_core(w, u);
+        if (!find_target(w, u, def->range, 1, def->targets) && crux) target_core(w, u);
     } else {
         u->retarget--;
     }
-    if (!target_pos(w, u, &tcx, &tcy, &tsize)) return;
-
-    int32_t trigger = CRAWLER_TRIGGER + tsize / 2;
-    if (dist2(u->x, u->y, tcx, tcy) <= trigger * trigger) {
-        explode(w, u);
-        return;
-    }
-
     int moving_angle = -1;
-    int direct = u->target_unit >= 0 ||
-                 (dist2(u->x, u->y, tcx, tcy) <= def->range * def->range &&
-                  !avoid_walking_to(world_tile(w, u->target_x, u->target_y)));
-    if (direct) {
-        moving_angle = step_towards(w, u, tcx, tcy, def->speed, 1);
-        if (moving_angle < 0) {
-            /* something solid in the way: blow it up if it is a building */
-            int32_t dx = tcx - u->x, dy = tcy - u->y;
-            int32_t len = isqrt((uint32_t)(dx * dx + dy * dy));
-            if (len > 0 && is_building(world_tile(w, (u->x + dx * HALF_TILE / len) / SUB_PER_TILE,
-                                                     (u->y + dy * HALF_TILE / len) / SUB_PER_TILE))) {
-                explode(w, u);
-                return;
+    if (target_pos(w, u, &tcx, &tcy, &tsize)) {
+        int32_t trigger = CRAWLER_TRIGGER + tsize / 2;
+        if (dist2(u->x, u->y, tcx, tcy) <= trigger * trigger) {
+            explode(w, u);
+            return;
+        }
+        int direct = u->target_unit >= 0 ||
+                     (dist2(u->x, u->y, tcx, tcy) <= def->range * def->range &&
+                      !avoid_walking_to(world_tile(w, u->target_x, u->target_y)));
+        if (direct) {
+            moving_angle = step_towards(w, u, tcx, tcy, def->speed);
+            if (moving_angle < 0 && crux) {
+                /* something solid in the way: blow it up if it is a building */
+                int32_t dx = tcx - u->x, dy = tcy - u->y;
+                int32_t len = isqrt((uint32_t)(dx * dx + dy * dy));
+                if (len > 0 && is_building(world_tile(w, (u->x + dx * HALF_TILE / len) / SUB_PER_TILE,
+                                                         (u->y + dy * HALF_TILE / len) / SUB_PER_TILE))) {
+                    explode(w, u);
+                    return;
+                }
             }
         }
+    } else if (crux) {
+        return;
     }
-    if (moving_angle < 0) {
+    if (moving_angle < 0 && (crux || ally_should_move(w, u))) {
         int bx, by;
         moving_angle = follow_path(w, u, &bx, &by);
-        if (bx >= 0) {            /* blockedByBlock: shoot, i.e. explode */
+        if (bx >= 0 && crux) {    /* blockedByBlock: shoot, i.e. explode */
             explode(w, u);
             return;
         }
     }
-    if (moving_angle >= 0) u->angle = turn_towards(u->angle, moving_angle, 8);
+    if (moving_angle >= 0) u->angle = turn_towards(u->angle, moving_angle, def->rotate_speed);
 }
 
 /* ------------------------------------------------------------------ */
-/* Flying units: flare (FlyingAI) and the player's alpha               */
+/* Flying units: FlyingAI (flare, horizon, zenith) and the alpha       */
 /* ------------------------------------------------------------------ */
 
-/* moveAt(): the velocity approaches the wanted one by at most
- * accel * speed per tick, then drag slows it down */
-static void fly(Unit *u, int32_t want_x, int32_t want_y, int accel_x100, int drag_x100) {
-    int32_t speed = unit_defs[u->type].speed;
-    int32_t dx = want_x - u->vx, dy = want_y - u->vy;
-    int32_t len = isqrt((uint32_t)(dx * dx + dy * dy));
-    int32_t max = speed * accel_x100 / 100;
-    if (len > max && len > 0) { dx = dx * max / len; dy = dy * max / len; }
-    int32_t vx = u->vx + dx, vy = u->vy + dy;
-    vx -= vx * drag_x100 / 100;
-    vy -= vy * drag_x100 / 100;
-    u->vx = (int16_t)vx;
-    u->vy = (int16_t)vy;
-    u->x += vx;
-    u->y += vy;
-    /* stay over the map */
-    if (u->x < HALF_TILE) u->x = HALF_TILE;
-    if (u->y < HALF_TILE) u->y = HALF_TILE;
-    if (u->x > MAP_W_SUB - HALF_TILE) u->x = MAP_W_SUB - HALF_TILE;
-    if (u->y > MAP_H_SUB - HALF_TILE) u->y = MAP_H_SUB - HALF_TILE;
-}
-
-static void flare_update(World *w, Unit *u) {
-    const UnitDef *def = &unit_defs[UNIT_FLARE];
+static void flying_update(World *w, Unit *u) {
+    const UnitDef *def = &unit_defs[u->type];
+    int crux = u->team == TEAM_CRUX;
     int32_t tcx, tcy;
     int tsize = 0;
 
-    /* FlyingAI.findMainTarget: the core when it is in range, else the
-     * closest thing in range, else the core anywhere */
+    /* FlyingAI.findMainTarget: the core when it is in range, then the
+     * flagged buildings (UnitType.targetFlags), then the closest thing in
+     * range, else the core anywhere. Ours look for enemy units. */
     if (!target_pos(w, u, &tcx, &tcy, 0) || u->retarget == 0) {
         u->retarget = RETARGET_TIME;
-        int32_t r = def->range + CORE_SIZE * HALF_TILE;
-        if (dist2(u->x, u->y, core_cx(w), core_cy(w)) <= r * r || !find_target(w, u, def->range, 0))
-            target_core(w, u);
+        if (crux) {
+            int32_t r = def->range + CORE_SIZE * HALF_TILE;
+            if (dist2(u->x, u->y, core_cx(w), core_cy(w)) <= r * r) target_core(w, u);
+            else if (!target_flag(w, u) && (u->type == UNIT_HORIZON || !find_target(w, u, def->range, 0, def->targets)))
+                target_core(w, u);
+        } else {
+            find_target(w, u, def->range * 2, 0, def->targets);
+        }
     } else {
         u->retarget--;
     }
-    if (!target_pos(w, u, &tcx, &tcy, &tsize)) return;
+    if (!target_pos(w, u, &tcx, &tcy, &tsize)) {
+        /* ours wait near the enemy's drop zone */
+        if (!crux) fly_to(u, spawn_cx(w), spawn_cy(w), DROP_ZONE_STOP + WU(10));
+        else fly(u, 0, 0, def->accel, def->drag);
+        face_motion(u);
+        u->burst = 0;
+        if (u->reload > 0) u->reload--;
+        return;
+    }
 
-    /* circleAttack(): fly at the target, overshoot, turn and come back */
     int to_target = angle_to(u->x, u->y, tcx, tcy);
     int32_t d2 = dist2(u->x, u->y, tcx, tcy);
-    int want = to_target;
-    if (angle_diff(to_target, u->angle) > 50 && d2 < FLARE_CIRCLE * FLARE_CIRCLE) want = u->angle;
-    u->angle = turn_towards(u->angle, want, FLARE_TURN);   /* omniMovement = false */
-    fly(u, trig_cos(u->angle) * def->speed / TRIG_ONE, -trig_sin(u->angle) * def->speed / TRIG_ONE,
-        FLARE_ACCEL_X100, FLARE_DRAG_X100);
+    if (def->circle) {
+        /* circleAttack(): fly at the target, overshoot, turn and come back */
+        int want = to_target;
+        int32_t circle = u->type == UNIT_FLARE ? FLARE_CIRCLE : WU(40);
+        if (angle_diff(to_target, u->angle) > 50 && d2 < circle * circle) want = u->angle;
+        u->angle = turn_towards(u->angle, want, def->rotate_speed);   /* omniMovement = false */
+        fly(u, trig_cos(u->angle) * def->speed / TRIG_ONE, -trig_sin(u->angle) * def->speed / TRIG_ONE,
+            def->accel, def->drag);
+    } else {
+        fly_to(u, tcx, tcy, def->range * 8 / 10);
+        u->angle = turn_towards(u->angle, to_target, def->rotate_speed);
+    }
 
-    /* weapon: fixed forward, 3-shot salvo every 80 ticks while moving fast */
-    if (u->reload > 0) u->reload--;
-    if (u->burst > 0) {
-        if (--u->burst_timer == 0) {
-            fire(w, u, tcx, tcy, u->angle + rnd(w, 7) - 3);   /* inaccuracy 4 */
-            if (--u->burst > 0) u->burst_timer = FLARE_SHOT_DELAY;
+    if (u->type == UNIT_FLARE) {
+        /* weapon: fixed forward, 3-shot salvo every 80 ticks while moving fast */
+        if (u->reload > 0) u->reload--;
+        if (u->burst > 0) {
+            if (--u->burst_timer == 0) {
+                int angle = u->angle + rnd(w, 7) - 3;   /* inaccuracy 4 */
+                world_emit(EV_SHOOT, u->x, u->y, u->type, 0);
+                int aim_x = u->target_unit >= 0 ? -1 : u->target_x, aim_y = u->target_unit >= 0 ? -1 : u->target_y;
+                spawn_bullet(w, u->x, u->y, angle & 255, BULLET_FLARE, (TeamId)u->team, aim_x, aim_y);
+                if (--u->burst > 0) u->burst_timer = FLARE_SHOT_DELAY;
+            }
+            return;
+        }
+        int32_t speed2 = u->vx * u->vx + u->vy * u->vy;
+        int32_t reach = def->range + tsize / 2;
+        if (u->reload == 0 && d2 <= reach * reach && speed2 >= FLARE_MIN_SHOOT_SPEED * FLARE_MIN_SHOOT_SPEED &&
+            angle_diff(u->angle, to_target) <= FLARE_SHOOT_CONE) {
+            u->reload = def->weapon[0].reload;
+            u->burst = FLARE_SHOTS;
+            u->burst_timer = 1;
         }
         return;
     }
-    int32_t speed2 = u->vx * u->vx + u->vy * u->vy;
-    int32_t reach = def->range + tsize / 2;
-    if (u->reload == 0 && d2 <= reach * reach && speed2 >= FLARE_MIN_SHOOT_SPEED * FLARE_MIN_SHOOT_SPEED &&
-        angle_diff(u->angle, to_target) <= FLARE_SHOOT_CONE) {
-        u->reload = (uint8_t)def->reload;
-        u->burst = FLARE_SHOTS;
-        u->burst_timer = 1;
-    }
+    /* the other weapons fire when the target is within their reach (the
+     * horizon's bombs: right over it) */
+    int32_t reach = weapon_range(def, &def->weapon[0]) + tsize / 2;
+    int in_reach = d2 <= reach * reach;
+    if (in_reach) aim_point(w, u, &tcx, &tcy);
+    weapons_update(w, u, in_reach, tcx, tcy);
 }
 
 int world_player_can_mine(const World *w, int x, int y) {
@@ -898,7 +1244,8 @@ int world_player_can_mine(const World *w, int x, int y) {
 
 static void give_core(World *w, ItemId item, int *amount) {
     uint32_t *c = &w->core_items[item];
-    while (*amount > 0 && *c < CORE_CAPACITY) { (*c)++; (*amount)--; }
+    uint32_t cap = world_core_capacity(w);
+    while (*amount > 0 && *c < cap) { (*c)++; (*amount)--; }
 }
 
 /* MinerComp.update() for the player (offloadImmediately) */
@@ -947,30 +1294,27 @@ static void player_update(World *w) {
     int32_t len = isqrt((uint32_t)(dx * dx + dy * dy));
     int32_t want = len / 6 < def->speed ? len / 6 : def->speed;
     int32_t wx = len ? dx * want / len : 0, wy = len ? dy * want / len : 0;
-    fly(u, wx, wy, ALPHA_ACCEL_X100, ALPHA_DRAG_X100);
+    fly(u, wx, wy, def->accel, def->drag);
 
     /* auto-target the closest enemy, like the mobile controls */
     int32_t tcx, tcy;
     if (!target_pos(w, u, &tcx, &tcy, 0) || u->retarget == 0) {
         u->retarget = RETARGET_TIME;
-        find_target(w, u, def->range, 0);
+        find_target(w, u, def->range, 0, def->targets);
     } else {
         u->retarget--;
     }
     int has_target = target_pos(w, u, &tcx, &tcy, 0) &&
                      dist2(u->x, u->y, tcx, tcy) <= def->range * def->range;
-    if (has_target)
-        lead(u->x, u->y, &w->units[u->target_unit], bullet_types[def->bullet].speed, &tcx, &tcy);
-    if (has_target) {
-        u->angle = turn_towards(u->angle, angle_to(u->x, u->y, tcx, tcy), 11);  /* rotateSpeed 15 */
-    } else if (u->vx * u->vx + u->vy * u->vy > WU(0.3f) * WU(0.3f)) {
-        u->angle = turn_towards(u->angle, angle_to(0, 0, u->vx, u->vy), 11);
-    }
+    if (has_target) aim_point(w, u, &tcx, &tcy);
+    if (has_target) u->angle = turn_towards(u->angle, angle_to(u->x, u->y, tcx, tcy), def->rotate_speed);
+    else face_motion(u);
 
     if (u->reload > 0) u->reload--;
     if (has_target && u->reload == 0 && angle_diff(u->angle, angle_to(u->x, u->y, tcx, tcy)) < 8) {
-        fire(w, u, tcx, tcy, -1);
-        u->reload = (uint8_t)((def->reload + 1) / 2);
+        weapon_shoot(w, u, &def->weapon[0], u->gun ? 1 : -1, tcx, tcy);
+        u->gun ^= 1;
+        u->reload = (uint8_t)((def->weapon[0].reload + 1) / 2);
     }
     player_mine(w, u);
 }
@@ -992,37 +1336,250 @@ const Unit *world_player(const World *w) {
     return w->units[PLAYER_UNIT].alive ? &w->units[PLAYER_UNIT] : 0;
 }
 
-/* keep units of the same layer (ground / air) from stacking up */
+/* ------------------------------------------------------------------ */
+/* Support units: MinerAI (mono), BuilderAI (poly), RepairAI (mega)    */
+/* ------------------------------------------------------------------ */
+
+/* shoot the closest enemy in range while doing something else */
+static void support_shoot(World *w, Unit *u) {
+    const UnitDef *def = &unit_defs[u->type];
+    if (!def->weapon_count) return;
+    int32_t tcx, tcy;
+    if (!target_pos(w, u, &tcx, &tcy, 0) || u->retarget == 0) {
+        u->retarget = RETARGET_TIME;
+        find_target(w, u, def->range, 0, def->targets);
+    } else {
+        u->retarget--;
+    }
+    int has = target_pos(w, u, &tcx, &tcy, 0) && dist2(u->x, u->y, tcx, tcy) <= def->range * def->range;
+    if (has) {
+        aim_point(w, u, &tcx, &tcy);
+        u->angle = turn_towards(u->angle, angle_to(u->x, u->y, tcx, tcy), def->rotate_speed);
+    }
+    weapons_update(w, u, has, tcx, tcy);
+}
+
+static int unit_can_mine(const World *w, int x, int y, int tier, ItemId item) {
+    if (x < 0 || y < 0 || x >= WORLD_W || y >= WORLD_H) return 0;
+    const Tile *t = &w->tiles[y * WORLD_W + x];
+    if (t->block != BLOCK_AIR || t->ore == ORE_NONE) return 0;
+    ItemId drop = content_drop((FloorId)t->floor, (OreId)t->ore);
+    return drop != ITEM_NONE && drop == item && item_defs[drop].hardness <= tier;
+}
+
+/* MinerAI: the ore the core has the least of (mineItems: copper, lead,
+ * titanium, thorium, as far as its tier goes), the closest tile of it to
+ * the core; mines until full, then takes it to the core */
+static void miner_update(World *w, Unit *u) {
+    const UnitDef *def = &unit_defs[u->type];
+    face_motion(u);
+    if (u->state) {
+        int32_t stop = def->range * 2 / 3 + CORE_SIZE * HALF_TILE;
+        fly_to(u, core_cx(w), core_cy(w), stop - WU(4));
+        if (dist2(u->x, u->y, core_cx(w), core_cy(w)) <= stop * stop) {
+            int n = u->amount;
+            give_core(w, (ItemId)u->item, &n);
+            u->amount = (uint8_t)n;
+            if (!u->amount) u->state = 0;
+        }
+        return;
+    }
+    if (u->task_x < 0 || !unit_can_mine(w, u->task_x, u->task_y, def->mine_tier, (ItemId)u->item)) {
+        static const uint8_t mine_items[] = { ITEM_COPPER, ITEM_LEAD, ITEM_TITANIUM, ITEM_THORIUM };
+        int best_item = -1, bx = -1, by = -1;
+        uint32_t best_count = UINT32_MAX;
+        for (unsigned k = 0; k < sizeof(mine_items); k++) {
+            ItemId item = (ItemId)mine_items[k];
+            if (item_defs[item].hardness > def->mine_tier || w->core_items[item] >= best_count) continue;
+            int32_t best = INT32_MAX;
+            int fx = -1, fy = -1;
+            for (int y = 0; y < WORLD_H; y++)
+                for (int x = 0; x < WORLD_W; x++) {
+                    if (!unit_can_mine(w, x, y, def->mine_tier, item)) continue;
+                    int32_t d = dist2(core_cx(w), core_cy(w), x * SUB_PER_TILE + HALF_TILE, y * SUB_PER_TILE + HALF_TILE);
+                    if (d < best) { best = d; fx = x; fy = y; }
+                }
+            if (fx < 0) continue;
+            best_count = w->core_items[item];
+            best_item = item;
+            bx = fx;
+            by = fy;
+        }
+        if (best_item < 0) { fly_to(u, core_cx(w), core_cy(w), WU(40)); return; }
+        if (u->amount && u->item != best_item) { u->state = 1; return; }
+        u->item = (uint8_t)best_item;
+        u->task_x = (int8_t)bx;
+        u->task_y = (int8_t)by;
+        u->timer = 0;
+    }
+    int32_t mx = u->task_x * SUB_PER_TILE + HALF_TILE, my = u->task_y * SUB_PER_TILE + HALF_TILE;
+    fly_to(u, mx, my, ALPHA_MINE_RANGE / 2);
+    if (dist2(u->x, u->y, mx, my) > ALPHA_MINE_RANGE * ALPHA_MINE_RANGE) return;
+    u->timer = (uint16_t)(u->timer + def->mine_speed);
+    if (u->timer < (50 + item_defs[u->item].hardness * 15) * 10) return;
+    u->timer = 0;
+    if (++u->amount >= def->item_capacity) u->state = 1;
+}
+
+/* Block.buildCost: 20 + the cost of its items (Item.cost) */
+static int32_t build_cost(int block) {
+    int32_t c = 200;   /* x10 */
+    for (int i = 0; i < ITEM_COUNT; i++) c += block_defs[block].cost[i] * item_research_weight[i];
+    return c;
+}
+
+static void drop_plan(World *w) {
+    memmove(&w->rebuild[0], &w->rebuild[1], (size_t)(w->rebuild_count - 1) * sizeof(w->rebuild[0]));
+    w->rebuild_count--;
+}
+
+/* BuilderAI with the rebuild command: builds again what the enemy
+ * destroyed, the oldest first, while the core has the items; otherwise it
+ * stays by the core. It shoots enemies in range meanwhile. */
+static void builder_update(World *w, Unit *u) {
+    const UnitDef *def = &unit_defs[u->type];
+    while (w->rebuild_count > 0) {
+        int bx = w->rebuild[0].x, by = w->rebuild[0].y, block = w->rebuild[0].block;
+        BuildResult r = world_can_place(w, (BlockId)block, bx, by);
+        if (r == BUILD_OK || r == BUILD_NO_RESOURCES || r == BUILD_LIMIT) break;
+        drop_plan(w);   /* something else is there now */
+        u->timer = 0;
+    }
+    if (!w->rebuild_count) {
+        fly_to(u, core_cx(w), core_cy(w), WU(50));
+        u->timer = 0;
+        support_shoot(w, u);
+        if (u->target_unit < 0) face_motion(u);
+        return;
+    }
+    int block = w->rebuild[0].block, size = block_defs[block].size;
+    int32_t cx = w->rebuild[0].x * SUB_PER_TILE + size * HALF_TILE, cy = w->rebuild[0].y * SUB_PER_TILE + size * HALF_TILE;
+    fly_to(u, cx, cy, WU(40));
+    support_shoot(w, u);
+    if (u->target_unit < 0) u->angle = turn_towards(u->angle, angle_to(u->x, u->y, cx, cy), def->rotate_speed);
+    if (dist2(u->x, u->y, cx, cy) > WU(80) * WU(80)) return;
+    /* progress: buildSpeed per tick out of buildCost */
+    if ((int32_t)u->timer * def->build_speed < build_cost(block) * 10) { u->timer++; return; }
+    if (world_place(w, (BlockId)block, w->rebuild[0].x, w->rebuild[0].y, w->rebuild[0].rot) == BUILD_OK) {
+        world_emit(EV_HEAL, cx, cy, size, 0);
+        drop_plan(w);
+        u->timer = 0;
+    }
+}
+
+/* RepairAI: flies to the closest damaged building of ours and heals it
+ * with its weapons; else to enemies in range, else stays by the core */
+static void repair_update(World *w, Unit *u) {
+    const UnitDef *def = &unit_defs[u->type];
+    if (u->task_x >= 0 && !building_damaged(w, u->task_x, u->task_y)) u->task_x = u->task_y = -1;
+    if (u->task_x < 0 && u->timer++ % RETARGET_TIME == 0) {
+        int32_t best = INT32_MAX;
+        for (int y = 0; y < WORLD_H; y++)
+            for (int x = 0; x < WORLD_W; x++) {
+                if (w->tiles[y * WORLD_W + x].part != 0 || !building_damaged(w, x, y)) continue;
+                int32_t d = dist2(u->x, u->y, x * SUB_PER_TILE + HALF_TILE, y * SUB_PER_TILE + HALF_TILE);
+                if (d < best) { best = d; u->task_x = (int8_t)x; u->task_y = (int8_t)y; }
+            }
+    }
+    if (u->task_x < 0) {
+        support_shoot(w, u);
+        if (u->target_unit < 0) {
+            fly_to(u, core_cx(w), core_cy(w), WU(50));
+            face_motion(u);
+        } else {
+            fly(u, 0, 0, def->accel, def->drag);
+        }
+        return;
+    }
+    int32_t cx, cy;
+    int size;
+    building_center(w, u->task_x, u->task_y, &cx, &cy, &size);
+    fly_to(u, cx, cy, def->range * 6 / 10);
+    u->angle = turn_towards(u->angle, angle_to(u->x, u->y, cx, cy), def->rotate_speed);
+    /* aim the heal bolts at the building (they only stop on damaged ones) */
+    clear_target(u);
+    u->target_x = u->task_x;
+    u->target_y = u->task_y;
+    int in = dist2(u->x, u->y, cx, cy) <= def->range * def->range;
+    weapons_update(w, u, in, cx, cy);
+    clear_target(u);
+}
+
+/* keep units of the same layer (ground, legs, air) from stacking up */
 static void separate_units(World *w) {
     for (int i = 0; i < MAX_UNITS; i++) {
         Unit *a = &w->units[i];
         if (!a->alive) continue;
-        int air = unit_defs[a->type].flying;
+        int la = unit_defs[a->type].flying ? 2 : unit_defs[a->type].legs;
         for (int j = i + 1; j < MAX_UNITS; j++) {
             Unit *b = &w->units[j];
-            if (!b->alive || unit_defs[b->type].flying != air) continue;
+            if (!b->alive) continue;
+            int lb = unit_defs[b->type].flying ? 2 : unit_defs[b->type].legs;
+            if (la != lb) continue;
             int32_t min = (unit_defs[a->type].hit_size + unit_defs[b->type].hit_size) / 2;
             int32_t dx = b->x - a->x, dy = b->y - a->y;
+            if (dx >= min || dx <= -min || dy >= min || dy <= -min) continue;
             int32_t d2 = dx * dx + dy * dy;
             if (d2 >= min * min) continue;
             int32_t d = isqrt((uint32_t)d2);
             int32_t push = (min - d) / 4 + 1;
             if (d == 0) { dx = 1; dy = 0; d = 1; }
             int32_t px = dx * push / d, py = dy * push / d;
-            if (air || tile_walkable(w, (a->x - px) / SUB_PER_TILE, (a->y - py) / SUB_PER_TILE)) { a->x -= px; a->y -= py; }
-            if (air || tile_walkable(w, (b->x + px) / SUB_PER_TILE, (b->y + py) / SUB_PER_TILE)) { b->x += px; b->y += py; }
+            if (unit_can_stand(w, a, a->x - px, a->y - py)) { a->x -= px; a->y -= py; }
+            if (unit_can_stand(w, b, b->x + px, b->y + py)) { b->x += px; b->y += py; }
         }
     }
 }
 
 /* ------------------------------------------------------------------ */
-/* Waves                                                               */
+/* Waves and new units                                                 */
 /* ------------------------------------------------------------------ */
 
 static Unit *new_unit(World *w) {
     for (int i = PLAYER_UNIT + 1; i < MAX_UNITS; i++)
         if (!w->units[i].alive) return &w->units[i];
     return 0;
+}
+
+static void init_unit(World *w, Unit *u, int type, int team, int32_t x, int32_t y, int angle) {
+    memset(u, 0, sizeof(*u));
+    u->alive = 1;
+    u->team = (uint8_t)team;
+    u->type = (uint8_t)type;
+    u->health = (int16_t)unit_defs[type].health;
+    u->x = x;
+    u->y = y;
+    u->angle = (uint8_t)angle;
+    clear_target(u);
+    u->task_x = u->task_y = -1;
+    u->retarget = (uint8_t)rnd(w, RETARGET_TIME);
+}
+
+int world_unit_type_count(const World *w, TeamId team, int type) {
+    int n = 0;
+    for (int i = 0; i < MAX_UNITS; i++)
+        n += w->units[i].alive && w->units[i].team == team && w->units[i].type == type;
+    return n;
+}
+
+int combat_can_create(World *w, int type) {
+    if (world_unit_type_count(w, TEAM_SHARDED, type) >= UNIT_CAP) return 0;
+    if (world_unit_count(w, TEAM_SHARDED) - (w->units[PLAYER_UNIT].alive ? 1 : 0) >= UNIT_CAP_TOTAL) return 0;
+    for (int i = PLAYER_UNIT + 1; i < MAX_UNITS; i++)
+        if (!w->units[i].alive) return 1;
+    return 0;
+}
+
+int combat_spawn_unit(World *w, int type, int32_t x, int32_t y, int angle) {
+    Unit probe;
+    memset(&probe, 0, sizeof(probe));
+    probe.type = (uint8_t)type;
+    if (!combat_can_create(w, type) || !unit_can_stand(w, &probe, x, y)) return 0;
+    Unit *u = new_unit(w);
+    if (!u) return 0;
+    init_unit(w, u, type, TEAM_SHARDED, x, y, angle);
+    world_emit(EV_UNIT_CREATED, x, y, type, 0);
+    return 1;
 }
 
 /* WaveSpawner.eachFlyerSpawn(): flyers come from the map edge, in the
@@ -1039,6 +1596,13 @@ static void flyer_spawn(World *w, int32_t *x, int32_t *y) {
 }
 
 static void spawn_wave(World *w) {
+    /* WaveSpawner.spawnEnemies(): the drop zone is cleared of our units */
+    for (int i = 0; i < MAX_UNITS; i++) {
+        Unit *u = &w->units[i];
+        if (u->alive && u->team == TEAM_SHARDED &&
+            dist2(u->x, u->y, spawn_cx(w), spawn_cy(w)) < DROP_ZONE_RADIUS * DROP_ZONE_RADIUS)
+            kill_unit(w, u);
+    }
     for (int g = 0; g < spawn_group_count; g++) {
         const SpawnGroup *group = &spawn_groups[g];
         int n = spawn_group_units(group, w->wave);
@@ -1047,24 +1611,18 @@ static void spawn_wave(World *w) {
         for (int k = 0; k < n; k++) {
             Unit *u = new_unit(w);
             if (!u) break;
-            memset(u, 0, sizeof(*u));
-            u->alive = 1;
-            u->team = TEAM_CRUX;
-            u->type = (uint8_t)group->type;
-            u->health = (int16_t)def->health;
-            u->shield = (int16_t)shield;
+            int32_t x, y;
             if (def->flying) {
                 int32_t sx, sy;
                 flyer_spawn(w, &sx, &sy);
-                u->x = sx + rnd(w, SUB_PER_TILE * 4) - SUB_PER_TILE * 2;
-                u->y = sy + rnd(w, SUB_PER_TILE * 4) - SUB_PER_TILE * 2;
+                x = sx + rnd(w, SUB_PER_TILE * 4) - SUB_PER_TILE * 2;
+                y = sy + rnd(w, SUB_PER_TILE * 4) - SUB_PER_TILE * 2;
             } else {
-                u->x = w->spawn_x * SUB_PER_TILE + HALF_TILE + rnd(w, SUB_PER_TILE * 2) - SUB_PER_TILE;
-                u->y = w->spawn_y * SUB_PER_TILE + HALF_TILE + rnd(w, SUB_PER_TILE * 2) - SUB_PER_TILE;
+                x = w->spawn_x * SUB_PER_TILE + HALF_TILE + rnd(w, SUB_PER_TILE * 2) - SUB_PER_TILE;
+                y = w->spawn_y * SUB_PER_TILE + HALF_TILE + rnd(w, SUB_PER_TILE * 2) - SUB_PER_TILE;
             }
-            u->angle = (uint8_t)angle_to(u->x, u->y, core_cx(w), core_cy(w));
-            clear_target(u);
-            u->retarget = (uint8_t)rnd(w, RETARGET_TIME);
+            init_unit(w, u, group->type, TEAM_CRUX, x, y, angle_to(x, y, core_cx(w), core_cy(w)));
+            u->shield = (int16_t)(shield > 32767 ? 32767 : shield);
         }
     }
     w->wave++;
@@ -1144,23 +1702,21 @@ static void use_ammo(const TurretDef *def, Tile *t, const TurretAmmo *a) {
     ammo_add(t, a->slot, -n);
 }
 
-static int is_flying(const Unit *u) { return unit_defs[u->type].flying; }
-static int hits_unit(int hits, const Unit *u) { return hits & (is_flying(u) ? HITS_AIR : HITS_GROUND); }
-
 static int can_target(const TurretDef *def, const Unit *u) { return hits_unit(def->targets, u); }
 
 /* Damage.collideLine(): units of other teams touching a line, the closest
- * first, at most `cap` (0 = all) */
-static void line_damage(World *w, int32_t x, int32_t y, int angle, int32_t length, int damage,
+ * first, at most `cap` (0 = all); enemy lasers also hurt our buildings on
+ * the line */
+static void line_damage(World *w, int team, int32_t x, int32_t y, int angle, int32_t length, int damage,
                         int hits, int cap, int32_t width) {
     int32_t cx = trig_cos(angle), cy = -trig_sin(angle);
-    uint64_t done = 0;
+    uint32_t done[3] = { 0, 0, 0 };
     for (int n = 0; cap == 0 || n < cap; n++) {
         int best = -1;
         int32_t best_t = length + 1;
         for (int i = 0; i < MAX_UNITS; i++) {
             Unit *u = &w->units[i];
-            if (!u->alive || u->team == TEAM_SHARDED || !hits_unit(hits, u) || (done >> i & 1)) continue;
+            if (!u->alive || u->team == team || !hits_unit(hits, u) || (done[i >> 5] >> (i & 31) & 1)) continue;
             int32_t dx = u->x - x, dy = u->y - y;
             int32_t along = (dx * cx + dy * cy) / TRIG_ONE;
             int32_t across = (dx * cy - dy * cx) / TRIG_ONE;
@@ -1169,8 +1725,21 @@ static void line_damage(World *w, int32_t x, int32_t y, int angle, int32_t lengt
             if (along < best_t) { best_t = along; best = i; }
         }
         if (best < 0) break;
-        done |= (uint64_t)1 << best;
+        done[best >> 5] |= 1u << (best & 31);
         damage_unit(w, &w->units[best], damage);
+    }
+    if (team != TEAM_CRUX || !(hits & HITS_GROUND)) return;
+    int lx = -1, ly = -1;   /* the last building hurt (its origin) */
+    for (int32_t step = 0; step <= length; step += HALF_TILE) {
+        int tx = (x + cx * step / TRIG_ONE) / SUB_PER_TILE, ty = (y + cy * step / TRIG_ONE) / SUB_PER_TILE;
+        Tile *t = world_tile(w, tx, ty);
+        if (!is_building(t) || block_defs[t->block].under_bullets) continue;
+        int ox, oy;
+        world_origin(w, tx, ty, &ox, &oy);
+        if (ox == lx && oy == ly) continue;
+        lx = ox;
+        ly = oy;
+        world_damage_building(w, ox, oy, damage);
     }
 }
 
@@ -1178,20 +1747,27 @@ static void line_damage(World *w, int32_t x, int32_t y, int angle, int32_t lengt
  * the units it touches (once each) and jumps to the furthest unit within
  * hitRange (30), or goes on turning by up to 20 degrees */
 #define LIGHTNING_HIT_RANGE WU(30)
-static void lightning(World *w, int32_t x, int32_t y, int angle, int damage, int length, int hits, int pierce_cap) {
-    uint64_t hurt = 0;
+static void lightning(World *w, int team, int32_t x, int32_t y, int angle, int damage, int length, int hits, int pierce_cap,
+                      BeamKind beam) {
+    uint32_t hurt[3] = { 0, 0, 0 };
     int chained = 0;
     int32_t px = x, py = y;
     for (int i = 0; i < length / 2; i++) {
         int32_t lx = x + rnd(w, WU(6) + 1) - WU(3), ly = y + rnd(w, WU(6) + 1) - WU(3);
-        if (i > 0) world_emit_beam(BEAM_LIGHTNING, px, py, lx, ly);
+        if (i > 0) world_emit_beam(beam, px, py, lx, ly);
         px = lx;
         py = ly;
         for (int k = 0; k < MAX_UNITS; k++) {
             Unit *u = &w->units[k];
-            if (!u->alive || u->team == TEAM_SHARDED || !hits_unit(hits, u) || (hurt >> k & 1)) continue;
+            if (!u->alive || u->team == team || !hits_unit(hits, u) || (hurt[k >> 5] >> (k & 31) & 1)) continue;
             int32_t r = unit_defs[u->type].hit_size / 2 + WU(2);
-            if (dist2(u->x, u->y, x, y) < r * r) { hurt |= (uint64_t)1 << k; damage_unit(w, u, damage); }
+            if (dist2(u->x, u->y, x, y) < r * r) { hurt[k >> 5] |= 1u << (k & 31); damage_unit(w, u, damage); }
+        }
+        /* enemy lightning also hits our buildings it touches */
+        if (team == TEAM_CRUX && (hits & HITS_GROUND) && i % 2 == 0) {
+            Tile *t = world_tile(w, x / SUB_PER_TILE, y / SUB_PER_TILE);
+            if (is_building(t) && !block_defs[t->block].under_bullets)
+                world_damage_building(w, x / SUB_PER_TILE, y / SUB_PER_TILE, damage);
         }
         if (pierce_cap && chained >= pierce_cap) break;
         /* the furthest unit not chained yet in a hitRange box around the point */
@@ -1199,7 +1775,7 @@ static void lightning(World *w, int32_t x, int32_t y, int angle, int damage, int
         int32_t best_d = -1;
         for (int k = 0; k < MAX_UNITS && chained < 8; k++) {
             Unit *u = &w->units[k];
-            if (!u->alive || u->team == TEAM_SHARDED || !hits_unit(hits, u) || (hurt >> k & 1)) continue;
+            if (!u->alive || u->team == team || !hits_unit(hits, u) || (hurt[k >> 5] >> (k & 31) & 1)) continue;
             int32_t dx = u->x - x, dy = u->y - y;
             if (dx > LIGHTNING_HIT_RANGE / 2 || dx < -LIGHTNING_HIT_RANGE / 2 ||
                 dy > LIGHTNING_HIT_RANGE / 2 || dy < -LIGHTNING_HIT_RANGE / 2) continue;
@@ -1228,7 +1804,7 @@ void shock_mine_update(World *w, Tile *t, int x, int y) {
         if (!u->alive || u->team == TEAM_SHARDED || unit_defs[u->type].flying) continue;
         if (u->x / SUB_PER_TILE != x || u->y / SUB_PER_TILE != y) continue;
         for (int k = 0; k < SHOCK_MINE_TENDRILS; k++)
-            lightning(w, cx, cy, rnd(w, 256), SHOCK_MINE_DAMAGE, SHOCK_MINE_LENGTH, HITS_GROUND, 0);
+            lightning(w, TEAM_SHARDED, cx, cy, rnd(w, 256), SHOCK_MINE_DAMAGE, SHOCK_MINE_LENGTH, HITS_GROUND, 0, BEAM_LIGHTNING);
         world_damage_building(w, x, y, SHOCK_MINE_TILE_DAMAGE);
         t = world_tile(w, x, y);
         if (t->block == BLOCK_SHOCK_MINE) t->timer = SHOCK_MINE_COOLDOWN;
@@ -1254,12 +1830,12 @@ static void turret_fire(World *w, Tile *t, const TurretDef *def, const TurretAmm
     angle &= 255;
     switch (def->kind) {
         case TURRET_LIGHTNING:
-            lightning(w, bx, by, angle, def->damage, def->length, def->targets, 5);
+            lightning(w, TEAM_SHARDED, bx, by, angle, def->damage, def->length, def->targets, 5, BEAM_LIGHTNING);
             break;
         case TURRET_LASER: {
             int32_t ex = bx + trig_cos(angle) * (def->length / 16) / TRIG_ONE * 16;
             int32_t ey = by - trig_sin(angle) * (def->length / 16) / TRIG_ONE * 16;
-            line_damage(w, bx, by, angle, def->length, def->damage, def->targets, 4, WU(4));
+            line_damage(w, TEAM_SHARDED, bx, by, angle, def->length, def->damage, def->targets, 4, WU(4));
             world_emit_beam(BEAM_LASER, bx, by, ex, ey);
             break;
         }
@@ -1267,7 +1843,7 @@ static void turret_fire(World *w, Tile *t, const TurretDef *def, const TurretAmm
             const ShrapnelType *st = &shrapnel_types[ammo->bullet];
             int32_t ex = bx + trig_cos(angle) * (st->length / 16) / TRIG_ONE * 16;
             int32_t ey = by - trig_sin(angle) * (st->length / 16) / TRIG_ONE * 16;
-            line_damage(w, bx, by, angle, st->length, st->damage, def->targets, 0, WU(4));
+            line_damage(w, TEAM_SHARDED, bx, by, angle, st->length, st->damage, def->targets, 0, WU(4));
             world_emit_beam(BEAM_SHRAPNEL, bx, by, ex, ey);
             break;
         }
@@ -1518,6 +2094,12 @@ int world_core_health(World *w) {
 }
 
 void combat_update(World *w) {
+    /* another world, or a loaded one: the extra path fields are stale */
+    static const World *last_world;
+    static uint32_t next_tick;
+    if (w != last_world || w->tick != next_tick) fields_wanted = 0;
+    last_world = w;
+    next_tick = w->tick + 1;
     if (w->flow_dirty && (w->tick % 10) == 0) flow_update(w);
 
     if (--w->wave_timer <= 0) spawn_wave(w);
@@ -1526,10 +2108,13 @@ void combat_update(World *w) {
     for (int i = PLAYER_UNIT + 1; i < MAX_UNITS; i++) {
         Unit *u = &w->units[i];
         if (!u->alive) continue;
-        switch (u->type) {
-            case UNIT_CRAWLER: crawler_update(w, u); break;
-            case UNIT_FLARE:   flare_update(w, u); break;
-            default:           dagger_update(w, u); break;
+        switch (unit_defs[u->type].ai) {
+            case AI_SUICIDE: crawler_update(w, u); break;
+            case AI_FLYING:  flying_update(w, u); break;
+            case AI_MINER:   miner_update(w, u); break;
+            case AI_BUILDER: builder_update(w, u); break;
+            case AI_REPAIR:  repair_update(w, u); break;
+            default:         ground_update(w, u); break;
         }
         if (w->game_over) return;
     }

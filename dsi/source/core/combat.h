@@ -14,6 +14,11 @@ void combat_init(World *w, uint32_t seed);
 /* Units (enemies and the player's ship), bullets, waves and the path field: once per tick. */
 void combat_update(World *w);
 
+/* units made by our factories: whether one more of `type` fits (unit cap,
+ * free slots), and making it at (x, y) facing `angle`; 0 if it cannot */
+int combat_can_create(World *w, int type);
+int combat_spawn_unit(World *w, int type, int32_t x, int32_t y, int angle);
+
 /* Item turrets (duo, scatter, hail): `t` is the origin tile at (x, y) */
 void turret_update(World *w, Tile *t, int x, int y);
 int turret_accept(Tile *t, ItemId item, int commit);

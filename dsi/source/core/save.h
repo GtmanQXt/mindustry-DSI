@@ -16,11 +16,12 @@
 #include "world.h"
 
 /* Bump when World (or anything inside it) changes layout or meaning. */
-#define SAVE_VERSION 9   /* 2: unit types, player ship; 3: bridges, power, silicon; 4: tech tree;
+#define SAVE_VERSION 10  /* 2: unit types, player ship; 3: bridges, power, silicon; 4: tech tree;
                             5: research paid in parts; 6: item nodes; 7: scatter and hail;
                             8: titanium, thorium and 10 more turrets;
-                            9: arrays sized for all of Serpulo, storage, liquid fields
-                            (versions 4 to 8 still load) */
+                            9: arrays sized for all of Serpulo, storage, liquid fields;
+                            10: unit factories, 96 units with two weapons, rebuild plans
+                            (versions 4 to 9 still load) */
 
 typedef enum {
     SAVE_OK = 0,
@@ -36,6 +37,10 @@ SaveResult save_write(const World *w, const char *path);
 
 /* Read a save into `w`. On any error `w` is left untouched. */
 SaveResult save_read(World *w, const char *path);
+
+/* A unit as saved before version 10 (`old` points at one in that layout)
+ * as it is now: the fields added later start empty. */
+void save_unit_from_v9(Unit *u, const void *old);
 
 /* Checks a loaded world for values that would make the game misbehave
  * (unknown blocks, units outside the map...). Returns 1 when it is sane. */

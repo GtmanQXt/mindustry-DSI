@@ -52,8 +52,8 @@ typedef struct {
 } Tile;
 /* Duo: `rot` is the turret head angle (binary degrees, 64 = up). */
 
-#define MAX_UNITS   48
-#define MAX_BULLETS 96
+#define MAX_UNITS   96
+#define MAX_BULLETS 128
 
 typedef struct {
     int32_t x, y;         /* position in sub units (256 per tile) */
@@ -70,7 +70,15 @@ typedef struct {
     int8_t target_x, target_y; /* targeted building tile, -1 = none */
     int8_t target_unit;   /* targeted unit index, -1 = none */
     uint8_t burst_timer;
+    uint8_t reload2, gun2;/* the second weapon */
+    uint8_t item, amount; /* items carried (mono) */
+    int8_t task_x, task_y;/* tile mined, block rebuilt or healed; -1 = none */
+    uint8_t state;        /* miner: 1 = taking its items to the core */
+    uint8_t stuck;        /* ticks without moving (ground units) */
+    uint16_t timer;       /* mining x10, building progress */
+    uint16_t pad;
 } Unit;
+_Static_assert(MAX_UNITS <= 96, "Bullet.hit has 96 bits");
 
 /* units[PLAYER_UNIT] is always the player's alpha; enemies use the rest. */
 #define PLAYER_UNIT 0
@@ -79,8 +87,9 @@ typedef struct {
     int32_t x, y, vx, vy; /* sub, sub per tick */
     uint8_t alive, type, team, life;
     int8_t aim_x, aim_y;  /* tile it was aimed at (to hit underBullets blocks) */
-    uint8_t pad[2];
-    uint32_t hit_lo, hit_hi; /* piercing bullets: units already hit (bit = index) */
+    uint8_t pierced;      /* units gone through so far */
+    uint8_t pad;
+    uint32_t hit[3];      /* piercing bullets: units already hit (bit = index) */
 } Bullet;
 
 #define FLOW_IMPASSABLE 0xffff
@@ -164,6 +173,10 @@ typedef struct {
     StorageBuffer storages[MAX_STORAGE];
     /* liquids made so far (their nodes in the tree; water always is) */
     uint8_t liquids_unlocked[8];
+    /* blocks of ours that were destroyed: the poly builds them again
+     * (TeamData.plans), the oldest first */
+    struct { int8_t x, y; uint8_t block, rot; } rebuild[MAX_REBUILD];
+    uint8_t rebuild_count;
     /* zero in old saves: room for later additions without a new layout */
     uint8_t reserved[2040];
 } World;
@@ -309,7 +322,8 @@ typedef enum {
     EV_CORE_DESTROYED,
     EV_WAVE,             /* a wave arrived */
     EV_BEAM,             /* a line from (x, y) to (x2, y2), arg = BeamKind */
-    EV_HEAL              /* a mender healed around it, arg = its size */
+    EV_HEAL,             /* a mender healed around it, arg = its size */
+    EV_UNIT_CREATED      /* a factory or reconstructor let a unit out, arg = UnitTypeId */
 } EventType;
 
 typedef struct {
@@ -320,7 +334,11 @@ typedef struct {
 
 /* lines drawn for an instant: lightning (arc), laser (lancer), shrapnel
  * (fuse), tractor beam (parallax, every tick), point defense (segment) */
-typedef enum { BEAM_LIGHTNING = 0, BEAM_LASER, BEAM_SHRAPNEL, BEAM_TRACTOR, BEAM_POINT, BEAM_KINDS } BeamKind;
+typedef enum { BEAM_LIGHTNING = 0, BEAM_LASER, BEAM_SHRAPNEL, BEAM_TRACTOR, BEAM_POINT,
+               BEAM_SAP,            /* spiroct */
+               BEAM_HEAL_LASER,     /* quasar */
+               BEAM_HEAL_LIGHTNING, /* pulsar */
+               BEAM_KINDS } BeamKind;
 
 #define MAX_EVENTS 128
 void world_emit(EventType type, int32_t x, int32_t y, int arg, int arg2);
@@ -335,6 +353,16 @@ void world_damage_building(World *w, int x, int y, int damage);
 /* Spawn the next wave now (the "skip wave" button of the original). */
 void world_next_wave(World *w);
 int world_unit_count(const World *w, TeamId team);
+/* living units of a type and team */
+int world_unit_type_count(const World *w, TeamId team, int type);
+
+/* Unit factories and reconstructors (the block covering (x,y)): what it
+ * makes now (UnitTypeId, -1 if none), its progress 0..100; choosing the
+ * next plan of a factory (UnitFactory.configure) returns the new unit or
+ * -1 if (x,y) is not a factory */
+int world_factory_unit(const World *w, int x, int y);
+int world_factory_progress(const World *w, int x, int y);
+int world_factory_next_plan(World *w, int x, int y);
 
 /* Player: fly the ship towards a tile; it mines that tile when it is copper
  * or lead ore with nothing built on it (like tapping ore on mobile). It

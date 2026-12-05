@@ -81,7 +81,7 @@ static void blit_gfx(int gfx, int px, int py) {
 
 /* Same as the DS hardware: an n x n affine sprite (not double size) with
  * the matrix from gfx_affine(), centred at (cx, cy). */
-static void blit_affine(const uint8_t *data, int n, int angle, int cx, int cy) {
+static void blit_affine_team(const uint8_t *data, int n, int angle, int cx, int cy, int team) {
     int pa, pb, pc, pd;
     gfx_affine(gfx_rotation_index(angle), &pa, &pb, &pc, &pd);
     int tiles = n / 8;
@@ -93,8 +93,12 @@ static void blit_affine(const uint8_t *data, int n, int angle, int cx, int cy) {
             if (u < 0 || v < 0 || u >= n || v >= n) continue;
             uint8_t c = data[((v / 8) * tiles + u / 8) * 64 + (v % 8) * 8 + u % 8];
             int sx = cx - n / 2 + x, sy = cy - n / 2 + y;
-            if (c && sx >= 0 && sy >= 0 && sx < VIEW_W && sy < VIEW_H) fb[sy][sx] = c;
+            if (c && sx >= 0 && sy >= 0 && sx < VIEW_W && sy < VIEW_H) fb[sy][sx] = gfx_team_index(c, team);
         }
+}
+
+static void blit_affine(const uint8_t *data, int n, int angle, int cx, int cy) {
+    blit_affine_team(data, n, angle, cx, cy, TEAM_SHARDED);
 }
 
 static void blit_item(int item, int px, int py) {
@@ -176,8 +180,10 @@ static void render(int ox, int oy, const char *path) {
     for (int air = 0; air <= 1; air++)
         for (int i = MAX_UNITS - 1; i >= 0; i--) {
             Unit *u = &w.units[i];
-            if (u->alive && unit_defs[u->type].flying == air)
-                blit_affine(gfx_unit_sprite(u->type), SPR_UNIT_PX, u->angle, u->x / 16 - ox, u->y / 16 - oy);
+            if (!u->alive || unit_defs[u->type].flying != air) continue;
+            int n;
+            const uint8_t *spr = gfx_unit_sprite(u->type, &n);
+            blit_affine_team(spr, n, u->angle, u->x / 16 - ox, u->y / 16 - oy, u->team);
         }
     /* mining beam (dots of the ore's icon), as main.c draws it */
     const Unit *p = world_player(&w);
@@ -958,6 +964,77 @@ static void liquids_scene(void) {
     render(0, 0, "preview_liquids.ppm");
 }
 
+/* Units (docs/preview_units.png): the factories and reconstructors working
+ * (rotated each way), every unit type of ours on the left and of the enemy
+ * (crux colours) on the right, beams of the new weapons. */
+static void units_scene(void) {
+    memset(&w, 0, sizeof(w));
+    w.core_x = 2; w.core_y = 16;
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++) {
+            Tile *t = world_tile(&w, 2 + dx, 16 + dy);
+            t->block = BLOCK_CORE;
+            t->part = (uint8_t)((dy + 1) * 3 + dx + 1);
+        }
+    world_tile(&w, 1, 15)->health = block_defs[BLOCK_CORE].health;
+    for (int y = 0; y < WORLD_H; y++)
+        for (int x = 0; x < WORLD_W; x++)
+            world_tile(&w, x, y)->floor = (uint8_t)((x * 5 + y * 3) % 13 == 0 ? FLOOR_DARKSAND : FLOOR_STONE);
+    w.wave_timer = 1 << 30;
+    w.mine_x = w.mine_y = -1;
+    w.respawn_timer = 0xffff;
+    for (int i = 0; i < ITEM_COUNT; i++) w.core_items[i] = 5000;
+    /* ground factory -> additive reconstructor -> multiplicative one */
+    world_place(&w, BLOCK_GROUND_FACTORY, 0, 0, 0);
+    world_place(&w, BLOCK_ADDITIVE_RECONSTRUCTOR, 3, 0, 0);
+    world_place(&w, BLOCK_MULTIPLICATIVE_RECONSTRUCTOR, 6, 0, 0);
+    world_place(&w, BLOCK_AIR_FACTORY, 0, 3, 1);
+    world_place(&w, BLOCK_AIR_FACTORY, 3, 3, 3);
+    world_place(&w, BLOCK_ADDITIVE_RECONSTRUCTOR, 0, 6, 2);
+    world_place(&w, BLOCK_ADDITIVE_RECONSTRUCTOR, 3, 6, 3);
+    world_place(&w, BLOCK_LARGE_SOLAR_PANEL, 0, 9, 0);
+    world_place(&w, BLOCK_POWER_NODE, 3, 9, 0);
+    /* ours */
+    static const int8_t ours[][3] = {
+        {7, 7, UNIT_DAGGER}, {9, 7, UNIT_MACE}, {11, 7, UNIT_FORTRESS}, {7, 9, UNIT_NOVA}, {9, 9, UNIT_PULSAR},
+        {11, 10, UNIT_QUASAR}, {7, 12, UNIT_CRAWLER}, {9, 12, UNIT_ATRAX}, {8, 15, UNIT_SPIROCT},
+        {5, 13, UNIT_MONO}, {5, 15, UNIT_POLY}, {11, 14, UNIT_MEGA}, {6, 11, UNIT_FLARE},
+    };
+    static const int8_t theirs[][3] = {
+        {15, 3, UNIT_DAGGER}, {17, 3, UNIT_MACE}, {19, 3, UNIT_FORTRESS}, {15, 5, UNIT_NOVA}, {17, 5, UNIT_PULSAR},
+        {20, 6, UNIT_QUASAR}, {15, 8, UNIT_CRAWLER}, {17, 8, UNIT_ATRAX}, {20, 10, UNIT_SPIROCT},
+        {15, 11, UNIT_FLARE}, {16, 14, UNIT_HORIZON}, {20, 15, UNIT_ZENITH},
+    };
+    int k = PLAYER_UNIT + 1;
+    for (int team = 0; team < 2; team++) {
+        int n = team ? (int)(sizeof(theirs) / sizeof(theirs[0])) : (int)(sizeof(ours) / sizeof(ours[0]));
+        for (int i = 0; i < n; i++, k++) {
+            const int8_t *p = team ? theirs[i] : ours[i];
+            Unit *u = &w.units[k];
+            memset(u, 0, sizeof(*u));
+            u->alive = 1; u->team = team ? TEAM_CRUX : TEAM_SHARDED; u->health = 30000;
+            u->type = (uint8_t)p[2];
+            u->x = p[0] * SUB_PER_TILE + 128;
+            u->y = p[1] * SUB_PER_TILE + 128;
+            u->angle = team ? 160 : 32;
+            u->target_x = u->target_y = u->target_unit = u->task_x = u->task_y = -1;
+        }
+    }
+    /* the new beams: sap, healing laser, healing lightning */
+    memset(pbeam, 0, sizeof(pbeam));
+    pbeam[0] = (PBeam){ 20 * 16 + 8, 10 * 16 + 8, 13 * 16, 12 * 16, BEAM_SAP, 1 };
+    pbeam[1] = (PBeam){ 11 * 16 + 8, 10 * 16 + 8, 15 * 16, 6 * 16, BEAM_HEAL_LASER, 1 };
+    pbeam[2] = (PBeam){ 9 * 16 + 8, 9 * 16 + 8, 13 * 16, 9 * 16, BEAM_HEAL_LIGHTNING, 1 };
+    nrubble = 0;
+    memset(pfx, 0, sizeof(pfx));
+    /* a unit in each machine, halfway */
+    Tile *f = world_tile(&w, 0, 0);
+    f->timer = 450;
+    world_tile(&w, 3, 0)->progress = UNIT_DAGGER + 1;
+    world_tile(&w, 3, 0)->timer = 300;
+    render(0, 0, "preview_units.ppm");
+}
+
 int main(void) {
     world_generate(&w, 0x4d494e44u);
     gfx_palette(pal);
@@ -1081,6 +1158,7 @@ int main(void) {
     turrets_scene();
     serpulo_scene();
     liquids_scene();
+    units_scene();
     printf("preview.ppm y preview_blocks.ppm escritos; nucleo: cobre %u, plomo %u, grafito %u\n",
            (unsigned)w.core_items[ITEM_COPPER], (unsigned)w.core_items[ITEM_LEAD],
            (unsigned)w.core_items[ITEM_GRAPHITE]);

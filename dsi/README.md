@@ -20,6 +20,8 @@ original, que usamos como base y referencia.
 
 ![Líquidos: lagos y brea en el mapa, bombas, tuberías, tanques, puentes de líquidos, extractores, separador, generadores de vapor, reactor de torio, Wave y Tsunami](docs/preview_liquids.png)
 
+![Unidades: fábrica terrestre, aérea y reconstructores, todas las unidades nuestras (naranja) y del enemigo (rojo), y los rayos de sap, láser curativo y relámpago curativo](docs/preview_units.png)
+
 ![Las torretas nuevas en combate: rayos de Arc y Lancer, Salvo, Ripple, Fuse, Swarmer y Cyclone, y los taladros neumático y láser](docs/preview_turrets.png)
 
 *Vista previa generada en PC con el mismo código del mundo y de gráficos que usa la ROM (`make -C tests preview`).*
@@ -96,20 +98,36 @@ Lo que ya funciona:
     (se enfría con criofluido; si se calienta, explota). Las torretas usan agua o criofluido para
     disparar más rápido; **Wave** y **Tsunami** apagan y empujan a los enemigos. El agua honda no se
     puede cruzar y la poco profunda frena a las unidades de tierra.
-  - Faltan (próximas fases): fábricas de unidades, Spectre, Meltdown, Foreshadow y el resto de bloques.
+  - **Unidades** (fase 3): **fábrica terrestre** (dagger, crawler, nova), **fábrica aérea** (flare,
+    mono) y los **reconstructores aditivo** (3x3: dagger→mace, nova→pulsar, crawler→atrax,
+    flare→horizon, mono→poly) y **multiplicativo** (5x5: mace→fortress, pulsar→quasar,
+    atrax→spiroct, horizon→zenith, poly→mega), con los costes, tiempos y energía de `Blocks.java`.
+    La unidad sale por el frente (la flecha del bloque); si delante hay un reconstructor que la
+    mejora, entra en él. Como en el original, hay un límite de 8 unidades de cada tipo.
+  - Faltan (próximas fases): Spectre, Meltdown, Foreshadow, las fábricas navales y el resto de bloques.
 - Items: cobre, plomo, arena, carbón, grafito, silicio, titanio, torio, plastanio, tejido de fase,
   pirotita, metavidrio, chatarra (vetas nuevas), esporas, compuesto explosivo y aleación sobrecargada.
   Cadenas de producción: carbón → prensa → grafito, carbón + arena + energía → silicio,
   titanio → plastanio, torio + arena → tejido de fase y carbón + plomo + arena → pirotita.
 - **Combate**:
   - Oleadas cada 2 minutos (la primera a los 4). Qué sale, cuántos y con cuánto escudo sigue los grupos
-    de `Waves.java` del original para estas tres unidades:
+    de `Waves.java` del original para las unidades que hay:
     - **Dagger** (desde la oleada 1): camina y dispara con dos cañones.
     - **Crawler** (oleadas 5 a 14): corre hacia lo más cercano y explota (80 de daño en 5,5 casillas,
       ×0,68 contra edificios). Explota también si lo matas. La explosión se calcula con los rayos de
       `Damage.tileDamage`: cada edificio absorbe daño según su vida, así que un muro protege lo que hay detrás.
     - **Flare** (desde la oleada 13): avión rápido que llega desde el borde del mapa, sobrevuela las rocas y
       ataca dando pasadas en círculo (`circleAttack`), con ráfagas de 3 disparos.
+    - Después llegan **mace** (lanzallamas, blindaje 4), **fortress** (artillería), **nova**, **pulsar**
+      (relámpagos) y **quasar** (láser), **atrax** y **spiroct** (con patas: pasan por encima de los
+      edificios y del agua honda; el spiroct roba vida con sus rayos), **horizon** (bombardea fábricas)
+      y **zenith** (misiles; va a por almacenes y baterías). Con el **blindaje** (`armor`) cada impacto
+      pierde ese daño, pero siempre pasa al menos una décima parte.
+  - **Tus unidades** (de las fábricas): las de tierra y las aéreas de combate van hacia el punto de
+    aparición enemigo y esperan fuera de la zona de caída (la oleada mata lo que haya dentro), luchando
+    con lo que se acerque. El **mono** mina cobre o plomo (lo que menos tenga el núcleo) y lo lleva al
+    núcleo; el **poly** reconstruye lo que el enemigo te destruye (si hay materiales) y el **mega**
+    repara edificios dañados. Las balas de nova, poly y mega curan nuestros edificios al tocarlos.
   - **Tu nave alpha** (`UnitTypes.alpha`, 150 de vida): sale del núcleo y vuela hacia el cursor.
     - Dispara sola al enemigo más cercano, como con los controles de móvil del original.
     - Si dejas el cursor sobre cobre o plomo sin construir encima, lo **mina** (la nave es de nivel 1, así
@@ -220,6 +238,7 @@ Lo que ya funciona:
 | SELECT | Cambiar el item del clasificador |
 | A sobre un clasificador o descargador | Configurarlo con el filtro elegido |
 | A sobre una puerta | Abrirla o cerrarla |
+| A sobre una fábrica de unidades | Cambiar la unidad que fabrica (el panel muestra cuál y cuánto le falta) |
 | A (tras perder) | Nueva partida en otro mapa |
 | START | Pausa: rama de tecnología, llamar la oleada ahora, guardar, cargar, opciones, salir al menú |
 | Menús | Cruceta + A, o tocar; B vuelve. En las opciones, izquierda/derecha cambia el valor |
@@ -253,6 +272,7 @@ dsi/
     content.[ch]        items, bloques, balas, oleadas   <- content/Items.java, Blocks.java, Waves.java
     world.[ch]          mapa, construcción y simulación  <- core/World.java, Conveyor, Router, Drill, CoreBlock
     combat.[ch]         oleadas, unidades, balas, torretas <- Pathfinder, GroundAI, SuicideAI, FlyingAI,
+                                                            MinerAI, BuilderAI, RepairAI, UnitTypes,
                                                             MinerComp, Damage, Predict, ItemTurret
     save.[ch]           guardar y cargar la partida      <- io/SaveIO.java
     techtree.[ch]       posición de cada nodo del árbol  <- ResearchDialog.treeLayout, BranchTreeLayout
@@ -314,9 +334,13 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 - Cada casilla de cinta lleva un solo item, no una cola de hasta 4.
 - La nave alpha no construye: los bloques aparecen al instante, como hasta ahora. Tampoco tiene el
   autoguiado (`homingPower`) de sus balas.
-- Las unidades no tienen animación de piernas.
-- Hay dagger, crawler y flare; los otros grupos de `Waves.java` (mace, pulsar, horizon...) todavía no.
-  Los efectos de estado (`overdrive`) de algunos grupos tampoco.
+- Las unidades no tienen animación de piernas; las de patas (atrax, spiroct) usan otro campo de rutas
+  en vez de patas de verdad. No se ve la unidad dentro de la fábrica, solo el porcentaje en el panel.
+- No hay unidades navales ni de los niveles 4 y 5; de `Waves.java` faltan los grupos de esas unidades y
+  los efectos de estado (`overdrive`, `boss`).
+- El láser del quasar y el relámpago del pulsar solo dañan enemigos (no curan edificios), y las
+  unidades no tienen órdenes: siempre hacen lo de su IA por defecto.
+- El poly reconstruye sin dron de construcción visible: el bloque aparece al terminar su tiempo.
 - El cruce guarda un item por dirección (el original, hasta 6) y tarda lo mismo que una casilla de cinta.
 - El taladro no tiene calentamiento (`warmup`): trabaja a velocidad completa desde el principio.
 - Los nodos de energía se enlazan solos con lo que tienen al alcance (no se eligen los enlaces a mano)
@@ -339,9 +363,9 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 ## Próximos pasos
 
 1. Probar la ROM en hardware real (DSi con TWiLight Menu++) y en melonDS.
-2. Fase 3: fábricas de unidades y más unidades de las oleadas (mace, horizon...); después Spectre,
-   Meltdown, Foreshadow y el resto de bloques de Serpulo.
-3. Música.
+2. Probar en hardware las paletas extendidas de sprites (colores de equipo y parpadeo).
+3. Spectre, Meltdown, Foreshadow, unidades navales, niveles 4 y 5 y el resto de bloques de Serpulo.
+4. Música.
 
 ## Licencia y créditos
 

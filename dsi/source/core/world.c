@@ -258,7 +258,8 @@ static int is_power_block(int block) {
     return block == BLOCK_COMBUSTION_GENERATOR || block == BLOCK_RTG_GENERATOR || node_def(block) ||
            block == BLOCK_SILICON_SMELTER || crafter_def(block) || (td && td->power) || (dd && dd->power) ||
            power_production(block) || battery_capacity(block) || block_power_use(block) || mend_def(block) ||
-           pump_power(block) || liquid_generator_def(block) || separator_def(block) || block == BLOCK_THORIUM_REACTOR;
+           pump_power(block) || liquid_generator_def(block) || separator_def(block) || block == BLOCK_THORIUM_REACTOR ||
+           factory_def(block) || reconstructor_def(block);
 }
 
 static int storage_slot_free(const World *w) {
@@ -528,6 +529,19 @@ void world_destroy_block(World *w, int x, int y) {
     }
     world_emit(EV_BLOCK_DESTROYED, cx, cy, size, t->block);
     Tile *o = world_tile(w, ox, oy);
+    /* TeamData.plans: what the enemy destroyed, for the poly to build again
+     * (the oldest goes when the list is full) */
+    if (block_defs[t->block].buildable) {
+        if (w->rebuild_count >= MAX_REBUILD) {
+            memmove(&w->rebuild[0], &w->rebuild[1], (MAX_REBUILD - 1) * sizeof(w->rebuild[0]));
+            w->rebuild_count = MAX_REBUILD - 1;
+        }
+        w->rebuild[w->rebuild_count].x = (int8_t)ox;
+        w->rebuild[w->rebuild_count].y = (int8_t)oy;
+        w->rebuild[w->rebuild_count].block = t->block;
+        w->rebuild[w->rebuild_count].rot = (uint8_t)(block_defs[t->block].rotatable ? o->rot & 3 : 0);
+        w->rebuild_count++;
+    }
     /* NuclearReactor.shouldExplode(): with some fuel or heat in it */
     int boom = t->block == BLOCK_THORIUM_REACTOR && (o->progress >= 5 || o->timer >= 5000);
     clear_block(w, x, y);
@@ -741,6 +755,7 @@ const char *build_result_text(BuildResult r) {
  * `dir`, to the block at (x,y). With commit = 0 it only checks.
  * `from_sorter` stops chains of sorters, like Sorter.isSame() does. */
 static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit, int from_sorter);
+static int unit_block_accept(World *w, int x, int y, ItemId item, int commit);
 
 /* Block.instantTransfer: items cannot jump between two of these at once */
 static int is_instant(int block) {
@@ -878,6 +893,11 @@ static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit,
             if (commit) (*n)++;
             return 1;
         }
+        case BLOCK_GROUND_FACTORY:
+        case BLOCK_AIR_FACTORY:
+        case BLOCK_ADDITIVE_RECONSTRUCTOR:
+        case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
+            return unit_block_accept(w, x, y, item, commit);
         case BLOCK_INCINERATOR:
             /* Incinerator: burns everything while it has power */
             return graph_of(w, x, y) && w->power_sat[graph_of(w, x, y)] > 0;
@@ -1955,6 +1975,159 @@ int world_liquid_out(const World *w, int x, int y, int *amount, int *capacity) {
     return o->liquid;
 }
 
+/* ------------------------------------------------------------------ */
+/* Units: UnitFactory and Reconstructor                                */
+/* ------------------------------------------------------------------ */
+
+/* the item slots of a unit block, and how much each takes */
+static const uint8_t *unit_block_items(int block, const uint8_t **capacity) {
+    const FactoryDef *f = factory_def(block);
+    if (f) { *capacity = f->capacity; return f->items; }
+    const ReconstructorDef *r = reconstructor_def(block);
+    if (r) { *capacity = r->capacity; return r->items; }
+    return 0;
+}
+
+static int unit_block_accept(World *w, int x, int y, ItemId item, int commit) {
+    Tile *t = world_tile(w, x, y);
+    const uint8_t *cap = 0, *items = unit_block_items(t->block, &cap);
+    if (!items) return 0;
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    Tile *o = world_tile(w, ox, oy);
+    for (int i = 0; i < 4; i++) {
+        if (!cap[i] || items[i] != item) continue;
+        if (o->slot_item[i] >= cap[i]) return 0;
+        if (commit) o->slot_item[i]++;
+        return 1;
+    }
+    return 0;
+}
+
+/* progress in hundredths of a tick: timer ticks + slot_time[1] */
+static uint32_t unit_progress(const Tile *o) { return (uint32_t)o->timer * 100 + o->slot_time[1]; }
+static void unit_progress_add(Tile *o, int sat) {
+    uint32_t p = unit_progress(o) + (uint32_t)sat;
+    if (p > 0xffffu * 100u) p = 0xffffu * 100u;
+    o->timer = (uint16_t)(p / 100);
+    o->slot_time[1] = (uint8_t)(p % 100);
+}
+static void unit_progress_reset(Tile *o) { o->timer = 0; o->slot_time[1] = 0; }
+
+/* PayloadBlock.moveOutPayload(): the unit leaves by the front. Into a
+ * reconstructor touching the middle of that side, if it upgrades it and is
+ * empty (and does not face us); otherwise onto the ground (or in the air)
+ * in front. 0 while it cannot. */
+static int unit_block_output(World *w, Tile *o, int ox, int oy) {
+    int unit = o->progress - 1, size = block_defs[o->block].size, d = o->rot & 3;
+    int fx = ox + size / 2 + dir_dx[d] * (size / 2 + 1), fy = oy + size / 2 + dir_dy[d] * (size / 2 + 1);
+    Tile *f = world_tile(w, fx, fy);
+    if (f && reconstructor_def(f->block)) {
+        int rx, ry;
+        world_origin(w, fx, fy, &rx, &ry);
+        Tile *r = world_tile(w, rx, ry);
+        if (reconstructor_upgrade(r->block, unit) >= 0 && (r->rot & 3) != DIR_OPPOSITE(d)) {
+            if (r->progress) return 0;   /* busy: wait */
+            r->progress = (uint8_t)(unit + 1);
+            r->slot_time[0] = 0;
+            unit_progress_reset(r);
+            return 1;
+        }
+    }
+    int32_t cx = ox * SUB_PER_TILE + size * SUB_PER_TILE / 2, cy = oy * SUB_PER_TILE + size * SUB_PER_TILE / 2;
+    int32_t out = size * SUB_PER_TILE / 2 + unit_defs[unit].hit_size / 2 + SUB_PER_TILE / 4;
+    return combat_spawn_unit(w, unit, cx + dir_dx[d] * out, cy + dir_dy[d] * out, d * 64);   /* dir 1 = up = 64 */
+}
+
+/* UnitFactory.updateTile(): with the items of its plan and power, it makes
+ * the unit in plan.time ticks (only while the unit cap allows one more) */
+static void factory_update(World *w, Tile *t, int x, int y) {
+    const FactoryDef *f = factory_def(t->block);
+    if (t->progress) {
+        if (unit_block_output(w, t, x, y)) t->progress = 0;
+        return;
+    }
+    if (t->aux >= f->plan_count) t->aux = 0;
+    const UnitPlan *p = &f->plans[t->aux];
+    for (int i = 0; i < 4; i++)
+        if (t->slot_item[i] < p->amount[i]) return;
+    if (!combat_can_create(w, p->unit)) return;
+    unit_progress_add(t, power_use(w, x, y, f->power) * world_boost(w, x, y) / 100);
+    if (unit_progress(t) < (uint32_t)p->time * 100) return;
+    for (int i = 0; i < 4; i++) t->slot_item[i] = (uint8_t)(t->slot_item[i] - p->amount[i]);
+    unit_progress_reset(t);
+    t->progress = (uint8_t)(p->unit + 1);
+    if (unit_block_output(w, t, x, y)) t->progress = 0;
+}
+
+/* Reconstructor.updateTile(): a unit inside, the items and power: after
+ * constructTime it comes out as the next tier */
+static void reconstructor_update(World *w, Tile *t, int x, int y) {
+    const ReconstructorDef *r = reconstructor_def(t->block);
+    if (!t->progress) return;
+    if (t->slot_time[0]) {
+        if (unit_block_output(w, t, x, y)) { t->progress = 0; t->slot_time[0] = 0; }
+        return;
+    }
+    int to = reconstructor_upgrade(t->block, t->progress - 1);
+    if (to < 0) { t->progress = 0; return; }
+    for (int i = 0; i < 4; i++)
+        if (t->slot_item[i] < r->amount[i]) return;
+    if (!combat_can_create(w, to)) return;
+    unit_progress_add(t, power_use(w, x, y, r->power) * world_boost(w, x, y) / 100);
+    if (unit_progress(t) < (uint32_t)r->time * 100) return;
+    for (int i = 0; i < 4; i++) t->slot_item[i] = (uint8_t)(t->slot_item[i] - r->amount[i]);
+    unit_progress_reset(t);
+    t->progress = (uint8_t)(to + 1);
+    t->slot_time[0] = 1;
+    if (unit_block_output(w, t, x, y)) { t->progress = 0; t->slot_time[0] = 0; }
+}
+
+static const Tile *unit_block_origin(const World *w, int x, int y) {
+    const Tile *t = world_tile_c(w, x, y);
+    if (!t || (!factory_def(t->block) && !reconstructor_def(t->block))) return 0;
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    return world_tile_c(w, ox, oy);
+}
+
+int world_factory_unit(const World *w, int x, int y) {
+    const Tile *o = unit_block_origin(w, x, y);
+    if (!o) return -1;
+    if (o->progress) return o->progress - 1;
+    const FactoryDef *f = factory_def(o->block);
+    return f ? f->plans[o->aux < f->plan_count ? o->aux : 0].unit : -1;
+}
+
+int world_factory_progress(const World *w, int x, int y) {
+    const Tile *o = unit_block_origin(w, x, y);
+    if (!o) return 0;
+    const FactoryDef *f = factory_def(o->block);
+    uint32_t time;
+    if (f) {
+        if (o->progress) return 100;
+        time = f->plans[o->aux < f->plan_count ? o->aux : 0].time;
+    } else {
+        if (!o->progress) return 0;
+        if (o->slot_time[0]) return 100;
+        time = reconstructor_def(o->block)->time;
+    }
+    uint32_t p = unit_progress(o) / time;
+    return p > 100 ? 100 : (int)p;
+}
+
+int world_factory_next_plan(World *w, int x, int y) {
+    Tile *t = world_tile(w, x, y);
+    if (!t || !factory_def(t->block)) return -1;
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    Tile *o = world_tile(w, ox, oy);
+    const FactoryDef *f = factory_def(o->block);
+    o->aux = (uint8_t)((o->aux + 1) % f->plan_count);
+    unit_progress_reset(o);
+    return f->plans[o->aux].unit;
+}
+
 void world_update(World *w) {
     if (w->game_over) return;
     world_sync_unlocks(w);   /* items given by other ways (refunds, the ship) */
@@ -2025,6 +2198,10 @@ void world_update(World *w) {
                 case BLOCK_BRIDGE:   bridge_update(w, t, x, y); break;
                 case BLOCK_COMBUSTION_GENERATOR: generator_update(w, t, x, y); break;
                 case BLOCK_SILICON_SMELTER: if (t->part == 0) smelter_update(w, t, x, y); break;
+                case BLOCK_GROUND_FACTORY:
+                case BLOCK_AIR_FACTORY: if (t->part == 0) factory_update(w, t, x, y); break;
+                case BLOCK_ADDITIVE_RECONSTRUCTOR:
+                case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR: if (t->part == 0) reconstructor_update(w, t, x, y); break;
                 default:
                     if (t->part == 0 && turret_def(t->block)) turret_update(w, t, x, y);
                     break;

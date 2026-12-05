@@ -187,6 +187,15 @@ const BlockDef block_defs[BLOCK_COUNT] = {
     [BLOCK_WAVE]                = { "wave", "Wave", 1, 0, 2, 1, 0, 1000, { [ITEM_METAGLASS] = 45, [ITEM_LEAD] = 75, [ITEM_COPPER] = 25 } },
     [BLOCK_TSUNAMI]             = { "tsunami", "Tsunami", 1, 0, 3, 1, 0, 2250,
                                     { [ITEM_METAGLASS] = 100, [ITEM_LEAD] = 400, [ITEM_TITANIUM] = 250, [ITEM_THORIUM] = 100 } },
+    /* units (health: size^2 * 40) */
+    [BLOCK_GROUND_FACTORY]      = { "ground-factory", "Fabrica terrestre", 1, 1, 3, 1, 0, 360,
+                                    { [ITEM_COPPER] = 50, [ITEM_LEAD] = 120, [ITEM_SILICON] = 80 } },
+    [BLOCK_AIR_FACTORY]         = { "air-factory", "Fabrica aerea", 1, 1, 3, 1, 0, 360,
+                                    { [ITEM_COPPER] = 60, [ITEM_LEAD] = 70, [ITEM_SILICON] = 60 } },
+    [BLOCK_ADDITIVE_RECONSTRUCTOR] = { "additive-reconstructor", "Reconstr. aditivo", 1, 1, 3, 1, 0, 360,
+                                    { [ITEM_COPPER] = 200, [ITEM_LEAD] = 120, [ITEM_SILICON] = 90 } },
+    [BLOCK_MULTIPLICATIVE_RECONSTRUCTOR] = { "multiplicative-reconstructor", "Reconstr. multipl.", 1, 1, 5, 1, 0, 1000,
+                                    { [ITEM_LEAD] = 650, [ITEM_SILICON] = 450, [ITEM_TITANIUM] = 350, [ITEM_THORIUM] = 650 } },
 };
 
 const uint8_t block_category[BLOCK_COUNT] = {
@@ -229,6 +238,8 @@ const uint8_t block_category[BLOCK_COUNT] = {
     [BLOCK_DISASSEMBLER] = CAT_CRAFTING, [BLOCK_CRYOFLUID_MIXER] = CAT_CRAFTING, [BLOCK_COAL_CENTRIFUGE] = CAT_CRAFTING,
     [BLOCK_STEAM_GENERATOR] = CAT_POWER, [BLOCK_DIFFERENTIAL_GENERATOR] = CAT_POWER, [BLOCK_THORIUM_REACTOR] = CAT_POWER,
     [BLOCK_WAVE] = CAT_TURRET, [BLOCK_TSUNAMI] = CAT_TURRET,
+    [BLOCK_GROUND_FACTORY] = CAT_UNITS, [BLOCK_AIR_FACTORY] = CAT_UNITS,
+    [BLOCK_ADDITIVE_RECONSTRUCTOR] = CAT_UNITS, [BLOCK_MULTIPLICATIVE_RECONSTRUCTOR] = CAT_UNITS,
 };
 
 const char *const category_labels[CAT_COUNT] = {
@@ -318,6 +329,14 @@ const TechNode tech_tree[BLOCK_COUNT] = {
     [BLOCK_PHASE_WALL]    = { BLOCK_SURGE_WALL, { [ITEM_PHASE_FABRIC] = 200 } },
     [BLOCK_PHASE_WALL_LARGE] = { BLOCK_PHASE_WALL, { [ITEM_PHASE_FABRIC] = 700 } },
     [BLOCK_SHOCK_MINE]    = { BLOCK_LANCER, { [ITEM_LEAD] = 800, [ITEM_SILICON] = 400 } },
+    /* units: researchCostMultiplier 0.5 for the factories; the units
+     * themselves are not nodes here (a factory makes all its plans) */
+    [BLOCK_GROUND_FACTORY] = { BLOCK_CORE, { [ITEM_COPPER] = 800, [ITEM_LEAD] = 2100, [ITEM_SILICON] = 1300 } },
+    [BLOCK_AIR_FACTORY]   = { BLOCK_GROUND_FACTORY, { [ITEM_COPPER] = 1000, [ITEM_LEAD] = 1200, [ITEM_SILICON] = 1000 } },
+    [BLOCK_ADDITIVE_RECONSTRUCTOR] = { BLOCK_GROUND_FACTORY,
+                              { [ITEM_COPPER] = 7200, [ITEM_LEAD] = 4100, [ITEM_SILICON] = 3000 } },
+    [BLOCK_MULTIPLICATIVE_RECONSTRUCTOR] = { BLOCK_ADDITIVE_RECONSTRUCTOR,
+                              { [ITEM_LEAD] = 27000, [ITEM_SILICON] = 18000, [ITEM_TITANIUM] = 13000, [ITEM_THORIUM] = 27000 } },
     [BLOCK_MECHANICAL_PUMP] = { BLOCK_DRILL, { [ITEM_COPPER] = 460, [ITEM_METAGLASS] = 320 } },
     [BLOCK_CONDUIT]       = { BLOCK_MECHANICAL_PUMP, { [ITEM_METAGLASS] = 80 } },
     [BLOCK_LIQUID_JUNCTION] = { BLOCK_CONDUIT, { [ITEM_GRAPHITE] = 150, [ITEM_METAGLASS] = 260 } },
@@ -427,6 +446,7 @@ const TechContent tech_order[TECH_NODE_COUNT] = {
     BLOCK_SCATTER, BLOCK_HAIL,
     BLOCK_SALVO, BLOCK_SWARMER, BLOCK_CYCLONE, BLOCK_RIPPLE, BLOCK_FUSE,
     BLOCK_ARC, BLOCK_SCORCH, BLOCK_WAVE, BLOCK_PARALLAX, BLOCK_SEGMENT, BLOCK_TSUNAMI, BLOCK_LANCER, BLOCK_SHOCK_MINE,
+    BLOCK_GROUND_FACTORY, BLOCK_AIR_FACTORY, BLOCK_ADDITIVE_RECONSTRUCTOR, BLOCK_MULTIPLICATIVE_RECONSTRUCTOR,
     TECH_ITEM + ITEM_COPPER, TECH_LIQUID + LIQUID_WATER, TECH_ITEM + ITEM_LEAD, TECH_ITEM + ITEM_TITANIUM,
     TECH_LIQUID + LIQUID_CRYOFLUID, TECH_ITEM + ITEM_THORIUM,
     TECH_ITEM + ITEM_SURGE_ALLOY, TECH_ITEM + ITEM_PHASE_FABRIC, TECH_ITEM + ITEM_METAGLASS,
@@ -528,6 +548,35 @@ const BulletType bullet_types[BULLET_TYPE_COUNT] = {
                                 .hits = BOTH, .knockback = 130, .liquid = LIQUID_OIL },
     [BULLET_TSUNAMI_CRYOFLUID] = { .speed = WU(4), .damage = 0, .lifetime = 49, .ammo_multiplier = 1, .reload_percent = 100,
                                 .hits = BOTH, .knockback = 130, .liquid = LIQUID_CRYOFLUID },
+    /* mace: BulletType(4.2, 74), pierceCap 2, hitSize 7 (burning not ported) */
+    [BULLET_MACE_FLAME]     = { .speed = WU(4.2f), .damage = 74, .lifetime = 13, .ammo_multiplier = 1, .reload_percent = 100,
+                                .hits = BOTH, .pierce = 1, .pierce_cap = 2, .hit_size = WU(7) },
+    /* fortress: ArtilleryBulletType(2, 20) with collides = true, maxRange 240 */
+    [BULLET_FORTRESS_SHELL] = { .speed = WU(2), .damage = 20, .lifetime = 106, .ammo_multiplier = 1, .reload_percent = 100,
+                                .splash_hits = HITS_GROUND, .splash_damage = 80, .splash_radius = WU(35),
+                                .scale_life = 1, .knockback = 80 },
+    /* nova: LaserBoltBulletType(5.2, 13), healPercent 5, pierceCap 2 */
+    [BULLET_NOVA_BOLT]      = { .speed = WU(5.2f), .damage = 13, .lifetime = 30, .ammo_multiplier = 1, .reload_percent = 100,
+                                .hits = BOTH, .pierce = 1, .pierce_cap = 2, .heal = 50 },
+    /* atrax: LiquidBulletType(slag), speed 2.5, drag 0.009 (here a shorter
+     * lifetime: the same reach), collidesAir = false */
+    [BULLET_ATRAX_SLAG]     = { .speed = WU(2.5f), .damage = 13, .lifetime = 45, .ammo_multiplier = 1, .reload_percent = 100,
+                                .hits = HITS_GROUND, .knockback = 55, .liquid = LIQUID_SLAG },
+    /* horizon: BombBulletType(27, 25): never collides, explodes where it ends */
+    [BULLET_HORIZON_BOMB]   = { .speed = WU(0.7f), .damage = 0, .lifetime = 30, .ammo_multiplier = 1, .reload_percent = 100,
+                                .splash_hits = HITS_GROUND, .splash_damage = 27, .splash_radius = WU(25) },
+    /* zenith: MissileBulletType(3, 14), homingRange 60 */
+    [BULLET_ZENITH_MISSILE] = { .speed = WU(3), .damage = 14, .lifetime = 50, .ammo_multiplier = 1, .reload_percent = 100,
+                                .hits = BOTH, .splash_hits = BOTH, .splash_damage = 15, .splash_radius = WU(25),
+                                .homing = 8, .homing_range = WU(60) },
+    /* poly: MissileBulletType(4, 12), homingPower 0.08, healPercent 5.5 */
+    [BULLET_POLY_MISSILE]   = { .speed = WU(4), .damage = 12, .lifetime = 50, .ammo_multiplier = 1, .reload_percent = 100,
+                                .hits = BOTH, .homing = 8, .homing_range = WU(50), .heal = 55 },
+    /* mega: LaserBoltBulletType(5.2, 10) healPercent 5.5, and (5.2, 8) 3 */
+    [BULLET_MEGA_BOLT]      = { .speed = WU(5.2f), .damage = 10, .lifetime = 35, .ammo_multiplier = 1, .reload_percent = 100,
+                                .hits = BOTH, .heal = 55 },
+    [BULLET_MEGA_BOLT_SMALL] = { .speed = WU(5.2f), .damage = 8, .lifetime = 35, .ammo_multiplier = 1, .reload_percent = 100,
+                                .hits = BOTH, .heal = 30 },
 };
 
 /* fuse: ShrapnelBulletType, length = range + 10 */
@@ -880,27 +929,148 @@ int block_is_door(int block) { return block == BLOCK_DOOR || block == BLOCK_DOOR
 int block_is_conveyor(int block) { return block == BLOCK_CONVEYOR || block == BLOCK_TITANIUM_CONVEYOR; }
 int block_is_sorter(int block) { return block == BLOCK_SORTER || block == BLOCK_INVERTED_SORTER; }
 
-/* UnitTypes.java: dagger, crawler, flare, alpha. range = bullet speed *
- * lifetime, or the unit's own `range` (crawler). */
+/* UnitTypes.java. range = bullet speed * lifetime, or the unit's own
+ * `range`. Weapons: mirrored ones alternate unless said otherwise. */
+#define DEG BDEG
+#define GUN(b, rl, gx, gy) { .kind = WEAPON_BULLET, .bullet = (b), .reload = (rl), .mirror = 1, .alternate = 1, \
+                             .x = WU(gx), .y = WU(gy) }
 const UnitDef unit_defs[UNIT_TYPE_COUNT] = {
-    [UNIT_DAGGER]  = { "dagger",  150, WU(0.5f), WU(8), 0, WU(2.5f * 60), 13, WU(4),     BULLET_STANDARD },
-    [UNIT_CRAWLER] = { "crawler", 150, WU(1),    WU(8), 0, WU(40),        24, 0,         BULLET_STANDARD },
-    [UNIT_FLARE]   = { "flare",    70, WU(2.7f), WU(9), 1, WU(2.5f * 32), 80, 0,         BULLET_FLARE },
-    [UNIT_ALPHA]   = { "alpha",   150, WU(3),    WU(8), 1, WU(2.5f * 60), 17, WU(2.75f), BULLET_BOLT },
+    [UNIT_DAGGER]  = { "dagger", 150, WU(0.5f), WU(8), 0, WU(2.5f * 60), .ai = AI_GROUND, .targets = BOTH,
+                       .rotate_speed = 4, .weapon_count = 1, .weapon = { GUN(BULLET_STANDARD, 13, 4, 2) } },
+    [UNIT_CRAWLER] = { "crawler", 150, WU(1), WU(8), 0, WU(40), .ai = AI_SUICIDE, .targets = BOTH, .rotate_speed = 8 },
+    [UNIT_FLARE]   = { "flare", 70, WU(2.7f), WU(9), 1, WU(2.5f * 32), .ai = AI_FLYING, .targets = BOTH,
+                       .rotate_speed = FLARE_TURN, .accel = 8, .drag = 4, .circle = 1, .weapon_count = 1,
+                       .weapon = { { .kind = WEAPON_BULLET, .bullet = BULLET_FLARE, .reload = 80, .shots = FLARE_SHOTS,
+                                     .inaccuracy = 3 } } },
+    [UNIT_ALPHA]   = { "alpha", 150, WU(3), WU(8), 1, WU(2.5f * 60), .ai = AI_PLAYER, .targets = BOTH,
+                       .rotate_speed = 11, .accel = ALPHA_ACCEL_X100, .drag = ALPHA_DRAG_X100, .weapon_count = 1,
+                       .weapon = { GUN(BULLET_BOLT, 17, 2.75f, 1) } },
+    [UNIT_MACE]    = { "mace", 550, WU(0.5f), WU(10), 0, WU(4.2f * 13), .ai = AI_GROUND, .armor = 4, .targets = BOTH,
+                       .rotate_speed = 4, .weapon_count = 1,
+                       .weapon = { { .kind = WEAPON_BULLET, .bullet = BULLET_MACE_FLAME, .reload = 22, .y = WU(2) } } },
+    [UNIT_FORTRESS] = { "fortress", 900, WU(0.43f), WU(13), 0, WU(240), .ai = AI_GROUND, .armor = 9,
+                       .targets = HITS_GROUND, .rotate_speed = 2, .weapon_count = 1,
+                       .weapon = { GUN(BULLET_FORTRESS_SHELL, 60, 9, 1) } },
+    [UNIT_NOVA]    = { "nova", 200, WU(0.55f), WU(8), 0, WU(5.2f * 30), .ai = AI_GROUND, .armor = 1, .targets = BOTH,
+                       .rotate_speed = 4, .weapon_count = 1,
+                       .weapon = { { .kind = WEAPON_BULLET, .bullet = BULLET_NOVA_BOLT, .reload = 30, .mirror = 1,
+                                     .x = WU(4.5f), .y = WU(2) } } },
+    /* LightningBulletType: range (lightningLength + rand / 2) * 6 */
+    [UNIT_PULSAR]  = { "pulsar", 320, WU(0.7f), WU(11), 0, WU(69), .ai = AI_GROUND, .armor = 4, .targets = BOTH,
+                       .rotate_speed = 4, .weapon_count = 1,
+                       .weapon = { { .kind = WEAPON_LIGHTNING, .reload = 36, .shots = 3, .inaccuracy = DEG(35), .mirror = 1,
+                                     .alternate = 1, .x = WU(5), .y = WU(3), .damage = 15, .length = 8 } } },
+    [UNIT_QUASAR]  = { "quasar", 640, WU(0.5f), WU(13), 0, WU(150), .ai = AI_GROUND, .armor = 9, .targets = BOTH,
+                       .rotate_speed = 4, .weapon_count = 1,
+                       .weapon = { { .kind = WEAPON_LASER, .reload = 55, .mirror = 1, .alternate = 1, .x = WU(6.5f),
+                                     .y = WU(4), .damage = 45, .length = WU(150), .heal = 100 } } },
+    [UNIT_ATRAX]   = { "atrax", 600, WU(0.6f), WU(13), 0, WU(112), .ai = AI_GROUND, .legs = 1, .armor = 3,
+                       .targets = HITS_GROUND, .rotate_speed = 2, .weapon_count = 1,
+                       .weapon = { GUN(BULLET_ATRAX_SLAG, 9, 7, 3) } },
+    [UNIT_SPIROCT] = { "spiroct", 1000, WU(0.54f), WU(15), 0, WU(75), .ai = AI_GROUND, .legs = 1, .armor = 9,
+                       .targets = BOTH, .rotate_speed = 2, .weapon_count = 2,
+                       .weapon = { { .kind = WEAPON_SAP, .reload = 14, .mirror = 1, .alternate = 1, .rotate = 1,
+                                     .x = WU(8.5f), .y = WU(2.5f), .damage = 23, .length = WU(75), .sap = 40 },
+                                   { .kind = WEAPON_SAP, .reload = 18, .mirror = 1, .alternate = 1, .rotate = 1,
+                                     .x = WU(4), .y = WU(3), .damage = 18, .length = WU(40), .sap = 70 } } },
+    [UNIT_HORIZON] = { "horizon", 340, WU(1.65f), WU(11), 1, WU(140), .ai = AI_FLYING, .armor = 3,
+                       .targets = HITS_GROUND, .rotate_speed = 3, .accel = 8, .drag = 3, .circle = 1, .weapon_count = 1,
+                       .weapon = { { .kind = WEAPON_BULLET, .bullet = BULLET_HORIZON_BOMB, .reload = 12, .inaccuracy = DEG(15),
+                                     .mirror = 1, .alternate = 1, .rotate = 1, .x = WU(3) } } },
+    [UNIT_ZENITH]  = { "zenith", 700, WU(1.7f), WU(20), 1, WU(140), .ai = AI_FLYING, .armor = 5, .targets = BOTH,
+                       .rotate_speed = 4, .accel = 4, .drag = 2, .weapon_count = 1,
+                       .weapon = { { .kind = WEAPON_BULLET, .bullet = BULLET_ZENITH_MISSILE, .reload = 40, .shots = 2,
+                                     .inaccuracy = DEG(5), .velocity_rnd = 20, .mirror = 1, .alternate = 1, .rotate = 1,
+                                     .x = WU(7) } } },
+    [UNIT_MONO]    = { "mono", 100, WU(1.5f), WU(6), 1, WU(50), .ai = AI_MINER, .rotate_speed = 4, .accel = 12,
+                       .drag = 6, .mine_tier = 1, .mine_speed = 25, .item_capacity = 30 },
+    [UNIT_POLY]    = { "poly", 400, WU(2.6f), WU(9), 1, WU(130), .ai = AI_BUILDER, .targets = BOTH, .rotate_speed = 11,
+                       .accel = 10, .drag = 5, .item_capacity = 40, .build_speed = 40, .weapon_count = 1,
+                       .weapon = { { .kind = WEAPON_BULLET, .bullet = BULLET_POLY_MISSILE, .reload = 30, .inaccuracy = DEG(15),
+                                     .velocity_rnd = 50, .mirror = 1, .alternate = 1, .x = WU(3.75f), .y = -WU(2.5f) } } },
+    [UNIT_MEGA]    = { "mega", 460, WU(2.5f), WU(16), 1, WU(5.2f * 35), .ai = AI_REPAIR, .armor = 3, .targets = BOTH,
+                       .rotate_speed = 4, .accel = 6, .drag = 2, .item_capacity = 70, .weapon_count = 2,
+                       .weapon = { { .kind = WEAPON_BULLET, .bullet = BULLET_MEGA_BOLT, .reload = 24, .mirror = 1,
+                                     .alternate = 1, .rotate = 1, .x = WU(8), .y = -WU(6) },
+                                   { .kind = WEAPON_BULLET, .bullet = BULLET_MEGA_BOLT_SMALL, .reload = 15, .mirror = 1,
+                                     .alternate = 1, .rotate = 1, .x = WU(4), .y = WU(5) } } },
 };
+#undef GUN
+
+const char *unit_label(int unit) {
+    static const char *const labels[UNIT_TYPE_COUNT] = {
+        "Dagger", "Crawler", "Flare", "Alpha", "Mace", "Fortress", "Nova", "Pulsar", "Quasar", "Atrax", "Spiroct",
+        "Horizon", "Zenith", "Mono", "Poly", "Mega",
+    };
+    return unit >= 0 && unit < UNIT_TYPE_COUNT ? labels[unit] : "";
+}
+
+/* Blocks.java groundFactory, airFactory (UnitPlan: unit, time, cost) */
+static const FactoryDef ground_factory = {
+    .items = { ITEM_SILICON, ITEM_LEAD, ITEM_COAL, ITEM_TITANIUM }, .capacity = { 60, 40, 20, 40 },
+    .plan_count = 3, .power = 120,
+    .plans = { { UNIT_DAGGER, 60 * 15, { 10, 10, 0, 0 } }, { UNIT_CRAWLER, 60 * 10, { 8, 0, 10, 0 } },
+               { UNIT_NOVA, 60 * 40, { 30, 20, 0, 20 } } },
+};
+static const FactoryDef air_factory = {
+    .items = { ITEM_SILICON, ITEM_LEAD }, .capacity = { 60, 30 }, .plan_count = 2, .power = 120,
+    .plans = { { UNIT_FLARE, 60 * 15, { 15, 0 } }, { UNIT_MONO, 60 * 35, { 30, 15 } } },
+};
+const FactoryDef *factory_def(int block) {
+    return block == BLOCK_GROUND_FACTORY ? &ground_factory : block == BLOCK_AIR_FACTORY ? &air_factory : 0;
+}
+
+static const ReconstructorDef additive = {
+    .items = { ITEM_SILICON, ITEM_GRAPHITE }, .amount = { 40, 40 }, .capacity = { 80, 80 },
+    .time = 60 * 10, .power = 300, .count = 5,
+    .from = { UNIT_NOVA, UNIT_DAGGER, UNIT_CRAWLER, UNIT_FLARE, UNIT_MONO },
+    .to   = { UNIT_PULSAR, UNIT_MACE, UNIT_ATRAX, UNIT_HORIZON, UNIT_POLY },
+};
+static const ReconstructorDef multiplicative = {
+    .items = { ITEM_SILICON, ITEM_TITANIUM, ITEM_METAGLASS }, .amount = { 130, 80, 40 }, .capacity = { 255, 160, 80 },
+    .time = 60 * 30, .power = 600, .count = 5,
+    .from = { UNIT_HORIZON, UNIT_MACE, UNIT_POLY, UNIT_PULSAR, UNIT_ATRAX },
+    .to   = { UNIT_ZENITH, UNIT_FORTRESS, UNIT_MEGA, UNIT_QUASAR, UNIT_SPIROCT },
+};
+const ReconstructorDef *reconstructor_def(int block) {
+    return block == BLOCK_ADDITIVE_RECONSTRUCTOR ? &additive
+         : block == BLOCK_MULTIPLICATIVE_RECONSTRUCTOR ? &multiplicative : 0;
+}
+int reconstructor_upgrade(int block, int unit) {
+    const ReconstructorDef *r = reconstructor_def(block);
+    for (int i = 0; r && i < r->count; i++)
+        if (r->from[i] == unit) return r->to[i];
+    return -1;
+}
 
 #define NEVER 1000000
-/* Waves.java default groups for dagger, crawler and flare. The "effect"
+/* Waves.java default groups for the unit types of this port (scepter,
+ * reign, antumbra, vela, corvus and toxopid are left out). The "effect"
  * (overdrive) and "items" of some groups are not ported. */
 const SpawnGroup spawn_groups[] = {
+    /* type        begin end   amount spacing max scaling shieldScaling shields */
     { UNIT_DAGGER,  0,  10,    1, 1, 30, 20,  0,   0 },
     { UNIT_CRAWLER, 4,  13,    2, 1, 40, 15,  0,   0 },
     { UNIT_FLARE,   12, 16,    1, 1, 40, 10,  0,   0 },
     { UNIT_DAGGER,  11, NEVER, 1, 2, 4,  17, 25,   0 },
+    { UNIT_PULSAR,  13, NEVER, 1, 3, 25, 5,   0,   0 },
+    { UNIT_MACE,    7,  30,    1, 3, 100, 20, 0,   0 },
     { UNIT_DAGGER,  12, NEVER, 4, 2, 14, 10, 20,   0 },
+    { UNIT_MACE,    28, 40,    1, 3, 100, 10, 20,  0 },
+    { UNIT_SPIROCT, 45, NEVER, 1, 3, 10, 10, 30, 100 },
+    { UNIT_PULSAR,  120, NEVER, 5, 2, 100, 30, 0,  0 },
     { UNIT_FLARE,   16, NEVER, 1, 2, 20, 10, 20,   0 },
+    { UNIT_QUASAR,  82, NEVER, 4, 3, 100, 30, 30,  0 },
+    { UNIT_PULSAR,  41, NEVER, 1, 5, 25, 30, 0,  640 },
+    { UNIT_FORTRESS, 40, NEVER, 2, 5, 20, 20, 30,  0 },
+    { UNIT_NOVA,    35, 60,    4, 3, 100, NEVER, 0, 0 },
     { UNIT_DAGGER,  42, 130,   4, 3, 30, 10,  0,   0 },
+    { UNIT_HORIZON, 40, NEVER, 2, 2, 100, 20, 20,  0 },
     { UNIT_FLARE,   50, NEVER, 4, 5, 20, 30, 10, 100 },
+    { UNIT_ZENITH,  50, NEVER, 2, 5, 16, 30, 30,   0 },
+    { UNIT_NOVA,    53, NEVER, 2, 4, 100, 30, 30,  0 },
+    { UNIT_ATRAX,   31, NEVER, 4, 3, 100, 10, 10,  0 },
+    { UNIT_HORIZON, 90, NEVER, 2, 4, 100, 30, 30, 40 },
 };
 const int spawn_group_count = (int)(sizeof(spawn_groups) / sizeof(spawn_groups[0]));
 

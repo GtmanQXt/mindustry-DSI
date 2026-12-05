@@ -211,6 +211,15 @@ typedef enum {
     BLOCK_THORIUM_REACTOR,/* timer: heat x10000, progress: thorium */
     BLOCK_WAVE,           /* liquid turrets: the liquid is the ammo */
     BLOCK_TSUNAMI,
+    /* units (UnitFactory, Reconstructor): rot = output direction; the
+     * origin keeps the plan in aux, the progress in timer (ticks, the
+     * hundredths in slot_time[1]), the items in slot_item[] (by the slots of
+     * factory_def / reconstructor_def) and the unit inside (UnitTypeId + 1)
+     * in progress; a reconstructor sets slot_time[0] when it is done */
+    BLOCK_GROUND_FACTORY,
+    BLOCK_AIR_FACTORY,
+    BLOCK_ADDITIVE_RECONSTRUCTOR,
+    BLOCK_MULTIPLICATIVE_RECONSTRUCTOR,   /* 5x5 */
     BLOCK_COUNT
 } BlockId;
 
@@ -287,7 +296,7 @@ extern const TechContent item_tech_parent[ITEM_COUNT];   /* TechContent; 0 = not
 TechContent tech_parent(TechContent c);
 /* The tree's nodes in the original's order (the core first): children are
  * laid out in this order. */
-#define TECH_NODE_COUNT 114
+#define TECH_NODE_COUNT 118
 extern const TechContent tech_order[TECH_NODE_COUNT];
 /* Item.cost x10 (copper 0.5, lead 0.7...): weighs each item in the
  * research progress percentage */
@@ -398,7 +407,7 @@ int block_is_sorter(int block);
 #define CORE_CAPACITY     4000   /* itemCapacity of core shard */
 #define CORE_CAPACITY_MAX 1000000 /* with every storage block linked to it */
 #define CORE_SIZE            3
-#define MAX_BLOCK_SIZE       3
+#define MAX_BLOCK_SIZE       5
 
 /* Bridge conveyor (BufferedItemBridge "bridge-conveyor") */
 #define BRIDGE_RANGE         4   /* range: tiles to the linked bridge */
@@ -504,6 +513,16 @@ typedef enum {
     BULLET_TSUNAMI_SLAG,
     BULLET_TSUNAMI_OIL,
     BULLET_TSUNAMI_CRYOFLUID,
+    /* unit weapons (UnitTypes.java) */
+    BULLET_MACE_FLAME,
+    BULLET_FORTRESS_SHELL,
+    BULLET_NOVA_BOLT,     /* LaserBoltBulletType: heals our buildings */
+    BULLET_ATRAX_SLAG,    /* LiquidBulletType(slag) */
+    BULLET_HORIZON_BOMB,  /* BombBulletType: drops, explodes where it stops */
+    BULLET_ZENITH_MISSILE,
+    BULLET_POLY_MISSILE,  /* heals */
+    BULLET_MEGA_BOLT,     /* heals */
+    BULLET_MEGA_BOLT_SMALL,
     BULLET_TYPE_COUNT
 } BulletTypeId;
 
@@ -533,6 +552,8 @@ typedef struct {
     uint8_t frag_count;
     uint8_t knockback;    /* x100: pushes the units it hits */
     uint8_t liquid;       /* LiquidBulletType: its LiquidId */
+    uint8_t pierce_cap;   /* pierce: units it goes through at most (0 = all) */
+    uint8_t heal;         /* healPercent x10: heals the buildings of its team it hits */
 } BulletType;
 
 extern const BulletType bullet_types[BULLET_TYPE_COUNT];
@@ -605,14 +626,61 @@ extern const ShrapnelType shrapnel_types[2];
 /* NULL for blocks that are not turrets */
 const TurretDef *turret_def(int block);
 
-/* Units (UnitTypes.java). Speeds are per tick, sizes and ranges in sub. */
+/* Units (UnitTypes.java). Speeds are per tick, sizes and ranges in sub.
+ * New types go at the end: saves keep the numbers. */
 typedef enum {
     UNIT_DAGGER = 0,
     UNIT_CRAWLER,
     UNIT_FLARE,
     UNIT_ALPHA,           /* the player's ship */
+    UNIT_MACE,
+    UNIT_FORTRESS,
+    UNIT_NOVA,
+    UNIT_PULSAR,
+    UNIT_QUASAR,
+    UNIT_ATRAX,
+    UNIT_SPIROCT,
+    UNIT_HORIZON,
+    UNIT_ZENITH,
+    UNIT_MONO,
+    UNIT_POLY,
+    UNIT_MEGA,
     UNIT_TYPE_COUNT
 } UnitTypeId;
+
+/* AI of a unit type (the classes in ai/types, and the default commands) */
+typedef enum {
+    AI_GROUND = 0,        /* GroundAI: walks the path field, shoots what is in range */
+    AI_SUICIDE,           /* SuicideAI (crawler) */
+    AI_FLYING,            /* FlyingAI */
+    AI_PLAYER,            /* the alpha, steered by the player */
+    AI_MINER,             /* MinerAI (mono): mines copper or lead for the core */
+    AI_BUILDER,           /* BuilderAI with the rebuild command (poly) */
+    AI_REPAIR             /* RepairAI (mega): heals damaged buildings */
+} UnitAi;
+
+typedef enum {
+    WEAPON_BULLET = 0,
+    WEAPON_LIGHTNING,     /* LightningBulletType: damage, length = segments */
+    WEAPON_LASER,         /* LaserBulletType: damage along `length` (sub) */
+    WEAPON_SAP            /* SapBulletType: hits the target within `length`, heals the shooter */
+} WeaponKind;
+
+typedef struct {
+    uint8_t kind;         /* WeaponKind */
+    uint8_t bullet;       /* BulletTypeId (WEAPON_BULLET) */
+    uint8_t reload;       /* ticks */
+    uint8_t shots;        /* shoot.shots, fired at once (0 = 1) */
+    uint8_t inaccuracy;   /* binary degrees, either side */
+    uint8_t velocity_rnd; /* x100 */
+    uint8_t mirror;       /* a gun at -x and +x */
+    uint8_t alternate;    /* the two guns fire in turn, reload / 2 apart */
+    uint8_t rotate;       /* turns on its own: fires whatever way the unit faces */
+    uint8_t heal;         /* lasers: healPercent x10 on our buildings */
+    uint8_t sap;          /* SapBulletType.sapStrength x100 */
+    int x, y;             /* sub, from the centre: across and along the facing */
+    int damage, length;
+} WeaponDef;
 
 typedef struct {
     const char *name;
@@ -621,9 +689,19 @@ typedef struct {
     int hit_size;         /* sub */
     int flying;
     int range;            /* targeting range, sub */
-    int reload;           /* ticks per gun */
-    int gun_x;            /* weapons mirrored at +-gun_x (0: single weapon) */
-    BulletTypeId bullet;
+    uint8_t ai;           /* UnitAi */
+    uint8_t legs;         /* LegsUnit: walks over buildings and water */
+    uint8_t armor;        /* every hit loses this much (at least a tenth stays) */
+    uint8_t targets;      /* HITS_*: targetGround / targetAir */
+    uint8_t rotate_speed; /* binary degrees per tick */
+    uint8_t accel, drag;  /* flying: x100 */
+    uint8_t circle;       /* circleTarget: flies past the target and turns */
+    uint8_t mine_tier;
+    uint8_t mine_speed;   /* x10 */
+    uint8_t item_capacity;
+    uint8_t build_speed;  /* x100 */
+    uint8_t weapon_count;
+    WeaponDef weapon[2];
 } UnitDef;
 
 extern const UnitDef unit_defs[UNIT_TYPE_COUNT];
@@ -654,6 +732,43 @@ extern const UnitDef unit_defs[UNIT_TYPE_COUNT];
 #define ALPHA_ITEM_CAPACITY 30
 #define MINE_TRANSFER_RANGE WU(220)  /* Vars.mineTransferRange */
 #define ALPHA_RESPAWN_TIME 120       /* ticks before a new alpha leaves the core */
+
+/* Player units: the core shard's unitCapModifier is 8 of each type; on the
+ * DS, at most UNIT_CAP_TOTAL in all, so the waves always find room */
+#define UNIT_CAP            8
+#define UNIT_CAP_TOTAL     40
+/* Rules.dropZoneRadius (300 world units on maps far bigger than these):
+ * a wave kills our units within it, and they stop DROP_ZONE_STOP away */
+#define DROP_ZONE_RADIUS   WU(40)
+#define DROP_ZONE_STOP     (DROP_ZONE_RADIUS + WU(40))
+/* rebuild plans kept for the poly (TeamData.plans) */
+#define MAX_REBUILD 16
+
+/* UnitFactory: what it makes, in how long, from what */
+typedef struct {
+    uint8_t unit;         /* UnitTypeId */
+    uint16_t time;        /* ticks */
+    uint8_t amount[4];    /* by the slots of FactoryDef.items */
+} UnitPlan;
+typedef struct {
+    uint8_t items[4];     /* the items of all its plans: slot_item[] holds them */
+    uint8_t capacity[4];
+    uint8_t plan_count;
+    UnitPlan plans[3];
+    uint16_t power;       /* hundredths per tick */
+} FactoryDef;
+const FactoryDef *factory_def(int block);   /* NULL if not a unit factory */
+
+/* Reconstructor: upgrades a unit that comes in (from[i] -> to[i]) */
+typedef struct {
+    uint8_t items[4], amount[4], capacity[4];
+    uint16_t time, power;
+    uint8_t count;
+    uint8_t from[5], to[5];
+} ReconstructorDef;
+const ReconstructorDef *reconstructor_def(int block);
+int reconstructor_upgrade(int block, int unit);   /* UnitTypeId, -1 if none */
+const char *unit_label(int unit);
 
 #define RETARGET_TIME   20      /* ticks between target searches */
 #define WAVE_SPACING    (2 * 60 * 60)   /* Rules.waveSpacing: 2 minutes */

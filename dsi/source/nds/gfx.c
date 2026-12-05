@@ -67,6 +67,7 @@ static const GenericBlock generic_blocks[] = {
     GEN(PHASE_CONDUIT), GEN(WATER_EXTRACTOR), GEN(CULTIVATOR), GEN(OIL_EXTRACTOR), GEN(SPORE_PRESS), GEN(MELTER),
     GEN(SEPARATOR), GEN(DISASSEMBLER), GEN(CRYOFLUID_MIXER), GEN(COAL_CENTRIFUGE), GEN(STEAM_GENERATOR),
     GEN(DIFFERENTIAL_GENERATOR), GEN(THORIUM_REACTOR),
+    GEN(GROUND_FACTORY), GEN(AIR_FACTORY), GEN(ADDITIVE_RECONSTRUCTOR), GEN(MULTIPLICATIVE_RECONSTRUCTOR),
 };
 #undef GEN
 
@@ -482,6 +483,10 @@ static int generic_variant(World *w, const Tile *t, int x, int y) {
             return o->timer > 0 && o->liquid_amount > 0;
         case BLOCK_THORIUM_REACTOR:
             return (o->liquid_amount > 0) + 2 * (world_reactor_heat(w, ox, oy) >= 50);
+        /* unit blocks: the side the unit leaves by */
+        case BLOCK_GROUND_FACTORY: case BLOCK_AIR_FACTORY:
+        case BLOCK_ADDITIVE_RECONSTRUCTOR: case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
+            return o->rot & 3;
         default: return 0;
     }
 }
@@ -568,13 +573,33 @@ const uint8_t *gfx_bridge_segment(int kind, int vertical) {
 const uint8_t *gfx_liquid_icon(int liquid) { return spr_liquid_icons[liquid - 1]; }
 const uint8_t *gfx_liquid_small(int liquid) { return spr_liquid_small[liquid - 1]; }
 
-const uint8_t *gfx_unit_sprite(int unit_type) {
-    switch (unit_type) {
-        case UNIT_CRAWLER: return spr_crawler;
-        case UNIT_FLARE:   return spr_flare;
-        case UNIT_ALPHA:   return spr_alpha;
-        default:           return spr_dagger;
-    }
+static const uint8_t unit_px[] = SPR_UNIT_PX_LIST;
+_Static_assert(sizeof(unit_px) == UNIT_TYPE_COUNT, "sprites.c is out of date: run convert_sprites.py");
+
+const uint8_t *gfx_unit_sprite(int unit_type, int *size_px) {
+    static const uint8_t index[UNIT_TYPE_COUNT] = {
+        SPR_UNIT_DAGGER, SPR_UNIT_CRAWLER, SPR_UNIT_FLARE, SPR_UNIT_ALPHA, SPR_UNIT_MACE, SPR_UNIT_FORTRESS,
+        SPR_UNIT_NOVA, SPR_UNIT_PULSAR, SPR_UNIT_QUASAR, SPR_UNIT_ATRAX, SPR_UNIT_SPIROCT, SPR_UNIT_HORIZON,
+        SPR_UNIT_ZENITH, SPR_UNIT_MONO, SPR_UNIT_POLY, SPR_UNIT_MEGA,
+    };
+    if (size_px) *size_px = unit_px[unit_type];
+    return unit_px[unit_type] == 64 ? spr_units64[index[unit_type]] : spr_units32[index[unit_type]];
+}
+
+void gfx_sprite_ext_palette(uint16_t *pal, int slot) {
+    static const uint16_t crux[4] = SPR_TEAM_CRUX_COLORS;
+    memcpy(pal, spr_palette, 256 * sizeof(uint16_t));
+    if (slot == GFX_SPR_PAL_CRUX)
+        for (int i = 0; i < 4; i++) pal[SPR_PAL_TEAM + i] = crux[i];
+    if (slot == GFX_SPR_PAL_WHITE)
+        for (int i = 1; i < 256; i++) pal[i] = 0x7fff;
+}
+
+uint8_t gfx_team_index(uint8_t c, int team) {
+    static const uint16_t crux[4] = SPR_TEAM_CRUX_COLORS;
+    if (team != TEAM_CRUX || c < SPR_PAL_TEAM || c >= SPR_PAL_TEAM + 4) return c;
+    uint16_t v = crux[c - SPR_PAL_TEAM];
+    return nearest(v & 31, (v >> 5) & 31, (v >> 10) & 31);
 }
 const uint8_t *gfx_turret_head_sprite(int block, int *size_px) {
     int h32 = -1, h64 = -1;

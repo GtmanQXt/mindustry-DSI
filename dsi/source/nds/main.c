@@ -357,9 +357,18 @@ static void video_init(void) {
     vram_copy(bg_tiles, tiles, GFX_FLOOR_SET * GFX_BYTES);
     vram_copy(bgGetGfxPtr(bg_floor), tiles + GFX_FLOOR_SET * GFX_BYTES, (GFX_BAR - GFX_FLOOR_SET) * GFX_BYTES);
 
+    /* extended sprite palettes (VRAM F): the normal one, crux units (team
+     * colours swapped) and white for the hit flash; every sprite picks one */
+    vramSetBankF(VRAM_F_LCD);
+    for (int slot = 0; slot < GFX_SPR_PALS; slot++) {
+        gfx_sprite_ext_palette(ext, slot);
+        dmaCopy(ext, VRAM_F_EXT_SPR_PALETTE[slot], sizeof(ext));
+    }
+    vramSetBankF(VRAM_F_SPRITE_EXT_PALETTE);
+
     /* 1D mapping with 128-byte steps: up to 128 KB of sprite graphics (the
      * explosion frames alone take 32 KB, the limit of the 32-byte mode) */
-    oamInit(&oamMain, SpriteMapping_1D_128, false);
+    oamInit(&oamMain, SpriteMapping_1D_128, true);
     for (int i = ITEM_COPPER; i < ITEM_COUNT; i++) {
         spr_item[i] = oamAllocateGfx(&oamMain, SpriteSize_8x8, SpriteColorFormat_256Color);
         vram_copy(spr_item[i], gfx_item_sprite((ItemId)i), 64);
@@ -374,8 +383,10 @@ static void video_init(void) {
         vram_copy(spr_cursor[1][valid], buf, 32 * 32);
     }
     for (int i = 0; i < UNIT_TYPE_COUNT; i++) {
-        vram_unit[i] = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
-        vram_copy(vram_unit[i], gfx_unit_sprite(i), SPR_UNIT_PX * SPR_UNIT_PX);
+        int px;
+        const uint8_t *spr = gfx_unit_sprite(i, &px);
+        vram_unit[i] = oamAllocateGfx(&oamMain, px == 64 ? SpriteSize_64x64 : SpriteSize_32x32, SpriteColorFormat_256Color);
+        vram_copy(vram_unit[i], spr, px * px);
     }
     for (int b = 0; b < BLOCK_COUNT; b++) {
         int px;
@@ -530,15 +541,20 @@ static void set_rotation_matrices(void) {
 
 static int sprite_id;
 
-/* a rotated sprite centred on a world position in pixels */
-static void put_rotated(u16 *gfx, int size_px, int px, int py, int angle, int priority) {
+/* a rotated sprite centred on a world position in pixels, with one of the
+ * extended palettes (GFX_SPR_PAL_*) */
+static void put_rotated_pal(u16 *gfx, int size_px, int px, int py, int angle, int priority, int pal) {
     int sx = px - cam_x - size_px / 2, sy = py - cam_y - size_px / 2;
     if (sprite_id >= MAX_SPRITES || sx < -size_px || sy < -size_px || sx >= SCREEN_W || sy >= MAP_H)
         return;
-    oamSet(&oamMain, sprite_id++, sx, sy, priority, 0,
+    oamSet(&oamMain, sprite_id++, sx, sy, priority, pal,
            size_px == 64 ? SpriteSize_64x64 : size_px == 32 ? SpriteSize_32x32 : SpriteSize_16x16,
            SpriteColorFormat_256Color,
            gfx, gfx_rotation_index(angle), false, false, false, false, false);
+}
+
+static void put_rotated(u16 *gfx, int size_px, int px, int py, int angle, int priority) {
+    put_rotated_pal(gfx, size_px, px, py, angle, priority, GFX_SPR_PAL_NORMAL);
 }
 
 static void draw_sprites(void) {
@@ -586,9 +602,11 @@ static void draw_sprites(void) {
     for (int air = 1; air >= 0; air--)
         for (int i = 0; i < MAX_UNITS; i++) {
             Unit *u = &world.units[i];
-            if (u->alive && unit_defs[u->type].flying == air)
-                put_rotated(fx_unit_gfx(i, u->type, vram_unit[u->type]), SPR_UNIT_PX, u->x / 16, u->y / 16,
-                            u->angle, 1);
+            if (!u->alive || unit_defs[u->type].flying != air) continue;
+            int px;
+            gfx_unit_sprite(u->type, &px);
+            int pal = fx_unit_flash(i) ? GFX_SPR_PAL_WHITE : u->team == TEAM_CRUX ? GFX_SPR_PAL_CRUX : GFX_SPR_PAL_NORMAL;
+            put_rotated_pal(vram_unit[u->type], px, u->x / 16, u->y / 16, u->angle, 1, pal);
         }
     int tx0 = cam_x / TILE_PX, ty0 = cam_y / TILE_PX;
     /* turret heads, from the origin tile (2x2 turrets start off screen) */
@@ -846,6 +864,14 @@ static void block_info(char lines[3][24]) {
         case BLOCK_FORCE_PROJECTOR:
             snprintf(lines[1], 24, "%s", o->aux ? "Escudo roto" : o->slot_item[0] ? "Escudo activo" : "Sin energia");
             break;
+        case BLOCK_GROUND_FACTORY: case BLOCK_AIR_FACTORY:
+        case BLOCK_ADDITIVE_RECONSTRUCTOR: case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR: {
+            /* the unit it makes (or holds) and how far along */
+            int unit = world_factory_unit(&world, ox, oy);
+            if (unit >= 0) snprintf(lines[1], 24, "%s %d%%", unit_label(unit), world_factory_progress(&world, ox, oy));
+            else snprintf(lines[1], 24, "Esperando unidad");
+            break;
+        }
         default: {
             const CrafterDef *c = crafter_def(t->block);
             if (c && t->block != BLOCK_SILICON_SMELTER) {
@@ -1174,6 +1200,17 @@ static void try_place(int x, int y, int dragging) {
         /* A on an existing sorter or unloader: reconfigure it, like tapping it on PC */
         world_configure(&world, x, y, sorter_filter);
         message = b == BLOCK_UNLOADER ? "Descargador configurado" : "Clasificador configurado";
+        ui_dirty = 1;
+        return;
+    }
+    if (!dragging && t && factory_def(t->block)) {
+        /* A on a unit factory: the next unit it makes (UnitFactory.configure) */
+        static char text[2][32];   /* two: the message shows again when it changes */
+        static int k;
+        k ^= 1;
+        snprintf(text[k], sizeof(text[k]), "Fabrica: %s", unit_label(world_factory_next_plan(&world, x, y)));
+        message = text[k];
+        fx_ui_sound(FX_SOUND_BUTTON);
         ui_dirty = 1;
         return;
     }

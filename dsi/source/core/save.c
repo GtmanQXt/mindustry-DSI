@@ -29,6 +29,25 @@ typedef struct {
     uint8_t slot_item[4], slot_time[4];
 } TileV8;
 
+/* units and bullets before version 10 (one weapon, 48 units, 96 bullets) */
+#define V9_MAX_UNITS   48
+#define V9_MAX_BULLETS 96
+typedef struct {
+    int32_t x, y;
+    int16_t vx, vy;
+    int16_t health, shield;
+    uint8_t alive, team, type, angle, reload, gun, retarget, burst;
+    int8_t target_x, target_y, target_unit;
+    uint8_t burst_timer;
+} UnitV9;
+typedef struct {
+    int32_t x, y, vx, vy;
+    uint8_t alive, type, team, life;
+    int8_t aim_x, aim_y;
+    uint8_t pad[2];
+    uint32_t hit_lo, hit_hi;
+} BulletV9;
+
 #define V7_ITEM_COUNT  7
 #define V7_BLOCK_COUNT 21
 typedef struct {
@@ -41,8 +60,8 @@ typedef struct {
     uint32_t core_items[V7_ITEM_COUNT];
     int core_x, core_y;
     uint32_t tick;
-    Unit units[MAX_UNITS];
-    BulletV7 bullets[MAX_BULLETS];
+    UnitV9 units[V9_MAX_UNITS];
+    BulletV7 bullets[V9_MAX_BULLETS];
     uint16_t flow[WORLD_W * WORLD_H];
     uint8_t flow_dirty;
     uint8_t game_over;
@@ -74,8 +93,8 @@ typedef struct {
     uint32_t core_items[V8_ITEM_COUNT];
     int core_x, core_y;
     uint32_t tick;
-    Unit units[MAX_UNITS];
-    Bullet bullets[MAX_BULLETS];
+    UnitV9 units[V9_MAX_UNITS];
+    BulletV9 bullets[V9_MAX_BULLETS];
     uint16_t flow[WORLD_W * WORLD_H];
     uint8_t flow_dirty;
     uint8_t game_over;
@@ -98,10 +117,45 @@ typedef struct {
     uint8_t items_unlocked[V8_ITEM_COUNT];
 } WorldV8;
 
+/* Version 9 (the last before unit factories): World with the old units
+ * and bullets, without the rebuild plans */
+typedef struct {
+    Tile tiles[WORLD_W * WORLD_H];
+    uint32_t core_items[ITEM_SLOTS];
+    int core_x, core_y;
+    uint32_t tick;
+    UnitV9 units[V9_MAX_UNITS];
+    BulletV9 bullets[V9_MAX_BULLETS];
+    uint16_t flow[WORLD_W * WORLD_H];
+    uint8_t flow_dirty;
+    uint8_t game_over;
+    int spawn_x, spawn_y;
+    int wave;
+    int32_t wave_timer;
+    uint32_t rng;
+    int32_t goal_x, goal_y;
+    int8_t mine_x, mine_y;
+    uint8_t stack_item;
+    uint8_t stack_amount;
+    uint16_t mine_timer;
+    uint16_t respawn_timer;
+    BridgeBuffer bridges[MAX_BRIDGES];
+    uint8_t power_graph[WORLD_W * WORLD_H];
+    uint8_t power_sat[MAX_POWER_GRAPHS + 1];
+    uint8_t power_dirty;
+    uint8_t unlocked[BLOCK_SLOTS];
+    uint16_t research_done[BLOCK_SLOTS][ITEM_SLOTS];
+    uint8_t items_unlocked[ITEM_SLOTS];
+    StorageBuffer storages[MAX_STORAGE];
+    uint8_t liquids_unlocked[8];
+    uint8_t reserved[2040];
+} WorldV9;
+
 /* the world is read here, so a bad file never touches the game in
  * progress (static: too big for the DS stack) */
 static union {
     World now;
+    WorldV9 v9;
     WorldV8 v8;
     WorldV7 v7;
 } scratch;
@@ -185,9 +239,9 @@ static void upgrade_v7(WorldV8 *w, const WorldV7 *v) {
     w->core_y = v->core_y;
     w->tick = v->tick;
     memcpy(w->units, v->units, sizeof(w->units));
-    for (int i = 0; i < MAX_BULLETS; i++) {
+    for (int i = 0; i < V9_MAX_BULLETS; i++) {
         const BulletV7 *o = &v->bullets[i];
-        Bullet *b = &w->bullets[i];
+        BulletV9 *b = &w->bullets[i];
         b->x = o->x; b->y = o->y; b->vx = o->vx; b->vy = o->vy;
         b->alive = o->alive; b->type = o->type; b->team = o->team; b->life = o->life;
         b->aim_x = o->aim_x; b->aim_y = o->aim_y;
@@ -217,9 +271,9 @@ static void upgrade_v7(WorldV8 *w, const WorldV7 *v) {
     memcpy(w->items_unlocked, v->items_unlocked, V7_ITEM_COUNT);
 }
 
-/* version 8 -> the current World. Items and blocks keep their numbers;
- * crafters move their output from slot_item[3] to `item`. */
-static void upgrade_v8(World *w, const WorldV8 *v) {
+/* version 8 -> version 9. Items and blocks keep their numbers; crafters
+ * move their output from slot_item[3] to `item`. */
+static void upgrade_v8(WorldV9 *w, const WorldV8 *v) {
     memset(w, 0, sizeof(*w));
     for (int i = 0; i < WORLD_W * WORLD_H; i++) {
         const TileV8 *o = &v->tiles[i];
@@ -265,6 +319,66 @@ static void upgrade_v8(World *w, const WorldV8 *v) {
     memcpy(w->items_unlocked, v->items_unlocked, V8_ITEM_COUNT);
 }
 
+/* the fields units and bullets had before version 10; the rest start
+ * empty (no second weapon, no task) */
+void save_unit_from_v9(Unit *u, const void *old) {
+    const UnitV9 *o = old;
+    memset(u, 0, sizeof(*u));
+    u->x = o->x; u->y = o->y; u->vx = o->vx; u->vy = o->vy;
+    u->health = o->health; u->shield = o->shield;
+    u->alive = o->alive; u->team = o->team; u->type = o->type; u->angle = o->angle;
+    u->reload = o->reload; u->gun = o->gun; u->retarget = o->retarget; u->burst = o->burst;
+    u->target_x = o->target_x; u->target_y = o->target_y; u->target_unit = o->target_unit;
+    u->burst_timer = o->burst_timer;
+    u->task_x = u->task_y = -1;
+}
+
+/* version 9 -> the current World (into `w`, which must not overlap `v`) */
+static void upgrade_v9(World *w, const WorldV9 *v) {
+    memset(w, 0, sizeof(*w));
+    memcpy(w->tiles, v->tiles, sizeof(w->tiles));
+    memcpy(w->core_items, v->core_items, sizeof(w->core_items));
+    w->core_x = v->core_x;
+    w->core_y = v->core_y;
+    w->tick = v->tick;
+    for (int i = 0; i < V9_MAX_UNITS; i++) save_unit_from_v9(&w->units[i], &v->units[i]);
+    for (int i = V9_MAX_UNITS; i < MAX_UNITS; i++) w->units[i].task_x = w->units[i].task_y = -1;
+    for (int i = 0; i < V9_MAX_BULLETS; i++) {
+        const BulletV9 *o = &v->bullets[i];
+        Bullet *b = &w->bullets[i];
+        b->x = o->x; b->y = o->y; b->vx = o->vx; b->vy = o->vy;
+        b->alive = o->alive; b->type = o->type; b->team = o->team; b->life = o->life;
+        b->aim_x = o->aim_x; b->aim_y = o->aim_y;
+        b->hit[0] = o->hit_lo;
+        b->hit[1] = o->hit_hi;
+    }
+    memcpy(w->flow, v->flow, sizeof(w->flow));
+    w->flow_dirty = 1;
+    w->game_over = v->game_over;
+    w->spawn_x = v->spawn_x;
+    w->spawn_y = v->spawn_y;
+    w->wave = v->wave;
+    w->wave_timer = v->wave_timer;
+    w->rng = v->rng;
+    w->goal_x = v->goal_x;
+    w->goal_y = v->goal_y;
+    w->mine_x = v->mine_x;
+    w->mine_y = v->mine_y;
+    w->stack_item = v->stack_item;
+    w->stack_amount = v->stack_amount;
+    w->mine_timer = v->mine_timer;
+    w->respawn_timer = v->respawn_timer;
+    memcpy(w->bridges, v->bridges, sizeof(w->bridges));
+    memcpy(w->power_graph, v->power_graph, sizeof(w->power_graph));
+    memcpy(w->power_sat, v->power_sat, sizeof(w->power_sat));
+    w->power_dirty = 1;
+    memcpy(w->unlocked, v->unlocked, sizeof(w->unlocked));
+    memcpy(w->research_done, v->research_done, sizeof(w->research_done));
+    memcpy(w->items_unlocked, v->items_unlocked, sizeof(w->items_unlocked));
+    memcpy(w->storages, v->storages, sizeof(w->storages));
+    memcpy(w->liquids_unlocked, v->liquids_unlocked, sizeof(w->liquids_unlocked));
+}
+
 SaveResult save_read(World *w, const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) return SAVE_NO_FILE;
@@ -272,7 +386,8 @@ SaveResult save_read(World *w, const char *path) {
     if (fread(&h, sizeof(h), 1, f) != 1) { fclose(f); return SAVE_BAD_FORMAT; }
     int current = h.version == SAVE_VERSION && h.size == sizeof(World);
     int old = h.version >= 4 && h.version <= 7 && h.size == old_size(h.version) ? (int)h.version
-            : h.version == 8 && h.size == sizeof(WorldV8) ? 8 : 0;
+            : h.version == 8 && h.size == sizeof(WorldV8) ? 8
+            : h.version == 9 && h.size == sizeof(WorldV9) ? 9 : 0;
     if (memcmp(h.magic, SAVE_MAGIC, 4) != 0 || (!current && !old)) {
         fclose(f);
         return SAVE_BAD_FORMAT;
@@ -285,14 +400,20 @@ SaveResult save_read(World *w, const char *path) {
     if (old) {
         static WorldV7 v7;   /* static: too big for the DS stack */
         static WorldV8 v8;
-        if (old < 8) {
-            v7 = scratch.v7;
-            if (old < 7) upgrade_v4(&v7, old);
-            upgrade_v7(&v8, &v7);
+        static WorldV9 v9;
+        if (old < 9) {
+            if (old < 8) {
+                v7 = scratch.v7;
+                if (old < 7) upgrade_v4(&v7, old);
+                upgrade_v7(&v8, &v7);
+            } else {
+                v8 = scratch.v8;
+            }
+            upgrade_v8(&v9, &v8);
         } else {
-            v8 = scratch.v8;
+            v9 = scratch.v9;
         }
-        upgrade_v8(&scratch.now, &v8);
+        upgrade_v9(&scratch.now, &v9);
         if (old < 6) world_sync_unlocks(&scratch.now);
     }
     if (!save_validate(&scratch.now)) return SAVE_CORRUPT;
@@ -323,12 +444,18 @@ int save_validate(const World *w) {
         if (t->liquid >= LIQUID_COUNT) return 0;
         if (block_is_liquid_bridge(t->block) && (t->rot > 3 || t->aux > bridge_range(t->block))) return 0;
         if (t->block == BLOCK_THORIUM_REACTOR && t->part == 0 && t->timer > 10000) return 0;
+        /* a unit inside a factory or reconstructor, and the plan */
+        if ((factory_def(t->block) || reconstructor_def(t->block)) && t->part == 0 &&
+            (t->progress > UNIT_TYPE_COUNT || (factory_def(t->block) && t->aux >= factory_def(t->block)->plan_count)))
+            return 0;
     }
     if (!in_map(w->core_x, w->core_y) || !in_map(w->spawn_x, w->spawn_y)) return 0;
     for (int i = 0; i < MAX_UNITS; i++) {
         const Unit *u = &w->units[i];
         if (u->alive && (!in_map(u->x / SUB_PER_TILE, u->y / SUB_PER_TILE) || u->x < 0 || u->y < 0 ||
                          u->type >= UNIT_TYPE_COUNT))
+            return 0;
+        if (u->task_x >= WORLD_W || u->task_y >= WORLD_H || (u->alive && u->item >= ITEM_COUNT))
             return 0;
         if (u->target_unit >= MAX_UNITS || !in_map(u->target_x < 0 ? 0 : u->target_x, u->target_y < 0 ? 0 : u->target_y))
             return 0;
@@ -340,6 +467,11 @@ int save_validate(const World *w) {
             if (w->bridges[i].items[k] >= ITEM_COUNT) return 0;
     for (int i = 0; i < MAX_BULLETS; i++)
         if (w->bullets[i].alive && w->bullets[i].type >= BULLET_TYPE_COUNT) return 0;
+    if (w->rebuild_count > MAX_REBUILD) return 0;
+    for (int i = 0; i < w->rebuild_count; i++)
+        if (!in_map(w->rebuild[i].x, w->rebuild[i].y) || w->rebuild[i].block >= BLOCK_COUNT ||
+            !block_defs[w->rebuild[i].block].buildable || w->rebuild[i].rot > 3)
+            return 0;
     if (w->mine_x >= WORLD_W || w->mine_y >= WORLD_H || w->stack_item >= ITEM_COUNT ||
         w->stack_amount > ALPHA_ITEM_CAPACITY)
         return 0;

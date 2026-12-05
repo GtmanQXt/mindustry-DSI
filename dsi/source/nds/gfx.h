@@ -183,9 +183,16 @@ const uint8_t *gfx_bridge_segment(int kind, int vertical);
 const uint8_t *gfx_liquid_icon(int liquid);
 const uint8_t *gfx_liquid_small(int liquid);
 
-/* Rotated sprites (art faces up): SPR_UNIT_PX square for units and turret
- * heads, SPR_BULLET_PX square for bullets. */
-const uint8_t *gfx_unit_sprite(int unit_type);
+/* Rotated sprites (art faces up): units (*size_px: 32 or 64, square, in
+ * the sharded colours), SPR_UNIT_PX square for turret heads, SPR_BULLET_PX
+ * square for bullets. */
+const uint8_t *gfx_unit_sprite(int unit_type, int *size_px);
+/* extended sprite palettes: normal, crux units, the white hit flash */
+enum { GFX_SPR_PAL_NORMAL = 0, GFX_SPR_PAL_CRUX, GFX_SPR_PAL_WHITE, GFX_SPR_PALS };
+void gfx_sprite_ext_palette(uint16_t *pal, int slot);
+/* a pixel of a unit sprite as a team shows it (for drawing without the
+ * extended palettes) */
+uint8_t gfx_team_index(uint8_t c, int team);
 /* the rotating head of a turret block (art faces up), NULL for others;
  * *size_px: 32 or 64 */
 const uint8_t *gfx_turret_head_sprite(int block, int *size_px);

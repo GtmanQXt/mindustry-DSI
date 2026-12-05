@@ -32,8 +32,9 @@ void fx_tick(void);
  * index. Effects go on top of everything else. */
 int fx_draw(int id, int max, int cam_x, int cam_y);
 
-/* Sprite graphics for a unit: white while it flashes after being hit. */
-u16 *fx_unit_gfx(int unit_index, int unit_type, u16 *normal);
+/* Whether a unit flashes white after being hit (main.c draws it with the
+ * white extended palette). */
+int fx_unit_flash(int unit_index);
 
 /* Rewrite the visible part of the decal background (rubble). */
 void fx_draw_decals(int cam_x, int cam_y);
