@@ -1001,7 +1001,7 @@ static void weapon_shoot(World *w, Unit *u, const WeaponDef *wd, int side, int32
     int aim_x = u->target_unit >= 0 ? -1 : u->target_x, aim_y = u->target_unit >= 0 ? -1 : u->target_y;
     world_emit(EV_SHOOT, bx, by, u->type, 0);
     for (int k = 0; k < shots; k++) {
-        int angle = aim;
+        int angle = aim + wd->spread * (2 * k - (shots - 1)) / 2;   /* ShootSpread */
         if (wd->inaccuracy) angle += rnd(w, 2 * wd->inaccuracy + 1) - wd->inaccuracy;
         angle &= 255;
         switch (wd->kind) {
@@ -1011,9 +1011,7 @@ static void weapon_shoot(World *w, Unit *u, const WeaponDef *wd, int side, int32
                           BEAM_HEAL_LIGHTNING);
                 break;
             case WEAPON_LASER:
-                line_damage(w, u->team, bx, by, angle, wd->length, wd->damage, def->targets, 0, WU(4));
-                world_emit_beam(BEAM_HEAL_LASER, bx, by, bx + trig_cos(angle) * (wd->length / 16) / TRIG_ONE * 16,
-                                by - trig_sin(angle) * (wd->length / 16) / TRIG_ONE * 16);
+                unit_laser(w, u, wd, bx, by, angle);
                 break;
             case WEAPON_SAP:
                 sap(w, u, wd, bx, by);
@@ -1035,6 +1033,28 @@ static void weapon_shoot(World *w, Unit *u, const WeaponDef *wd, int side, int32
             }
         }
     }
+}
+
+/* LaserBulletType from a unit: damage along it; healPercent on our
+ * buildings it crosses (collidesTeam); lightningSpacing: bolts every 35
+ * world units, to both sides */
+static void unit_laser(World *w, Unit *u, const WeaponDef *wd, int32_t bx, int32_t by, int angle) {
+    int32_t len = wd->length, cx = trig_cos(angle), cy = -trig_sin(angle);
+    line_damage(w, u->team, bx, by, angle, len, wd->damage, unit_defs[u->type].targets, 0,
+                WU(wd->width ? wd->width : 4));
+    if (wd->heal && u->team == TEAM_SHARDED)
+        for (int32_t d = 0; d < len; d += HALF_TILE)
+            heal_building(w, (bx + cx * (d / 16) / TRIG_ONE * 16) / SUB_PER_TILE,
+                          (by + cy * (d / 16) / TRIG_ONE * 16) / SUB_PER_TILE, wd->heal);
+    if (wd->lightning)
+        for (int32_t d = 0; d <= len; d += WU(35))
+            for (int sgn = -1; sgn <= 1; sgn += 2) {
+                int a = angle + sgn * 64 + rnd(w, 57) - 28;   /* lightningAngleRand 40 */
+                lightning(w, u->team, bx + cx * (d / 16) / TRIG_ONE * 16, by + cy * (d / 16) / TRIG_ONE * 16, a & 255,
+                          LASER_LIGHTNING_DAMAGE, 5 + rnd(w, 16), unit_defs[u->type].targets, 0, BEAM_HEAL_LIGHTNING);
+            }
+    world_emit_beam(wd->beam ? (BeamKind)wd->beam : BEAM_HEAL_LASER, bx, by, bx + cx * (len / 16) / TRIG_ONE * 16,
+                    by + cy * (len / 16) / TRIG_ONE * 16);
 }
 
 /* ShieldRegenFieldAbility: our units around (itself too) get some shield */
@@ -1085,7 +1105,12 @@ static void weapons_update(World *w, Unit *u, int has_target, int32_t tx, int32_
             unit_laser_update(w, u, wd);
             if (u->burst) continue;   /* firing: no reload */
         }
-        if (*reload > 0) (*reload)--;
+        if (wd->charge && u->burst) {
+            /* firstShotDelay: the shot leaves once the charge is over */
+            if (u->burst_timer) u->burst_timer--;
+            else { u->burst = 0; weapon_shoot(w, u, wd, 0, tx, ty); }
+        }
+        if (*reload > 0 && (!wd->slow || (w->tick & 1))) (*reload)--;
         if (!has_target || *reload) continue;
         if (!wd->rotate && angle_diff(u->angle, to_target) >= 12) continue;
         int32_t reach = weapon_range(def, wd) + WU(4);
@@ -1096,6 +1121,12 @@ static void weapons_update(World *w, Unit *u, int has_target, int32_t tx, int32_
             u->burst_timer = CONTINUOUS_CHARGE;
             *reload = wd->reload;
             world_emit(EV_SHOOT, u->x, u->y, u->type, 0);
+            continue;
+        }
+        if (wd->charge) {
+            u->burst = 1;
+            u->burst_timer = wd->charge;
+            *reload = wd->reload;
             continue;
         }
         if (wd->mirror && wd->alternate) {

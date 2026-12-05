@@ -427,6 +427,8 @@ typedef enum { BEAM_LIGHTNING = 0, BEAM_LASER, BEAM_SHRAPNEL, BEAM_TRACTOR, BEAM
                BEAM_RAIL,           /* foreshadow: RailBulletType */
                BEAM_REPAIR,         /* repair point / turret: RepairTurret's beam */
                BEAM_BUILD,          /* a builder at work (Drawf.buildBeam, Pal.accent) */
+               BEAM_CORVUS,         /* corvus: a wide LaserBulletType, Pal.heal */
+               BEAM_FORCE_FIELD,    /* oct: the force field breaking (drawn as a ring) */
                BEAM_KINDS } BeamKind;
 
 #define MAX_EVENTS 128
