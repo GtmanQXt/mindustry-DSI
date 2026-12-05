@@ -4,6 +4,7 @@
  * This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.
  */
 #include "save.h"
+#include "sector.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -167,24 +168,59 @@ static uint32_t fnv1a(const void *data, size_t n) {
     return h;
 }
 
-SaveResult save_write(const World *w, const char *path) {
+static SaveResult write_file(const char *path, const char *magic, uint32_t version, const void *data, size_t size) {
     char tmp[256];
     if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp)) return SAVE_IO_ERROR;
 
     SaveHeader h;
-    memcpy(h.magic, SAVE_MAGIC, 4);
-    h.version = SAVE_VERSION;
-    h.size = (uint32_t)sizeof(World);
-    h.checksum = fnv1a(w, sizeof(World));
+    memcpy(h.magic, magic, 4);
+    h.version = version;
+    h.size = (uint32_t)size;
+    h.checksum = fnv1a(data, size);
 
     FILE *f = fopen(tmp, "wb");
     if (!f) return SAVE_IO_ERROR;
-    int ok = fwrite(&h, sizeof(h), 1, f) == 1 && fwrite(w, sizeof(World), 1, f) == 1;
+    int ok = fwrite(&h, sizeof(h), 1, f) == 1 && fwrite(data, size, 1, f) == 1;
     if (fclose(f) != 0) ok = 0;
     if (!ok) { remove(tmp); return SAVE_IO_ERROR; }
 
     remove(path);   /* rename() over an existing file is not portable (FAT) */
     if (rename(tmp, path) != 0) return SAVE_IO_ERROR;
+    return SAVE_OK;
+}
+
+SaveResult save_write(const World *w, const char *path) {
+    return write_file(path, SAVE_MAGIC, SAVE_VERSION, w, sizeof(World));
+}
+
+#define CAMPAIGN_MAGIC "MDCA"
+#define CAMPAIGN_VERSION 1
+
+SaveResult campaign_write(const Campaign *c, const char *path) {
+    return write_file(path, CAMPAIGN_MAGIC, CAMPAIGN_VERSION, c, sizeof(Campaign));
+}
+
+SaveResult campaign_read(Campaign *c, const char *path) {
+    static Campaign tmp;
+    FILE *f = fopen(path, "rb");
+    if (!f) return SAVE_NO_FILE;
+    SaveHeader h;
+    int ok = fread(&h, sizeof(h), 1, f) == 1;
+    if (!ok || memcmp(h.magic, CAMPAIGN_MAGIC, 4) != 0 || h.version != CAMPAIGN_VERSION ||
+        h.size != sizeof(Campaign)) {
+        fclose(f);
+        return SAVE_BAD_FORMAT;
+    }
+    ok = fread(&tmp, sizeof(tmp), 1, f) == 1;
+    fclose(f);
+    if (!ok) return SAVE_IO_ERROR;
+    if (fnv1a(&tmp, sizeof(tmp)) != h.checksum) return SAVE_CORRUPT;
+    for (int s = 0; s < SECTOR_COUNT; s++)
+        if (tmp.captured[s] > 1) return SAVE_CORRUPT;
+    for (int b = 0; b < BLOCK_COUNT; b++)
+        for (int i = 0; i < ITEM_COUNT; i++)
+            if ((uint32_t)tmp.research_done[b][i] * RESEARCH_SCALE(b, i) > tech_tree[b].cost[i]) return SAVE_CORRUPT;
+    *c = tmp;
     return SAVE_OK;
 }
 
@@ -463,6 +499,11 @@ int save_validate(const World *w) {
             return 0;
     }
     if (!in_map(w->core_x, w->core_y) || !in_map(w->spawn_x, w->spawn_y)) return 0;
+    if (w->sector.id > SECTOR_COUNT || w->sector.captured > 1 || w->sector.spawn_count > MAX_SPAWNS ||
+        w->sector.done >> SECTOR_COUNT)
+        return 0;
+    for (int i = 0; i + 1 < w->sector.spawn_count; i++)
+        if (!in_map(w->sector.spawn_x[i], w->sector.spawn_y[i])) return 0;
     for (int i = 0; i < MAX_UNITS; i++) {
         const Unit *u = &w->units[i];
         if (u->alive && (!in_map(u->x / SUB_PER_TILE, u->y / SUB_PER_TILE) || u->x < 0 || u->y < 0 ||

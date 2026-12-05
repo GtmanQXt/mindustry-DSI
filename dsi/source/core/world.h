@@ -156,6 +156,18 @@ typedef enum {
     BUILD_DEEP            /* deep water */
 } BuildResult;
 
+/* A campaign game: which sector, its extra enemy spawns (the first is
+ * spawn_x, spawn_y) and the sectors captured so far */
+#define MAX_SPAWNS 4
+typedef struct {
+    uint8_t id;           /* SectorId + 1; 0 = a free game (random map) */
+    uint8_t captured;     /* this sector is captured: no more waves */
+    uint8_t done;         /* bit mask of the captured sectors (SectorComplete) */
+    uint8_t spawn_count;  /* enemy spawns, 1 to MAX_SPAWNS */
+    int8_t spawn_x[MAX_SPAWNS - 1], spawn_y[MAX_SPAWNS - 1];   /* the 2nd to 4th */
+    uint8_t pad[2];
+} SectorState;
+
 typedef struct {
     Tile tiles[WORLD_W * WORLD_H];
     uint32_t core_items[ITEM_SLOTS];
@@ -205,8 +217,11 @@ typedef struct {
     uint8_t plan_count;
     /* mass driver shots in flight (zero in old saves: none) */
     DriverShot shots[MAX_DRIVER_SHOTS];
+    /* the campaign (zero in a free game and in old saves) */
+    SectorState sector;
     /* zero in old saves: room for later additions without a new layout */
-    uint8_t reserved[2040 - sizeof(BuildPlan) * MAX_PLANS - 1 - sizeof(DriverShot) * MAX_DRIVER_SHOTS];
+    uint8_t reserved[2040 - sizeof(BuildPlan) * MAX_PLANS - 1 - sizeof(DriverShot) * MAX_DRIVER_SHOTS -
+                     sizeof(SectorState)];
 } World;
 
 void world_generate(World *w, uint32_t seed);
@@ -385,6 +400,8 @@ int world_research_percent(const World *w, BlockId b);
  * objectives are complete: otherwise the original shows a lock and "???");
  * shown in the tree (the core, and anything whose parent is researched). */
 int world_tech_unlocked(const World *w, TechContent c);
+/* the sector to capture first (SectorComplete objective, campaign only), -1 = none */
+int world_sector_missing(const World *w, TechContent c);
 int world_tech_selectable(const World *w, TechContent c);
 int world_research_visible(const World *w, TechContent c);
 /* items that reached the core unlock their node (CoreBuild.handleItem) */
@@ -405,6 +422,7 @@ typedef enum {
     EV_BLOCK_DESTROYED,  /* arg = block size, arg2 = BlockId; x,y = centre */
     EV_CORE_DESTROYED,
     EV_WAVE,             /* a wave arrived */
+    EV_CAPTURED,         /* the sector is captured; arg = SectorId */
     EV_BEAM,             /* a line from (x, y) to (x2, y2), arg = BeamKind */
     EV_HEAL,             /* a mender healed around it, arg = its size */
     EV_UNIT_CREATED,     /* a factory or reconstructor let a unit out, arg = UnitTypeId */

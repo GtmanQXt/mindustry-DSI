@@ -5,6 +5,7 @@
  */
 #include "techview.h"
 #include "gfx.h"
+#include "../core/sector.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -173,7 +174,9 @@ void techview_info(const World *w, TechContent c, TechInfo *info) {
         l->name_color = TEXT_LIGHT;
         l = add_line(info);
         if (TECH_IS_PRODUCE(c)) snprintf(l->name, sizeof(l->name), "> Producir %s", techview_name(c));
-        else snprintf(l->name, sizeof(l->name), "> Investigar %s", techview_name(tech_tree[c].requires));
+        else if (tech_tree[c].requires && !world_tech_unlocked(w, tech_tree[c].requires))
+            snprintf(l->name, sizeof(l->name), "> Investigar %s", techview_name(tech_tree[c].requires));
+        else snprintf(l->name, sizeof(l->name), "> Capturar %s", sector_defs[world_sector_missing(w, c)].label);
         snprintf(l->amount, sizeof(l->amount), " %s", "\x85");
         l->name_color = TEXT_LIGHT;
         l->amount_color = TEXT_RED;

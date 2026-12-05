@@ -34,8 +34,8 @@
 #define ICON_SLOTS_HUD 20
 enum {
     GFX_EMPTY = 0,
-    GFX_ROCK,                          /* + variant (2) */
-    GFX_DARK = GFX_ROCK + 2,           /* inside of a rock mass, like the original darkness */
+    GFX_ROCK,                          /* + style (ROCK_*) * 2 + variant (2) */
+    GFX_DARK = GFX_ROCK + ROCK_STYLES * 2,           /* inside of a rock mass, like the original darkness */
     GFX_CONVEYOR,                      /* + shape * 4 + rotation; animated */
     GFX_TICONVEYOR = GFX_CONVEYOR + SPR_CONVEYOR_SHAPES * 4,   /* titanium conveyor, the same */
     GFX_DRILL_IDLE = GFX_TICONVEYOR + SPR_CONVEYOR_SHAPES * 4, /* + kind (mechanical, pneumatic) * 4 + part */
@@ -119,7 +119,7 @@ enum { ICON_NORMAL = 0, ICON_LOCKED, ICON_SELECTED, ICON_STATES };
  * copy it to a GFX_ICON_SLOT to show it) */
 int gfx_icon(BlockId b, int state);
 enum { HUD_ICON_MENU = 0, HUD_ICON_PAUSE, HUD_ICON_PLAY, HUD_ICON_TREE };
-enum { MENU_ICON_PLAY = 0, MENU_ICON_NEW, MENU_ICON_LOAD, MENU_ICON_SETTINGS, MENU_ICON_ABOUT, MENU_ICON_EXIT };
+enum { MENU_ICON_PLAY = 0, MENU_ICON_NEW, MENU_ICON_CAMPAIGN, MENU_ICON_SETTINGS, MENU_ICON_ABOUT, MENU_ICON_EXIT };
 
 /* 8x8 tiles inside GFX_STRIP: the resource strip of the top screen (item
  * icons and digits) and lines and buttons of the bottom screen. All opaque

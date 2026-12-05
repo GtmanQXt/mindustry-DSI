@@ -1163,10 +1163,18 @@ int world_tech_unlocked(const World *w, TechContent c) {
     return c == BLOCK_CORE || (c < BLOCK_COUNT && w->unlocked[c]);
 }
 
+/* SectorComplete objective: only in the campaign (a free game has no sectors) */
+int world_sector_missing(const World *w, TechContent c) {
+    if (c >= BLOCK_COUNT || !tech_tree[c].sector || !w->sector.id) return -1;
+    int s = tech_tree[c].sector - 1;
+    return w->sector.done >> s & 1 ? -1 : s;
+}
+
 int world_tech_selectable(const World *w, TechContent c) {
     if (world_tech_unlocked(w, c)) return 1;
     if (TECH_IS_PRODUCE(c)) return 0;   /* Produce objective: get the item or liquid */
-    return c < BLOCK_COUNT && (!tech_tree[c].requires || world_tech_unlocked(w, tech_tree[c].requires));
+    return c < BLOCK_COUNT && (!tech_tree[c].requires || world_tech_unlocked(w, tech_tree[c].requires)) &&
+           world_sector_missing(w, c) < 0;
 }
 
 int world_research_visible(const World *w, TechContent c) {

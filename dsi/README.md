@@ -34,6 +34,8 @@ original, que usamos como base y referencia.
 
 ![El nivel 5: el reconstructor tetrativo, un oct con su campo de fuerza, un reign, un corvus disparando su láser y un toxopid y un eclipse enemigos](docs/preview_tier5.png)
 
+![La campaña: Frozen Forest arriba y la lista de sectores abajo, con Ground Zero capturado; a la derecha, los cuatro mapas convertidos (Ground Zero, Frozen Forest, The Craters y Biomass Facility) como los muestra el minimapa](docs/preview_campaign.png)
+
 ![La cinta de plastanio (un muelle de carga, pilas de 10 items en camino y la descarga en una cinta) y dos impulsores de masa: el de la izquierda acaba de disparar su carga al de la derecha, que la reparte](docs/preview_driver.png)
 
 ![Las torretas 4x4: Spectre (balas de torio), Meltdown (láser continuo, enfriado con agua) y Foreshadow (raíl) contra unidades grandes](docs/preview_turrets4.png)
@@ -292,8 +294,30 @@ Lo que ya funciona:
     archivo dañado o de otra versión se rechaza sin tocar la partida en curso. Las partidas de versiones
     anteriores (desde la 4) se convierten al cargarlas.
 - **Menú de inicio**, como el del original: el logo de Mindustry sobre el mapa, que la cámara recorre
-  despacio, y los botones con los iconos del juego: continuar la última partida, nueva partida, cargar,
-  opciones, acerca de y salir.
+  despacio, y los botones con los iconos del juego: continuar la última partida, partida libre (un mapa
+  generado), campaña, opciones, acerca de y salir.
+- **Campaña de Serpulo** (fase 12): los cuatro primeros sectores del original, **Ground Zero**,
+  **Frozen Forest**, **The Craters** y **Biomass Facility** (`SectorPresets.java`):
+  - Los mapas son los `.msav` originales reducidos a 64x64 por `tools/convert_maps.py`: se recorta la
+    parte jugable, cada casilla toma el suelo y el muro que más abundan en su trozo (nieve, hielo, musgo,
+    muros de nieve, hielo, esporas y dunas, con sus sprites), las menas que cubren al menos un octavo, el
+    núcleo y todas las apariciones enemigas (hasta 4); si la reducción cerrara el paso, abre un camino
+    de cada aparición al núcleo.
+  - Cada sector trae sus reglas: sus grupos de oleadas (`rules.spawns`), que salen por **todas** sus
+    apariciones, el tiempo entre oleadas, el retraso de la primera y los materiales iniciales.
+  - Se **captura** al llegar a su oleada final (10, 15, 20 y 20) sin enemigos vivos, como
+    `Logic.checkGameState()`; entonces paran las oleadas y el HUD dice «Sector capturado».
+  - Un sector se abre al capturar el anterior y tener investigado lo que pide `SerpuloTechTree`
+    (Frozen Forest: cruce y enrutador; The Craters: reparador y generador de combustión; Biomass
+    Facility: nodo de energía, generador de vapor, Scatter y prensa de grafito). La lista de sectores
+    dice qué falta.
+  - **La investigación es común** a todos los sectores y se guarda aparte, en `mindustry-dsi.cam`.
+    En el árbol, los bloques que piden un sector (taladro neumático y fundidora de silicio: Frozen
+    Forest; cinta de titanio, mezcladora de pirotita, generador de vapor y Hail: The Craters;
+    contenedor: Biomass Facility) muestran «> Capturar …» hasta capturarlo. En la partida libre no se
+    piden sectores.
+  - Cada sector se guarda en su archivo (`mindustry-dsi-s1.sav`…): al volver a elegirlo, sigue donde
+    estaba. Si cae el núcleo, A lo reinicia sin perder lo investigado.
 - **Opciones** (se guardan en `mindustry-dsi.cfg` en la tarjeta): volumen de los efectos, autoguardado,
   jugar con el juego en la pantalla táctil (entonces se construye tocando el mapa y arrastrando, y el
   panel pasa arriba), mostrar los FPS y la velocidad del cursor. Se abren desde el inicio o la pausa.
@@ -360,7 +384,8 @@ Lo que ya funciona:
 | A sobre una puerta | Abrirla o cerrarla |
 | A sobre un impulsor de masa (con el impulsor elegido) | Elegirlo; A sobre otro los enlaza (sobre el mismo enlace, lo quita) |
 | A sobre una fábrica de unidades | Cambiar la unidad que fabrica (el panel muestra cuál y cuánto le falta) |
-| A (tras perder) | Nueva partida en otro mapa |
+| A (tras perder) | Nueva partida en otro mapa (en la campaña, reintentar el sector) |
+| Campaña (menú de inicio) | Cruceta + A, o tocar un sector: jugarlo o seguirlo; B vuelve |
 | START | Pausa: rama de tecnología, llamar la oleada ahora, guardar, cargar, opciones, salir al menú |
 | Menús | Cruceta + A, o tocar; B vuelve. En las opciones, izquierda/derecha cambia el valor |
 | Tocar el mapa (opción «Juego en táctil») | Construir ahí; arrastrar sigue construyendo; con B pulsado, quitar |
@@ -396,6 +421,8 @@ dsi/
                                                             MinerAI, BuilderAI, RepairAI, UnitTypes,
                                                             MinerComp, Damage, Predict, ItemTurret
     save.[ch]           guardar y cargar la partida      <- io/SaveIO.java
+    sector.[ch]         campaña: sectores, captura, investigación común <- SectorPresets, SerpuloTechTree
+    sector_maps.c       GENERADO: los mapas y reglas de los sectores
     techtree.[ch]       posición de cada nodo del árbol  <- ResearchDialog.treeLayout, BranchTreeLayout
     trig.[ch]           seno/coseno/atan2 con enteros (la DSi no tiene FPU)
   source/nds/           capa específica de la DS
@@ -411,6 +438,8 @@ dsi/
     convert_sounds.sh   convierte core/assets/sounds a WAV mono de 16 kHz en audio/ (con ffmpeg)
     convert_font.py     convierte core/assets/fonts/font.woff a la fuente de 8x8 de font.c
     compose_preview.py  junta las dos pantallas de la vista previa en docs/preview_screens.png
+    convert_maps.py     reduce los mapas de sector (core/assets/maps/serpulo/*.msav) a sector_maps.c
+    msav.py             lee el formato .msav del original (regiones, suelos, bloques, edificios)
   audio/                sonidos convertidos; mmutil los empaqueta en el soundbank al compilar
   tests/                pruebas y vista previa que se compilan en PC
 ```
@@ -485,10 +514,14 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
   `melting` del Meltdown).
 - El logo del título usa la misma memoria de sprites que las explosiones. Los sprites de la pantalla
   de arriba usan los bancos A y B (256 KB) y el fondo el banco D; aun así no cabe todo de una vez.
-- Los requisitos de sector del árbol (p. ej. la fundidora de silicio pide completar Frozen Forest, y la Hail, Craters) no
-  están, porque no hay sectores.
-- La investigación es por partida (se guarda con ella) y no hay campaña: en el original lo investigado
-  vale para todos los sectores. La cinta, el taladro y la Duo empiezan investigados.
+- Campaña: solo los cuatro primeros sectores, sin el planeta en 3D (una lista), sin lanzamientos
+  entre sectores, sin producción en segundo plano de los sectores capturados ni ataques a ellos. Los
+  mapas reducidos a 64x64 (de 200 a 256 casillas) tienen pasillos más estrechos, y se pierden los
+  bloques del mapa (los edificios enemigos y las ruinas). Los objetivos del árbol que no son de
+  sector (`Produce`, `Research`) sí están. En la partida libre, la investigación sigue siendo de la
+  partida. La cinta, el taladro y la Duo empiezan investigados.
+- «Continuar» en el menú de inicio, al encender, sigue la partida libre; los sectores se siguen desde
+  la lista de la campaña.
 - Los sonidos son mono a 16 kHz para que quepan en la memoria (unos 370 KB en total). No hay música.
 - Los efectos son solo explosión, chispa de impacto y escombros; no hay humo, fuego ni partículas
   de disparo.
@@ -505,9 +538,11 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 
 1. Probar la ROM en hardware real (DSi con TWiLight Menu++) y en melonDS.
 2. Probar en hardware las paletas extendidas de sprites (colores de equipo y parpadeo).
-3. Resto de bloques de Serpulo (cargas).
-4. Unidades navales y lógica.
-5. Música.
+3. Más sectores de la campaña (Ruinous Shores, Windswept Islands, Stained Mountains…) y lanzar
+   materiales entre sectores.
+4. Resto de bloques de Serpulo (cargas).
+5. Unidades navales y lógica.
+6. Música.
 
 ## Licencia y créditos
 

@@ -24,6 +24,7 @@
  * This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.
  */
 #include "combat.h"
+#include "sector.h"
 #include "trig.h"
 
 #include <string.h>
@@ -297,11 +298,21 @@ void combat_init(World *w, uint32_t seed) {
     memset(w->units, 0, sizeof(w->units));
     memset(w->bullets, 0, sizeof(w->bullets));
     w->wave = 0;
-    w->wave_timer = FIRST_WAVE_TIME;
+    w->wave_timer = w->sector.id ? sector_maps[w->sector.id - 1].first_wave : FIRST_WAVE_TIME;
     w->game_over = 0;
     w->mine_x = w->mine_y = -1;
     w->respawn_timer = 0;
     spawn_player(w);
+
+    if (w->sector.id) {
+        /* a sector: the map's spawns (the converter opened their way) */
+        world_tile(w, w->spawn_x, w->spawn_y)->block = BLOCK_SPAWN;
+        for (int i = 0; i + 1 < w->sector.spawn_count; i++)
+            world_tile(w, w->sector.spawn_x[i], w->sector.spawn_y[i])->block = BLOCK_SPAWN;
+        w->flow_dirty = 1;
+        flow_update(w);
+        return;
+    }
 
     /* Spawn: a free tile far from the core. */
     int sx = 4, sy = 4;
@@ -1792,19 +1803,37 @@ static void flyer_spawn(World *w, int32_t *x, int32_t *y) {
     if (*y > MAP_H_SUB - SUB_PER_TILE) *y = MAP_H_SUB - SUB_PER_TILE;
 }
 
+/* spawn point i (0 = World.spawn_x, spawn_y; then a sector's others) */
+static int spawn_count(const World *w) { return w->sector.id && w->sector.spawn_count ? w->sector.spawn_count : 1; }
+static void spawn_point(const World *w, int i, int *x, int *y) {
+    *x = i ? w->sector.spawn_x[i - 1] : w->spawn_x;
+    *y = i ? w->sector.spawn_y[i - 1] : w->spawn_y;
+}
+
 static void spawn_wave(World *w) {
-    /* WaveSpawner.spawnEnemies(): the drop zone is cleared of our units */
-    for (int i = 0; i < MAX_UNITS; i++) {
-        Unit *u = &w->units[i];
-        if (u->alive && u->team == TEAM_SHARDED &&
-            dist2(u->x, u->y, spawn_cx(w), spawn_cy(w)) < DROP_ZONE_RADIUS * DROP_ZONE_RADIUS)
-            kill_unit(w, u);
+    /* WaveSpawner.spawnEnemies(): the drop zones are cleared of our units */
+    for (int p = 0; p < spawn_count(w); p++) {
+        int px, py;
+        spawn_point(w, p, &px, &py);
+        int32_t cx = px * SUB_PER_TILE + HALF_TILE, cy = py * SUB_PER_TILE + HALF_TILE;
+        for (int i = 0; i < MAX_UNITS; i++) {
+            Unit *u = &w->units[i];
+            if (u->alive && u->team == TEAM_SHARDED &&
+                dist2(u->x, u->y, cx, cy) < DROP_ZONE_RADIUS * DROP_ZONE_RADIUS)
+                kill_unit(w, u);
+        }
     }
-    for (int g = 0; g < spawn_group_count; g++) {
-        const SpawnGroup *group = &spawn_groups[g];
+    int group_count;
+    const SpawnGroup *groups = world_spawn_groups(w, &group_count);
+    /* every spawn point gets every group (SpawnGroup.spawn = -1) */
+    for (int p = 0; p < spawn_count(w); p++)
+    for (int g = 0; g < group_count; g++) {
+        const SpawnGroup *group = &groups[g];
         int n = spawn_group_units(group, w->wave);
         int shield = spawn_group_shield(group, w->wave);
         const UnitDef *def = &unit_defs[group->type];
+        int px, py;
+        spawn_point(w, p, &px, &py);
         for (int k = 0; k < n; k++) {
             Unit *u = new_unit(w);
             if (!u) break;
@@ -1815,20 +1844,31 @@ static void spawn_wave(World *w) {
                 x = sx + rnd(w, SUB_PER_TILE * 4) - SUB_PER_TILE * 2;
                 y = sy + rnd(w, SUB_PER_TILE * 4) - SUB_PER_TILE * 2;
             } else {
-                x = w->spawn_x * SUB_PER_TILE + HALF_TILE + rnd(w, SUB_PER_TILE * 2) - SUB_PER_TILE;
-                y = w->spawn_y * SUB_PER_TILE + HALF_TILE + rnd(w, SUB_PER_TILE * 2) - SUB_PER_TILE;
+                x = px * SUB_PER_TILE + HALF_TILE + rnd(w, SUB_PER_TILE * 2) - SUB_PER_TILE;
+                y = py * SUB_PER_TILE + HALF_TILE + rnd(w, SUB_PER_TILE * 2) - SUB_PER_TILE;
             }
             init_unit(w, u, group->type, TEAM_CRUX, x, y, angle_to(x, y, core_cx(w), core_cy(w)));
             u->shield = (int16_t)(shield > 32767 ? 32767 : shield);
         }
     }
     w->wave++;
-    w->wave_timer = WAVE_SPACING;
+    w->wave_timer = world_wave_spacing(w);
     world_emit(EV_WAVE, w->spawn_x * SUB_PER_TILE, w->spawn_y * SUB_PER_TILE, 0, 0);
 }
 
 void world_next_wave(World *w) {
-    if (!w->game_over) spawn_wave(w);
+    if (!w->game_over && !w->sector.captured) spawn_wave(w);
+}
+
+/* Logic.checkGameState(): a sector is captured when state.wave (the
+ * waves spawned + 1) reaches its winWave and no enemies are left; then
+ * its waves stop */
+static void check_capture(World *w) {
+    int cap = world_sector_capture_wave(w);
+    if (!cap || w->sector.captured || w->wave + 1 < cap || world_unit_count(w, TEAM_CRUX)) return;
+    w->sector.captured = 1;
+    w->sector.done |= (uint8_t)(1u << (w->sector.id - 1));
+    world_emit(EV_CAPTURED, core_cx(w), core_cy(w), w->sector.id - 1, 0);
 }
 
 int world_unit_count(const World *w, TeamId team) {
@@ -2458,7 +2498,8 @@ void combat_update(World *w) {
     next_tick = w->tick + 1;
     if (w->flow_dirty && (w->tick % 10) == 0) flow_update(w);
 
-    if (--w->wave_timer <= 0) spawn_wave(w);
+    if (!w->sector.captured && --w->wave_timer <= 0) spawn_wave(w);
+    check_capture(w);
 
     player_update(w);
     for (int i = PLAYER_UNIT + 1; i < MAX_UNITS; i++) {

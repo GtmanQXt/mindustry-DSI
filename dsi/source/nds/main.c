@@ -22,6 +22,7 @@
 #include "gfx.h"
 #include "trig.h"
 #include "save.h"
+#include "sector.h"
 #include "fx.h"
 #include "font.h"
 #include "techview.h"
@@ -109,15 +110,17 @@ static int ui_dirty = 1;
 /* Saving: the file goes next to the ROM (fatInitDefault() makes that the
  * working directory) or to the root of the card. */
 #define SAVE_PATH "mindustry-dsi.sav"
+#define CAMPAIGN_PATH "mindustry-dsi.cam"   /* captured sectors and the shared research */
+static Campaign campaign;
 static int storage_ok;            /* the SD/flashcard could be mounted */
 static int saved_wave = -1;       /* wave of the last autosave */
 
 /* What the bottom screen shows. */
-enum { SCREEN_GAME, SCREEN_TECH, SCREEN_PAUSE, SCREEN_TITLE, SCREEN_OPTIONS, SCREEN_ABOUT };
+enum { SCREEN_GAME, SCREEN_TECH, SCREEN_PAUSE, SCREEN_TITLE, SCREEN_OPTIONS, SCREEN_ABOUT, SCREEN_SECTORS };
 
 /* What the program is doing: the title menu (the original's MenuFragment)
  * and its dialogs, or playing. */
-enum { ST_TITLE, ST_OPTIONS, ST_ABOUT, ST_GAME };
+enum { ST_TITLE, ST_OPTIONS, ST_ABOUT, ST_GAME, ST_SECTORS };
 static int app_state = ST_TITLE;
 static int has_game;              /* there is a game to continue */
 
@@ -141,6 +144,8 @@ static void draw_options_layer(void);
 static void draw_title(void);
 static void draw_options(void);
 static void draw_about(void);
+static void draw_sectors_layer(void);
+static void draw_sectors(void);
 static int screens_swapped(void);
 static int shown_screen = -1;     /* the one the console holds now */
 
@@ -828,6 +833,7 @@ static void draw_sub_layer(int screen) {
     bgSetScroll(bg_sub, 0, screen == SCREEN_TITLE ? 4 : 0);
     if (screen == SCREEN_TITLE) draw_title_layer();
     if (screen == SCREEN_OPTIONS) draw_options_layer();
+    if (screen == SCREEN_SECTORS) draw_sectors_layer();
     if (screen >= SCREEN_PAUSE) return;
     /* the game: black panels with the button frame, like the original's HUD */
     for (int i = 0; i < 32 * 32; i++) map_sub[i] = SUB_BLACK;
@@ -1245,11 +1251,18 @@ static void draw_game_text(void) {
 
     /* the wave box: "Oleada N", the time to the next one, the enemies */
     int secs = world.wave_timer / 60;
-    snprintf(buf, sizeof(buf), "Oleada %d", world.wave + 1);
-    tx_put(HUD_WAVE_ROW + 1, 1, TEXT_ACCENT, buf);
+    int capture = world_sector_capture_wave(&world);
+    if (capture) snprintf(buf, sizeof(buf), "Oleada %d/%d", world.wave + 1 > capture ? capture : world.wave + 1, capture);
+    else snprintf(buf, sizeof(buf), "Oleada %d", world.wave + 1);
+    tx_putn(HUD_WAVE_ROW + 1, 1, HUD_WAVE_W - 2, TEXT_ACCENT, buf);
     if (world.game_over) {
         tx_put(HUD_WAVE_ROW + 2, 1, TEXT_RED, "Nucleo caido");
-        tx_put(HUD_WAVE_ROW + 3, 1, TEXT_LIGHT, "A: otra partida");
+        tx_put(HUD_WAVE_ROW + 3, 1, TEXT_LIGHT, world.sector.id ? "A: reintentar" : "A: otra partida");
+    } else if (world.sector.captured) {
+        tx_putn(HUD_WAVE_ROW + 2, 1, HUD_WAVE_W - 2, TEXT_ACCENT, "Sector capturado");
+        int n = world_unit_count(&world, TEAM_CRUX);
+        snprintf(buf, sizeof(buf), "%d enemigo%s", n, n == 1 ? "" : "s");
+        tx_putn(HUD_WAVE_ROW + 3, 1, HUD_WAVE_W - 2, n ? TEXT_WHITE : TEXT_GRAY, buf);
     } else {
         if (sim_paused) snprintf(buf, sizeof(buf), "En pausa");
         else snprintf(buf, sizeof(buf), "Proxima %d:%02d", secs / 60, secs % 60);
@@ -1304,7 +1317,7 @@ static void draw_game_text(void) {
 
 static void draw_ui(void) {
     int screen = app_state == ST_TITLE ? SCREEN_TITLE : app_state == ST_OPTIONS ? SCREEN_OPTIONS
-               : app_state == ST_ABOUT ? SCREEN_ABOUT
+               : app_state == ST_ABOUT ? SCREEN_ABOUT : app_state == ST_SECTORS ? SCREEN_SECTORS
                : paused ? SCREEN_PAUSE : tech_open ? SCREEN_TECH : SCREEN_GAME;
     if (screen != shown_screen) {
         consoleClear();
@@ -1316,6 +1329,7 @@ static void draw_ui(void) {
     if (screen == SCREEN_TITLE) draw_title();
     else if (screen == SCREEN_OPTIONS) draw_options();
     else if (screen == SCREEN_ABOUT) draw_about();
+    else if (screen == SCREEN_SECTORS) draw_sectors();
     else if (screen == SCREEN_PAUSE) draw_pause();
     else if (screen == SCREEN_TECH) draw_tech();
     else draw_game_text();
@@ -1632,17 +1646,34 @@ static void new_game(void) {
     ui_dirty = 1;
 }
 
+/* a free game in SAVE_PATH, each sector in its own file */
+static const char *save_path(int sector_id) {
+    static char path[32];
+    if (!sector_id) return SAVE_PATH;
+    snprintf(path, sizeof(path), "mindustry-dsi-s%d.sav", sector_id);
+    return path;
+}
+
+/* the research and captures of a sector game go to the campaign */
+static void store_campaign(void) {
+    if (!world.sector.id) return;
+    campaign_store(&campaign, &world);
+    if (storage_ok) campaign_write(&campaign, CAMPAIGN_PATH);
+}
+
 static SaveResult save_game(void) {
+    store_campaign();
     if (!storage_ok) return SAVE_IO_ERROR;
-    SaveResult r = save_write(&world, SAVE_PATH);
+    SaveResult r = save_write(&world, save_path(world.sector.id));
     if (r == SAVE_OK) saved_wave = world.wave;
     return r;
 }
 
 static SaveResult load_game(void) {
     if (!storage_ok) return SAVE_NO_FILE;
-    SaveResult r = save_read(&world, SAVE_PATH);
+    SaveResult r = save_read(&world, save_path(world.sector.id));
     if (r == SAVE_OK) {
+        campaign_apply(&campaign, &world);
         fx_clear();
         saved_wave = world.wave;
         center_cursor();
@@ -1712,9 +1743,9 @@ static void apply_screens(void) {
 /* Title menu, options and about                                       */
 /* ------------------------------------------------------------------ */
 
-enum { TITLE_CONTINUE, TITLE_NEW, TITLE_LOAD, TITLE_OPTIONS, TITLE_ABOUT, TITLE_QUIT, TITLE_COUNT };
+enum { TITLE_CONTINUE, TITLE_NEW, TITLE_CAMPAIGN, TITLE_OPTIONS, TITLE_ABOUT, TITLE_QUIT, TITLE_COUNT };
 static const char *const title_items[TITLE_COUNT] = {
-    "Continuar", "Nueva partida", "Cargar partida", "Opciones", "Acerca de", "Salir"
+    "Continuar", "Partida libre", "Campana", "Opciones", "Acerca de", "Salir"
 };
 #define TITLE_ROW 4            /* buttons: 2 rows each, one row apart */
 #define TITLE_COL 5
@@ -1886,6 +1917,106 @@ static void enter_game(void) {
     ui_dirty = 1;
 }
 
+/* ------------------------------------------------------------------ */
+/* The campaign: the sectors of Serpulo (the original's planet dialog) */
+/* ------------------------------------------------------------------ */
+
+#define SECTOR_ROW 3   /* each sector: 2 rows, one row apart */
+static int sector_sel;
+
+static void open_sectors(void) {
+    app_state = ST_SECTORS;
+    sector_sel = 0;
+    /* the last sector that can be played */
+    for (int s = 0; s < SECTOR_COUNT; s++)
+        if (campaign_sector_open(&campaign, (SectorId)s) && !campaign.captured[s]) { sector_sel = s; break; }
+    message = "";
+    ui_dirty = 1;
+}
+
+static void draw_sectors_layer(void) {
+    for (int s = 0; s < SECTOR_COUNT; s++) {
+        int row = SECTOR_ROW + s * 3;
+        for (int r = row; r < row + 2; r++)
+            for (int c = 1; c < 31; c++)
+                map_sub[r * 32 + c] = s == sector_sel ? SUB_STRIP(STRIP_BUTTON) : SUB_TILE(GFX_BAR, 0);
+    }
+}
+
+static void draw_sectors(void) {
+    char buf[40], why[40];
+    line(0, " CAMPANA - SERPULO");
+    line(1, "");
+    line(2, "");
+    for (int s = 0; s < SECTOR_COUNT; s++) {
+        int row = SECTOR_ROW + s * 3, open = campaign_sector_open(&campaign, (SectorId)s);
+        const char *state = campaign.captured[s] ? "Capturado" : open ? "Disponible" : "Bloqueado";
+        snprintf(buf, sizeof(buf), "%c%-18s%11s", s == sector_sel ? '>' : ' ', sector_defs[s].label, state);
+        cell(row, 1, 30, buf);
+        if (open) snprintf(why, sizeof(why), "Sobrevive %d oleadas", sector_maps[s].capture_wave);
+        else campaign_sector_missing(&campaign, (SectorId)s, why, sizeof(why));
+        snprintf(buf, sizeof(buf), "  %s", why);
+        cell(row + 1, 1, 30, buf);
+        line(row + 2, "");
+    }
+    for (int r = SECTOR_ROW + SECTOR_COUNT * 3; r < 21; r++) line(r, "");
+    line(21, " Investigacion comun a todos");
+    snprintf(buf, sizeof(buf), " %s", message);
+    line(22, buf);
+    line(23, " A: jugar  B: volver");
+}
+
+/* plays sector s: its game in memory or on the card, or a new one */
+static void play_sector(int s) {
+    if (!campaign_sector_open(&campaign, (SectorId)s)) {
+        static char why[40];
+        campaign_sector_missing(&campaign, (SectorId)s, why, sizeof(why));
+        message = why;
+        return;
+    }
+    if (!(has_game && world.sector.id == s + 1 && !world.game_over)) {
+        /* the game in memory is kept on the card before it is replaced */
+        if (has_game && !world.game_over && storage_ok) save_game();
+        world.sector.id = (uint8_t)(s + 1);
+        SaveResult r = load_game();
+        if (r != SAVE_OK || world.sector.id != s + 1 || world.game_over) {
+            sector_start(&world, &campaign, (SectorId)s);
+            fx_clear();
+            saved_wave = world.wave;
+            center_cursor();
+            message = sector_defs[s].label;
+        } else {
+            message = "Sector cargado";
+        }
+    }
+    sim_paused = 0;
+    enter_game();
+}
+
+static void sectors_input(u32 down, u32 rep) {
+    int choose = -1;
+    if (rep & KEY_UP)   { sector_sel = (sector_sel + SECTOR_COUNT - 1) % SECTOR_COUNT; ui_dirty = 1; }
+    if (rep & KEY_DOWN) { sector_sel = (sector_sel + 1) % SECTOR_COUNT; ui_dirty = 1; }
+    if (down & KEY_A) choose = sector_sel;
+    if (down & KEY_TOUCH) {
+        touchPosition touch;
+        touchRead(&touch);
+        int row = touch.py / 8, i = (row - SECTOR_ROW) / 3;
+        if (row >= SECTOR_ROW && i < SECTOR_COUNT && (row - SECTOR_ROW) % 3 < 2) choose = sector_sel = i;
+    }
+    if (down & KEY_B) {
+        fx_ui_sound(FX_SOUND_BUTTON);
+        app_state = ST_TITLE;
+        message = "";
+        ui_dirty = 1;
+        return;
+    }
+    if (choose < 0) return;
+    fx_ui_sound(FX_SOUND_BUTTON);
+    ui_dirty = 1;
+    play_sector(choose);
+}
+
 /* returns 0 to quit */
 static int title_input(u32 down, u32 rep) {
     int choose = -1;
@@ -1912,12 +2043,9 @@ static int title_input(u32 down, u32 rep) {
             new_game();
             enter_game();
             break;
-        case TITLE_LOAD: {
-            SaveResult r = load_game();
-            message = r == SAVE_OK ? "Partida cargada" : save_result_text(r);
-            if (r == SAVE_OK) enter_game();
+        case TITLE_CAMPAIGN:
+            open_sectors();
             break;
-        }
         case TITLE_OPTIONS:
             open_options(0);
             break;
@@ -2100,6 +2228,7 @@ static int handle_input(void) {
 
     if (app_state == ST_TITLE) return title_input(down, rep);
     if (app_state == ST_OPTIONS) { options_input(down, rep); return 1; }
+    if (app_state == ST_SECTORS) { sectors_input(down, rep); return 1; }
     if (app_state == ST_ABOUT) {
         if (down & (KEY_A | KEY_B | KEY_START | KEY_TOUCH)) {
             app_state = ST_TITLE;
@@ -2118,7 +2247,19 @@ static int handle_input(void) {
         return 1;
     }
     if (world.game_over) {
-        if (down & KEY_A) new_game();
+        if ((down & KEY_A) && world.sector.id) {
+            /* the research made in the lost game is kept (it is global) */
+            int s = world.sector.id - 1;
+            store_campaign();
+            sector_start(&world, &campaign, (SectorId)s);
+            fx_clear();
+            saved_wave = world.wave;
+            center_cursor();
+            message = "Sector reiniciado";
+            ui_dirty = 1;
+        } else if (down & KEY_A) {
+            new_game();
+        }
         return 1;
     }
     if (down & KEY_SELECT) next_filter();
@@ -2183,6 +2324,7 @@ int main(int argc, char *argv[]) {
     storage_ok = fatInitDefault();
     load_settings();
     apply_settings();
+    if (!storage_ok || campaign_read(&campaign, CAMPAIGN_PATH) != SAVE_OK) campaign_init(&campaign);
     /* the last game, ready to continue from the title menu; without one, a
      * new map for the background */
     SaveResult loaded = load_game();
@@ -2221,7 +2363,15 @@ int main(int argc, char *argv[]) {
             fx_tick();
         }
         WorldEvent ev;
-        while (world_poll_event(&ev)) fx_event(&ev, cam_x, cam_y);
+        while (world_poll_event(&ev)) {
+            fx_event(&ev, cam_x, cam_y);
+            if (ev.type == EV_CAPTURED) {
+                /* the next sectors may open: kept at once */
+                save_game();   /* stores the campaign even without a card */
+                message = "Sector capturado!";
+                ui_dirty = 1;
+            }
+        }
 
         /* autosave when each wave arrives, like the original's autosave */
         if (opt.autosave && storage_ok && app_state == ST_GAME && world.wave != saved_wave && !world.game_over) {

@@ -14,3 +14,4 @@ __pycache__/
 tests/preview_title_*
 tests/preview_options_*
 tests/preview_tech_*
+tests/preview_sectors_*

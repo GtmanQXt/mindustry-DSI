@@ -13,6 +13,7 @@
 #include "save.h"
 #include "techtree.h"
 #include "trig.h"
+#include "sector.h"
 
 static int failures = 0;
 #define CHECK(cond) do { \
@@ -2654,6 +2655,98 @@ static void test_tier5(void) {
     (void)e;
 }
 
+
+/* The Serpulo campaign: the four sector maps, their waves at every spawn,
+ * capturing, the sector objectives and the shared research */
+static void test_campaign(void) {
+    printf("campana de Serpulo\n");
+    static Campaign c, c2;
+    WorldEvent e;
+    campaign_init(&c);
+    CHECK(campaign_sector_open(&c, SECTOR_GROUND_ZERO));
+    CHECK(!campaign_sector_open(&c, SECTOR_FROZEN_FOREST));
+    for (int s = 0; s < SECTOR_COUNT; s++) {
+        sector_start(&w, &c, (SectorId)s);
+        const SectorMap *m = &sector_maps[s];
+        CHECK(world_tile(&w, w.core_x, w.core_y)->block == BLOCK_CORE);
+        CHECK(w.sector.id == s + 1 && w.sector.spawn_count == m->spawn_count);
+        for (int i = 0; i < m->spawn_count; i++) {
+            int x = m->spawn_x[i], y = m->spawn_y[i];
+            CHECK(x >= 0 && y >= 0 && x < WORLD_W && y < WORLD_H);
+            CHECK(world_tile(&w, x, y)->block != BLOCK_ROCK);
+            CHECK(w.flow[y * WORLD_W + x] != FLOW_IMPASSABLE);   /* a path to the core */
+        }
+        CHECK(save_validate(&w));
+        CHECK(world_wave_spacing(&w) == m->wave_spacing && w.wave_timer == m->first_wave);
+        /* the waves come from the sector's groups, at every spawn */
+        int units = 0;
+        for (int k = 0; k < 6 && !units; k++) { world_next_wave(&w); units = world_unit_count(&w, TEAM_CRUX); }
+        CHECK(units > 0);
+        int near[MAX_SPAWNS] = { 0 };
+        for (int i = 0; i < MAX_UNITS; i++) {
+            const Unit *u = &w.units[i];
+            if (!u->alive || u->team != TEAM_CRUX) continue;
+            for (int k = 0; k < m->spawn_count; k++) {
+                int dx = u->x / SUB_PER_TILE - m->spawn_x[k], dy = u->y / SUB_PER_TILE - m->spawn_y[k];
+                if (dx * dx + dy * dy <= 16) near[k] = 1;
+            }
+        }
+        for (int k = 0; k < m->spawn_count; k++) CHECK(near[k]);
+        printf("  %-16s %d aparicion(es), %d enemigos en la primera oleada\n", sector_defs[s].label, m->spawn_count, units);
+    }
+
+    /* capturing Ground Zero: survive to its winWave with no enemies */
+    sector_start(&w, &c, SECTOR_GROUND_ZERO);
+    while (world_poll_event(&e)) {}
+    int cap = world_sector_capture_wave(&w);
+    CHECK(cap == 10);
+    w.wave = cap - 2;
+    combat_update(&w);
+    CHECK(!w.sector.captured);
+    w.wave = cap - 1;
+    for (int i = 0; i < MAX_UNITS; i++) if (w.units[i].team == TEAM_CRUX) w.units[i].alive = 0;
+    combat_update(&w);
+    CHECK(w.sector.captured && (w.sector.done & 1));
+    int seen = 0;
+    while (world_poll_event(&e)) if (e.type == EV_CAPTURED && e.arg == SECTOR_GROUND_ZERO) seen = 1;
+    CHECK(seen);
+    world_next_wave(&w);   /* no more waves once captured */
+    CHECK(world_unit_count(&w, TEAM_CRUX) == 0 && w.wave == cap - 1);
+
+    /* the research is shared: the next sector needs junction and router */
+    campaign_store(&c, &w);
+    CHECK(c.captured[SECTOR_GROUND_ZERO]);
+    char why[48];
+    campaign_sector_missing(&c, SECTOR_FROZEN_FOREST, why, sizeof(why));
+    CHECK(!campaign_sector_open(&c, SECTOR_FROZEN_FOREST) && strncmp(why, "Investigar", 10) == 0);
+    w.unlocked[BLOCK_JUNCTION] = w.unlocked[BLOCK_ROUTER] = 1;
+    campaign_store(&c, &w);
+    CHECK(campaign_sector_open(&c, SECTOR_FROZEN_FOREST));
+    campaign_sector_missing(&c, SECTOR_CRATERS, why, sizeof(why));
+    CHECK(!campaign_sector_open(&c, SECTOR_CRATERS) && strcmp(why, "Capturar Frozen Forest") == 0);
+    sector_start(&w, &c, SECTOR_FROZEN_FOREST);
+    CHECK(w.unlocked[BLOCK_JUNCTION] && w.sector.done == 1 && !w.sector.captured);
+
+    /* sector objectives in the tech tree: only in the campaign */
+    TechContent drill = BLOCK_PNEUMATIC_DRILL;
+    w.unlocked[tech_tree[drill].requires] = 1;
+    CHECK(world_sector_missing(&w, drill) == SECTOR_FROZEN_FOREST && !world_tech_selectable(&w, drill));
+    w.sector.done |= 1u << SECTOR_FROZEN_FOREST;
+    CHECK(world_sector_missing(&w, drill) < 0 && world_tech_selectable(&w, drill));
+    w.sector.id = 0;   /* a free game has no sectors */
+    w.sector.done = 0;
+    CHECK(world_tech_selectable(&w, drill));
+
+    /* the campaign file */
+    const char *path = "test_campaign.cam";
+    CHECK(campaign_write(&c, path) == SAVE_OK);
+    CHECK(campaign_read(&c2, path) == SAVE_OK && memcmp(&c, &c2, sizeof(c)) == 0);
+    FILE *f = fopen(path, "r+b");
+    if (f) { fseek(f, 20, SEEK_SET); fputc(0x55, f); fclose(f); }
+    CHECK(campaign_read(&c2, path) == SAVE_CORRUPT);
+    remove(path);
+}
+
 int main(void) {
     printf("sizeof(World) = %u bytes\n", (unsigned)sizeof(World));
     test_generate();
@@ -2685,6 +2778,7 @@ int main(void) {
     test_thermal_and_scrap();
     test_tier4();
     test_tier5();
+    test_campaign();
     test_drills_and_crafters();
     test_player();
     test_bridge();

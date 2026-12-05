@@ -48,6 +48,9 @@ const FloorDef floor_defs[FLOOR_COUNT] = {
     [FLOOR_BASALT]         = { "basalt",         LIQUID_NONE,    0, 0, 100,   0 },
     [FLOOR_HOTROCK]        = { "hotrock",        LIQUID_NONE,    0, 0, 100,   0, 50 },
     [FLOOR_MAGMAROCK]      = { "magmarock",      LIQUID_NONE,    0, 0, 100,   0, 75 },
+    [FLOOR_SNOW]           = { "snow",           LIQUID_NONE,    0, 0, 100,   0 },
+    [FLOOR_ICE]            = { "ice",            LIQUID_NONE,    0, 0, 100,   0 },
+    [FLOOR_MOSS]           = { "moss",           LIQUID_NONE,    0, 0, 100,   0 },
 };
 
 const BlockDef block_defs[BLOCK_COUNT] = {
@@ -352,7 +355,7 @@ const TechNode tech_tree[BLOCK_COUNT] = {
     [BLOCK_UNDERFLOW_GATE] = { BLOCK_OVERFLOW_GATE, { [ITEM_COPPER] = 200, [ITEM_LEAD] = 100 } },
     [BLOCK_BRIDGE]        = { BLOCK_ROUTER, { [ITEM_COPPER] = 200, [ITEM_LEAD] = 200 } },
     [BLOCK_GRAPHITE_PRESS] = { BLOCK_DRILL, { [ITEM_COPPER] = 2500, [ITEM_LEAD] = 900 } },
-    [BLOCK_SILICON_SMELTER] = { BLOCK_GRAPHITE_PRESS, { [ITEM_COPPER] = 900, [ITEM_LEAD] = 800 } },
+    [BLOCK_SILICON_SMELTER] = { BLOCK_GRAPHITE_PRESS, { [ITEM_COPPER] = 900, [ITEM_LEAD] = 800 }, .sector = SECTOR_FROZEN_FOREST + 1 },
     /* node(combustionGenerator, Seq.with(new Research(Items.coal))) */
     [BLOCK_COMBUSTION_GENERATOR] = { BLOCK_DRILL, { [ITEM_COPPER] = 800, [ITEM_LEAD] = 500 }, TECH_ITEM + ITEM_COAL },
     [BLOCK_POWER_NODE]    = { BLOCK_COMBUSTION_GENERATOR, { [ITEM_COPPER] = 100, [ITEM_LEAD] = 200 } },
@@ -361,7 +364,7 @@ const TechNode tech_tree[BLOCK_COUNT] = {
     [BLOCK_SCATTER]       = { BLOCK_DUO, { [ITEM_COPPER] = 100, [ITEM_LEAD] = 70 } },   /* researchCostMultiplier 0.05 */
     /* the original also asks for the Craters sector to be complete: this
      * port has no sectors */
-    [BLOCK_HAIL]          = { BLOCK_SCATTER, { [ITEM_COPPER] = 1300, [ITEM_GRAPHITE] = 500 } },
+    [BLOCK_HAIL]          = { BLOCK_SCATTER, { [ITEM_COPPER] = 1300, [ITEM_GRAPHITE] = 500 }, .sector = SECTOR_CRATERS + 1 },
     [BLOCK_SALVO]         = { BLOCK_HAIL, { [ITEM_COPPER] = 3400, [ITEM_GRAPHITE] = 2700, [ITEM_TITANIUM] = 1600 } },
     [BLOCK_SWARMER]       = { BLOCK_SALVO, { [ITEM_GRAPHITE] = 1100, [ITEM_TITANIUM] = 1100, [ITEM_PLASTANIUM] = 1400, [ITEM_SILICON] = 900 } },
     [BLOCK_CYCLONE]       = { BLOCK_SWARMER, { [ITEM_COPPER] = 7200, [ITEM_TITANIUM] = 4300, [ITEM_PLASTANIUM] = 2700 } },
@@ -372,18 +375,18 @@ const TechNode tech_tree[BLOCK_COUNT] = {
     [BLOCK_PARALLAX]      = { BLOCK_WAVE, { [ITEM_SILICON] = 5700, [ITEM_TITANIUM] = 3800, [ITEM_GRAPHITE] = 1600 } },
     [BLOCK_SEGMENT]       = { BLOCK_PARALLAX, { [ITEM_SILICON] = 4500, [ITEM_THORIUM] = 2700, [ITEM_PHASE_FABRIC] = 1300, [ITEM_TITANIUM] = 1300 } },
     [BLOCK_LANCER]        = { BLOCK_SCORCH, { [ITEM_COPPER] = 1900, [ITEM_LEAD] = 2300, [ITEM_SILICON] = 1900, [ITEM_TITANIUM] = 900 } },
-    [BLOCK_PNEUMATIC_DRILL] = { BLOCK_GRAPHITE_PRESS, { [ITEM_COPPER] = 600, [ITEM_GRAPHITE] = 300 } },
+    [BLOCK_PNEUMATIC_DRILL] = { BLOCK_GRAPHITE_PRESS, { [ITEM_COPPER] = 600, [ITEM_GRAPHITE] = 300 }, .sector = SECTOR_FROZEN_FOREST + 1 },
     [BLOCK_LASER_DRILL]   = { BLOCK_PNEUMATIC_DRILL, { [ITEM_COPPER] = 1100, [ITEM_GRAPHITE] = 900, [ITEM_SILICON] = 900, [ITEM_TITANIUM] = 600 } },
-    [BLOCK_PYRATITE_MIXER] = { BLOCK_GRAPHITE_PRESS, { [ITEM_COPPER] = 1600, [ITEM_LEAD] = 800 } },
+    [BLOCK_PYRATITE_MIXER] = { BLOCK_GRAPHITE_PRESS, { [ITEM_COPPER] = 1600, [ITEM_LEAD] = 800 }, .sector = SECTOR_CRATERS + 1 },
     [BLOCK_PLASTANIUM_COMPRESSOR] = { BLOCK_SPORE_PRESS,
                               { [ITEM_SILICON] = 2700, [ITEM_LEAD] = 3900, [ITEM_GRAPHITE] = 1900, [ITEM_TITANIUM] = 2700 } },
     [BLOCK_PHASE_WEAVER]  = { BLOCK_PLASTANIUM_COMPRESSOR, { [ITEM_SILICON] = 4500, [ITEM_LEAD] = 4100, [ITEM_THORIUM] = 2500 } },
     /* SerpuloTechTree; the sector objectives are left out (no sectors) */
     [BLOCK_INVERTED_SORTER] = { BLOCK_SORTER, { [ITEM_LEAD] = 100, [ITEM_COPPER] = 100 } },
-    [BLOCK_CONTAINER]     = { BLOCK_ROUTER, { [ITEM_TITANIUM] = 3400 } },
+    [BLOCK_CONTAINER]     = { BLOCK_ROUTER, { [ITEM_TITANIUM] = 3400 }, .sector = SECTOR_BIOMASS_FACILITY + 1 },
     [BLOCK_UNLOADER]      = { BLOCK_CONTAINER, { [ITEM_TITANIUM] = 800, [ITEM_SILICON] = 900 } },
     [BLOCK_VAULT]         = { BLOCK_CONTAINER, { [ITEM_TITANIUM] = 9200, [ITEM_THORIUM] = 4300 } },
-    [BLOCK_TITANIUM_CONVEYOR] = { BLOCK_BRIDGE, { [ITEM_COPPER] = 80, [ITEM_LEAD] = 80, [ITEM_TITANIUM] = 80 } },
+    [BLOCK_TITANIUM_CONVEYOR] = { BLOCK_BRIDGE, { [ITEM_COPPER] = 80, [ITEM_LEAD] = 80, [ITEM_TITANIUM] = 80 }, .sector = SECTOR_CRATERS + 1 },
     [BLOCK_BLAST_MIXER]   = { BLOCK_PYRATITE_MIXER, { [ITEM_LEAD] = 900, [ITEM_TITANIUM] = 600 } },
     /* under the multi-press (not in this port) in the original */
     [BLOCK_SILICON_CRUCIBLE] = { BLOCK_MULTI_PRESS,
@@ -504,7 +507,7 @@ const TechNode tech_tree[BLOCK_COUNT] = {
     [BLOCK_CRYOFLUID_MIXER] = { BLOCK_MELTER, { [ITEM_LEAD] = 2100, [ITEM_SILICON] = 1300, [ITEM_TITANIUM] = 1900 } },
     /* under the combustion generator; the thermal generator is not ported */
     [BLOCK_STEAM_GENERATOR] = { BLOCK_COMBUSTION_GENERATOR,
-                              { [ITEM_COPPER] = 1100, [ITEM_GRAPHITE] = 770, [ITEM_LEAD] = 1300, [ITEM_SILICON] = 930 } },
+                              { [ITEM_COPPER] = 1100, [ITEM_GRAPHITE] = 770, [ITEM_LEAD] = 1300, [ITEM_SILICON] = 930 }, .sector = SECTOR_CRATERS + 1 },
     [BLOCK_THERMAL_GENERATOR] = { BLOCK_STEAM_GENERATOR,
                               { [ITEM_COPPER] = 1300, [ITEM_GRAPHITE] = 1100, [ITEM_LEAD] = 1600, [ITEM_SILICON] = 1100,
                                 [ITEM_METAGLASS] = 1300 } },

@@ -48,4 +48,10 @@ int save_validate(const World *w);
 
 const char *save_result_text(SaveResult r);
 
+/* The campaign (sector.h), in its own file: captured sectors and the
+ * research every sector shares */
+struct Campaign;
+SaveResult campaign_write(const struct Campaign *c, const char *path);
+SaveResult campaign_read(struct Campaign *c, const char *path);
+
 #endif

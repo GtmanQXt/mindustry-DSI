@@ -28,7 +28,8 @@ OUT_DIR = os.path.join(ROOT, "dsi", "source", "nds")
 # Must match the enums in dsi/source/core/content.h
 FLOORS = ["stone", "sand-floor", "darksand"]          # FloorId (with variants and ores)
 LIQUID_FLOORS = ["shallow-water", "deep-water", "tar", "sand-water", "darksand-water"]   # the FloorIds after them
-HOT_FLOORS = ["basalt", "hotrock", "magmarock"]   # then these, with variants and no ores
+HOT_FLOORS = ["basalt", "hotrock", "magmarock", "snow", "ice", "moss"]   # then these, with variants and no ores
+ROCKS = ["stone-wall", "snow-wall", "ice-wall", "spore-wall", "dune-wall"]   # ROCK_* styles, 2 variants each
 LIQUIDS = ["water", "slag", "oil", "cryofluid"]       # LiquidId 1..4
 LIQUID_COLORS = ["596ab8", "ffa166", "313131", "6ecdec"]   # Liquids.java
 ORES = [None, "ore-copper", "ore-lead", "ore-coal", "ore-titanium", "ore-thorium", "ore-scrap"]   # OreId
@@ -539,7 +540,7 @@ def build_images():
     imgs["liquid_floor"] = [half(load(find(f))) for f in LIQUID_FLOORS]
     imgs["hot_floor"] = [[half(load(find(f"{f}{v}"))) for v in range(1, FLOOR_VARIANTS + 1)] for f in HOT_FLOORS]
 
-    imgs["rock"] = [half(load(find(f"stone-wall{v}"))) for v in (1, 2)]
+    imgs["rock"] = [[half(load(find(f"{r}{v}"))) for v in (1, 2)] for r in ROCKS]
 
     conv = []
     for fr in range(CONVEYOR_FRAMES):
@@ -1016,8 +1017,8 @@ def build_effects(imgs):
 # crafting; this port has no liquid, units, effect or logic blocks), then
 # the rotate and tech tree buttons. White shapes: stored as 16x16 masks.
 UI_ICONS = ["turret", "production", "distribution", "power", "defense", "crafting", "rotate", "tree",
-            # title menu buttons (MenuFragment): continue, new game, load, settings, about, quit
-            "play", "terrain", "download", "settings", "info", "exit",
+            # title menu buttons (MenuFragment): continue, new game, campaign, settings, about, quit
+            "play", "terrain", "planet", "settings", "info", "exit",
             # Icon.lock: tech tree nodes whose objectives are not complete
             "lock",
             # the HUD's top-left buttons (HudFragment): menu, pause
@@ -1114,7 +1115,7 @@ def main():
         ("spr_floor", [len(FLOORS), FLOOR_VARIANTS, len(ORES), 256], conv(imgs["floor"])),
         ("spr_liquid_floor", [len(LIQUID_FLOORS), 256], conv(imgs["liquid_floor"])),
         ("spr_hot_floor", [len(HOT_FLOORS), FLOOR_VARIANTS, 256], conv(imgs["hot_floor"])),
-        ("spr_rock", [2, 256], conv(imgs["rock"])),
+        ("spr_rock", [len(ROCKS), 2, 256], conv(imgs["rock"])),
         ("spr_conveyor", [CONVEYOR_FRAMES, len(CONVEYOR_SHAPES), 4, 256], conv(imgs["conveyor"])),
         ("spr_ticonveyor", [CONVEYOR_FRAMES, len(CONVEYOR_SHAPES), 4, 256], conv(imgs["ticonveyor"])),
         ("spr_generic", [ngeneric, 256], conv(imgs["generic"])),

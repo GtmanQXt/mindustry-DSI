@@ -14,6 +14,7 @@
 #include "trig.h"
 #include "techview.h"
 #include "combat.h"
+#include "sector.h"
 #include "hud.h"
 
 #define VIEW_W (24 * 16)
@@ -486,7 +487,7 @@ static void title_screens(int x0, int y0) {
         }
     fclose(f);
 
-    static const char *items[6] = { "Continuar", "Nueva partida", "Cargar partida", "Opciones", "Acerca de", "Salir" };
+    static const char *items[6] = { "Continuar", "Partida libre", "Campana", "Opciones", "Acerca de", "Salir" };
     int cells[24][32];
     fill_cells(cells, GFX_BAR * 4);
     for (int i = 0; i < 6; i++) {
@@ -1464,6 +1465,61 @@ static void tier5_scene(void) {
     render(0, 0, "preview_tier5.ppm");
 }
 
+
+/* the campaign: each sector's map as the minimap shows it (3 px a tile)
+ * and the top screen around its core */
+static void campaign_scene(void) {
+    static Campaign c;
+    campaign_init(&c);
+    for (int s = 0; s < SECTOR_COUNT; s++) {
+        char path[48];
+        sector_start(&w, &c, (SectorId)s);
+        snprintf(path, sizeof(path), "preview_sector%d.ppm", s);
+        FILE *f = fopen(path, "wb");
+        if (!f) continue;
+        fprintf(f, "P6\n192 192\n255\n");
+        for (int y = 0; y < 192; y++)
+            for (int x = 0; x < 192; x++) put_rgb(f, pal[gfx_minimap_color(&w, x / 3, y / 3)]);
+        fclose(f);
+        nrubble = 0;
+        memset(pfx, 0, sizeof(pfx));
+        memset(pbeam, 0, sizeof(pbeam));
+        int ox = w.core_x * 16 + 8 - VIEW_W / 2, oy = w.core_y * 16 + 8 - VIEW_H / 2;
+        if (ox < 0) ox = 0;
+        if (oy < 0) oy = 0;
+        if (ox > WORLD_W * 16 - VIEW_W) ox = WORLD_W * 16 - VIEW_W;
+        if (oy > WORLD_H * 16 - VIEW_H) oy = WORLD_H * 16 - VIEW_H;
+        render(ox, oy, "preview.ppm");
+        snprintf(path, sizeof(path), "preview_sector%d_top.ppm", s);
+        top_screen(VIEW_W / 2 - 128 + (w.core_x * 16 + 8 - VIEW_W / 2 - ox), VIEW_H / 2 - 92 + (w.core_y * 16 + 8 - VIEW_H / 2 - oy), path);
+    }
+
+    /* the sector list (draw_sectors / draw_sectors_layer in main.c) after
+     * capturing Ground Zero and researching junction and router */
+    c.captured[SECTOR_GROUND_ZERO] = 1;
+    c.unlocked[BLOCK_JUNCTION] = c.unlocked[BLOCK_ROUTER] = 1;
+    int sel = SECTOR_FROZEN_FOREST;
+    int cells[24][32];
+    fill_cells(cells, GFX_BAR * 4);
+    for (int r = 3 + sel * 3; r < 5 + sel * 3; r++)
+        for (int col = 1; col < 31; col++) cells[r][col] = STRIP_FIRST_TILE + STRIP_BUTTON;
+    cells_ppm(cells, 0, "preview_sectors_bottom.ppm");
+    FILE *f = fopen("preview_sectors_bottom.txt", "w");
+    if (!f) return;
+    fprintf(f, "0 0  CAMPANA - SERPULO\n");
+    for (int s = 0; s < SECTOR_COUNT; s++) {
+        char why[40];
+        int open = campaign_sector_open(&c, (SectorId)s);
+        const char *state = c.captured[s] ? "Capturado" : open ? "Disponible" : "Bloqueado";
+        fprintf(f, "%d 1 %c%-18s%11s\n", 3 + s * 3, s == sel ? '>' : ' ', sector_defs[s].label, state);
+        if (open) snprintf(why, sizeof(why), "Sobrevive %d oleadas", sector_maps[s].capture_wave);
+        else campaign_sector_missing(&c, (SectorId)s, why, sizeof(why));
+        fprintf(f, "%d 1 %s  %s\n", 4 + s * 3, open ? "" : "{2}", why);
+    }
+    fprintf(f, "21 0  Investigacion comun a todos\n23 0  A: jugar  B: volver\n");
+    fclose(f);
+}
+
 /* the construction system: plans (ghosts), sites at several stages, the
  * ship and a poly building, a wall being taken down and one marked for it */
 static void stage(int block, int x, int y, int flags, int steps) {
@@ -1655,6 +1711,7 @@ int main(void) {
     thermal_scene();
     tier4_scene();
     tier5_scene();
+    campaign_scene();
     printf("preview.ppm y preview_blocks.ppm escritos; nucleo: cobre %u, plomo %u, grafito %u\n",
            (unsigned)w.core_items[ITEM_COPPER], (unsigned)w.core_items[ITEM_LEAD],
            (unsigned)w.core_items[ITEM_GRAPHITE]);

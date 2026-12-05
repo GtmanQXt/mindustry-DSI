@@ -83,8 +83,14 @@ typedef enum {
     FLOOR_BASALT,         /* around the hot rocks */
     FLOOR_HOTROCK,
     FLOOR_MAGMAROCK,
+    FLOOR_SNOW,           /* the campaign maps' floors (no ores on them: */
+    FLOOR_ICE,            /* the converter puts ores on stone) */
+    FLOOR_MOSS,
     FLOOR_COUNT
 } FloorId;
+/* the look of a rock (BLOCK_ROCK): Tile.aux. The campaign maps' static
+ * walls: stone-wall, snow-wall, ice-wall, spore-wall, dune-wall */
+enum { ROCK_STONE = 0, ROCK_SNOW, ROCK_ICE, ROCK_SPORE, ROCK_DUNE, ROCK_STYLES };
 #define FLOOR_ORE_COUNT 3   /* floors with variants and ores */
 
 typedef struct {
@@ -330,10 +336,20 @@ extern const char *const category_labels[CAT_COUNT];
  * BLOCK_AIR: not in the tree (not buildable). The cost is the original's
  * Block.researchRequirements(): round(60 + amount^1.11 * 20, 10), rounded
  * again by UI.roundAmount, times researchCostMultiplier. */
+/* The campaign's sectors (SectorPresets.java, the ones of this port) */
+typedef enum {
+    SECTOR_GROUND_ZERO = 0,
+    SECTOR_FROZEN_FOREST,
+    SECTOR_CRATERS,           /* crateredBattleground */
+    SECTOR_BIOMASS_FACILITY,
+    SECTOR_COUNT
+} SectorId;
+
 typedef struct {
     uint8_t parent;               /* BlockId */
     uint32_t cost[ITEM_COUNT];   /* World.research_done counts the ones over 65535 in hundreds */
     uint16_t requires;            /* Research objective: TechContent to research first, 0 = none */
+    uint8_t sector;               /* SectorComplete objective (campaign only): SectorId + 1, 0 = none */
 } TechNode;
 extern const TechNode tech_tree[BLOCK_COUNT];
 #define RESEARCH_SCALE(b, i) (tech_tree[b].cost[i] > 0xffffu ? 100 : 1)

@@ -16,7 +16,7 @@
 #define SPR_ITEMS 16
 #define SPR_LIQUIDS 4
 #define SPR_LIQUID_FLOORS 5
-#define SPR_HOT_FLOORS 3
+#define SPR_HOT_FLOORS 6
 #define SPR_CONVEYOR_SHAPES 7
 #define SPR_UNIT_PX 32
 #define SPR_BULLET_PX 16
@@ -259,7 +259,7 @@
 #define SPR_UI_TREE 7
 #define SPR_UI_PLAY 8
 #define SPR_UI_TERRAIN 9
-#define SPR_UI_DOWNLOAD 10
+#define SPR_UI_PLANET 10
 #define SPR_UI_SETTINGS 11
 #define SPR_UI_INFO 12
 #define SPR_UI_EXIT 13
@@ -273,8 +273,8 @@
 extern const uint16_t spr_palette[256];
 extern const uint8_t spr_floor[3][3][7][256];
 extern const uint8_t spr_liquid_floor[5][256];
-extern const uint8_t spr_hot_floor[3][3][256];
-extern const uint8_t spr_rock[2][256];
+extern const uint8_t spr_hot_floor[6][3][256];
+extern const uint8_t spr_rock[5][2][256];
 extern const uint8_t spr_conveyor[4][7][4][256];
 extern const uint8_t spr_ticonveyor[4][7][4][256];
 extern const uint8_t spr_generic[1860][256];

@@ -287,7 +287,7 @@ static void build_toolbar(uint8_t *out) {
                 *gfx_px(out, GFX_HUD + i, x, y) = spr_ui_icons[hud_icon[i]][y * 16 + x] ? SPR_PAL_WHITE : black;
     (void)gray;
     static const uint8_t menu_icon[6] = {
-        SPR_UI_PLAY, SPR_UI_TERRAIN, SPR_UI_DOWNLOAD, SPR_UI_SETTINGS, SPR_UI_INFO, SPR_UI_EXIT
+        SPR_UI_PLAY, SPR_UI_TERRAIN, SPR_UI_PLANET, SPR_UI_SETTINGS, SPR_UI_INFO, SPR_UI_EXIT
     };
     for (int i = 0; i < 6; i++)
         for (int sel = 0; sel < 2; sel++)
@@ -335,7 +335,8 @@ uint8_t gfx_minimap_color(World *w, int x, int y) {
         /* the floors' map colours (Floor.mapColor, from their sprites) */
         static const uint8_t rgb[FLOOR_COUNT - FLOOR_ORE_COUNT][3] = {
             { 11, 13, 23 }, { 8, 9, 18 }, { 4, 5, 4 }, { 18, 16, 19 }, { 8, 9, 13 },
-            { 8, 7, 7 }, { 13, 9, 7 }, { 20, 12, 7 }   /* basalt, hot rock, magma rock */
+            { 8, 7, 7 }, { 13, 9, 7 }, { 20, 12, 7 },  /* basalt, hot rock, magma rock */
+            { 28, 28, 30 }, { 18, 21, 27 }, { 11, 15, 8 }   /* snow, ice, moss */
         };
         for (int f = FLOOR_ORE_COUNT; f < FLOOR_COUNT; f++)
             liquid_lut[f] = nearest(rgb[f - FLOOR_ORE_COUNT][0], rgb[f - FLOOR_ORE_COUNT][1], rgb[f - FLOOR_ORE_COUNT][2]);
@@ -389,8 +390,10 @@ void gfx_build_tiles(uint8_t *out) {
         for (int v = 0; v < SPR_FLOOR_VARIANTS; v++)
             put(out, GFX_FLOOR_HOT + f * SPR_FLOOR_VARIANTS + v, spr_hot_floor[f][v]);
 
-    put(out, GFX_ROCK, spr_rock[0]);
-    put(out, GFX_ROCK + 1, spr_rock[1]);
+    for (int r = 0; r < ROCK_STYLES; r++) {
+        put(out, GFX_ROCK + r * 2, spr_rock[r][0]);
+        put(out, GFX_ROCK + r * 2 + 1, spr_rock[r][1]);
+    }
 
     /* darkness inside rock masses: the darkest colour of the palette */
     uint8_t dark = SPR_PAL_WHITE;
@@ -594,7 +597,7 @@ int gfx_block_at(World *w, int x, int y) {
             if (is_rock(w, x + 1, y) && is_rock(w, x - 1, y) &&
                 is_rock(w, x, y + 1) && is_rock(w, x, y - 1))
                 return GFX_DARK;
-            return GFX_ROCK + (int)(tile_hash(x, y) & 1);
+            return GFX_ROCK + (t->aux < ROCK_STYLES ? t->aux : 0) * 2 + (int)(tile_hash(x, y) & 1);
         case BLOCK_CONVEYOR:
         case BLOCK_TITANIUM_CONVEYOR: {
             /* sprite (0..4) + mirror -> index in CONVEYOR_SHAPES of the converter */
