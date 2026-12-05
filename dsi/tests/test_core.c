@@ -1095,6 +1095,194 @@ static void test_big_turrets(void) {
     CHECK(f->slot_item[0] == 35);
 }
 
+
+/* combustion generators in a w x h field, fed with coal */
+static void gen_field(int x0, int y0, int wd, int ht, int place) {
+    for (int y = y0; y < y0 + ht; y++)
+        for (int x = x0; x < x0 + wd; x++) {
+            if (place) world_place(&w, BLOCK_COMBUSTION_GENERATOR, x, y, 0);
+            Tile *g = world_tile(&w, x, y);
+            if (g->block == BLOCK_COMBUSTION_GENERATOR) { g->progress = 10; g->item = ITEM_COAL; }
+        }
+}
+
+static void run_fed(int ticks, int x0, int y0, int wd, int ht) {
+    while (ticks--) { gen_field(x0, y0, wd, ht, 0); world_update(&w); }
+}
+
+static void test_serpulo_rest(void) {
+    printf("distribuidor, cintas blindada y de fase, multiprensa, cupula, taladro explosivo,\n"
+           "reactor de impacto, reparacion y diodo\n");
+
+    /* distributor: a conveyor in from the left, conveyors out right and
+     * down; nothing goes back into the conveyor that feeds it */
+    flat_world();
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 9000;
+    CHECK(world_place(&w, BLOCK_DISTRIBUTOR, 20, 20, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_CONVEYOR, 19, 20, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_CONVEYOR, 22, 21, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_CONVEYOR, 20, 22, 3) == BUILD_OK);
+    int got_r = 0, got_d = 0;
+    for (int i = 0; i < 600; i++) {
+        Tile *in = world_tile(&w, 19, 20);
+        if (in->item == ITEM_NONE) { in->item = ITEM_COPPER; in->progress = 0; }
+        world_update(&w);
+        Tile *r = world_tile(&w, 22, 21), *d = world_tile(&w, 20, 22);
+        if (r->item) { got_r++; r->item = ITEM_NONE; }
+        if (d->item) { got_d++; d->item = ITEM_NONE; }
+    }
+    printf("  distribuidor: %d a la derecha, %d abajo\n", got_r, got_d);
+    CHECK(got_r > 10 && got_d > 10 && got_r + got_d >= 30);
+    CHECK(world_tile(&w, 19, 20)->item == ITEM_COPPER);   /* nothing came back */
+
+    /* armored conveyor: from the sides only out of conveyors */
+    flat_world();
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 9000;
+    CHECK(world_place(&w, BLOCK_ARMORED_CONVEYOR, 20, 20, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_ROUTER, 20, 19, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_CONVEYOR, 20, 21, 1) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_ROUTER, 19, 20, 0) == BUILD_OK);
+    Tile *router_side = world_tile(&w, 20, 19), *router_back = world_tile(&w, 19, 20);
+    Tile *belt = world_tile(&w, 20, 21), *arm = world_tile(&w, 20, 20);
+    router_side->item = ITEM_LEAD; router_side->aux = 3;
+    run(30);
+    CHECK(router_side->item == ITEM_LEAD);   /* refused from the side */
+    belt->item = ITEM_COPPER; belt->progress = 0;
+    run(20);
+    CHECK(belt->item == ITEM_NONE && arm->item == ITEM_COPPER);
+    arm->item = ITEM_NONE;
+    router_back->item = ITEM_SAND; router_back->aux = 2;
+    run(20);
+    CHECK(router_back->item == ITEM_NONE);   /* from behind: anything */
+
+    /* phase conveyor: 12 tiles, needs power */
+    flat_world();
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 9000;
+    CHECK(world_place(&w, BLOCK_PHASE_CONVEYOR, 20, 20, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_PHASE_CONVEYOR, 32, 20, 0) == BUILD_OK);
+    int lx, ly;
+    CHECK(world_bridge_link(&w, 20, 20, &lx, &ly) && lx == 32 && ly == 20);
+    CHECK(world_place(&w, BLOCK_CONVEYOR, 33, 20, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_CONTAINER, 34, 19, 0) == BUILD_OK);
+    BridgeBuffer *pb = &w.bridges[world_tile(&w, 20, 20)->timer];
+    for (int k = 0; k < 10; k++) pb->items[pb->count++] = ITEM_COPPER;
+    run(120);
+    CHECK(world_bridge_items(&w, 20, 20) == 10);   /* no power */
+    CHECK(world_place(&w, BLOCK_COMBUSTION_GENERATOR, 19, 20, 0) == BUILD_OK);
+    run_fed(60, 19, 20, 1, 1);
+    printf("  cinta de fase con energia: quedan %d de 10 en 1 s\n", world_bridge_items(&w, 20, 20));
+    CHECK(world_bridge_items(&w, 20, 20) == 0);
+    CHECK(world_storage_items(&w, 34, 19) >= 2 &&
+          world_bridge_items(&w, 32, 20) + (world_tile(&w, 33, 20)->item != ITEM_NONE) + world_storage_items(&w, 34, 19) == 10);
+
+    /* multi-press: 3 coal + water + power -> 2 graphite every 30 ticks */
+    flat_world();
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 9000;
+    CHECK(world_place(&w, BLOCK_MULTI_PRESS, 20, 20, 0) == BUILD_OK);
+    gen_field(17, 20, 3, 1, 1);
+    Tile *mp = world_tile(&w, 20, 20);
+    mp->slot_item[0] = 18;
+    mp->liquid = LIQUID_WATER; mp->liquid_amount = (uint16_t)LIQ(10);
+    run_fed(65, 17, 20, 3, 1);
+    printf("  multiprensa en 65 ticks: %d de grafito, carbon %d\n", mp->item, mp->slot_item[0]);
+    CHECK(mp->item == 4 && mp->slot_item[0] == 12);
+    mp->liquid_amount = 0; mp->liquid = 0;
+    run_fed(60, 17, 20, 3, 1);
+    CHECK(mp->item == 4);   /* no water, no graphite */
+
+    /* overdrive dome: +150% within 25 tiles, with phase fabric and silicon */
+    flat_world();
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 9000;
+    CHECK(world_place(&w, BLOCK_OVERDRIVE_DOME, 30, 30, 0) == BUILD_OK);
+    gen_field(26, 30, 4, 3, 1);
+    run_fed(31, 26, 30, 4, 3);
+    CHECK(world_boost(&w, 50, 31) == 100);   /* no items yet */
+    Tile *dome = world_tile(&w, 30, 30);
+    dome->slot_item[0] = 2; dome->slot_item[1] = 2;
+    run_fed(61, 26, 30, 4, 3);
+    printf("  cupula: velocidad %d%% a 20 casillas, %d%% a 30\n", world_boost(&w, 51, 31), world_boost(&w, 61, 31));
+    CHECK(world_boost(&w, 51, 31) == 250 && world_boost(&w, 61, 31) == 100);
+    run_fed(600, 26, 30, 4, 3);
+    CHECK(dome->slot_item[0] == 0 && dome->slot_item[1] == 0);   /* one of each every 5 s */
+
+    /* blast drill: thorium, 4x4 */
+    flat_world();
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 9000;
+    set_ore(20, 20, 4, ORE_THORIUM);
+    CHECK(world_place(&w, BLOCK_BLAST_DRILL, 20, 20, 0) == BUILD_OK);
+    CHECK(world_tile(&w, 20, 20)->item == ITEM_THORIUM && world_tile(&w, 20, 20)->aux == 16);
+    gen_field(17, 20, 3, 1, 1);
+    run_fed(60 * 30, 17, 20, 3, 1);
+    int mined = world_tile(&w, 20, 20)->progress;
+    printf("  taladro explosivo: %d de torio en 30 s (capacidad 20)\n", mined);
+    CHECK(mined == 20);
+
+    /* impact reactor: warms up with blast compound, cryofluid and 25 power */
+    flat_world();
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 9000;
+    CHECK(world_place(&w, BLOCK_IMPACT_REACTOR, 20, 20, 0) == BUILD_OK);
+    gen_field(14, 20, 6, 5, 1);
+    Tile *ir = world_tile(&w, 20, 20);
+    ir->progress = 10;
+    ir->liquid = LIQUID_CRYOFLUID; ir->liquid_amount = (uint16_t)LIQ(80);
+    int produced = 0, needed = 0;
+    for (int s = 0; s < 120; s++) {
+        run_fed(60, 14, 20, 6, 5);
+        if (ir->liquid_amount < LIQ(40)) { ir->liquid = LIQUID_CRYOFLUID; ir->liquid_amount = (uint16_t)LIQ(80); }
+        if (ir->progress < 5) ir->progress = 10;
+    }
+    world_power_status(&w, 20, 20, &produced, &needed);
+    printf("  reactor de impacto en 2 min: calentado %d%%, produce %d.%02d/tick (gasta %d)\n",
+           world_impact_warmup(&w, 20, 20), produced / 100, produced % 100, needed / 100);
+    CHECK(world_impact_warmup(&w, 20, 20) >= 99 && produced >= 13000 + 3000 - 100);
+    /* without cryofluid it cools down */
+    ir->liquid_amount = 0; ir->liquid = 0;
+    run_fed(600, 14, 20, 6, 5);
+    CHECK(world_impact_warmup(&w, 20, 20) < 1);
+    /* destroyed while warm: a big explosion */
+    ir->timer = IMPACT_WARMUP_MAX / 2;
+    CHECK(world_place(&w, BLOCK_WALL_COPPER, 40, 20, 0) == BUILD_OK);
+    world_destroy_block(&w, 21, 21);
+    CHECK(world_tile(&w, 40, 20)->block == BLOCK_AIR);   /* 18 tiles away: gone */
+
+    /* repair point: heals a damaged dagger of ours in range */
+    flat_world();
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 9000;
+    w.wave_timer = 1 << 30;
+    CHECK(world_place(&w, BLOCK_REPAIR_POINT, 20, 20, 0) == BUILD_OK);
+    gen_field(19, 20, 1, 1, 1);
+    Unit *d = add_unit(UNIT_DAGGER, 24, 20);
+    d->team = TEAM_SHARDED;
+    d->health = 30;
+    int32_t dx = d->x, dy = d->y;
+    for (int i = 0; i < 600; i++) { gen_field(19, 20, 1, 1, 0); world_update(&w); d->x = dx; d->y = dy; }
+    printf("  punto de reparacion: dagger de 30 a %d de vida en 10 s\n", d->health);
+    CHECK(d->health == 150);   /* fully healed */
+    Unit *e = add_unit(UNIT_DAGGER, 22, 20);   /* enemies are not healed */
+    e->health = 30;
+    int32_t ex = e->x, ey = e->y;
+    for (int i = 0; i < 120; i++) { gen_field(19, 20, 1, 1, 0); world_update(&w); e->x = ex; e->y = ey; }
+    CHECK(e->health <= 30);
+
+    /* diode: the full battery behind fills the empty one in front */
+    flat_world();
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 9000;
+    CHECK(world_place(&w, BLOCK_BATTERY, 20, 20, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_DIODE, 21, 20, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_BATTERY, 22, 20, 0) == BUILD_OK);
+    run(1);
+    world_tile(&w, 20, 20)->timer = 4000;
+    run(30);
+    printf("  diodo: bateria de atras %d%%, de delante %d%%\n", world_battery_percent(&w, 20, 20),
+           world_battery_percent(&w, 22, 20));
+    CHECK(world_battery_percent(&w, 22, 20) >= 45 && world_battery_percent(&w, 20, 20) <= 55);
+    /* not backwards */
+    world_tile(&w, 20, 20)->timer = 0;
+    world_tile(&w, 22, 20)->timer = 4000;
+    run(30);
+    CHECK(world_battery_percent(&w, 20, 20) == 0);
+}
+
 /* titanium and thorium need better drills; the new crafters */
 static void power_column(int x0, int y0) {
     for (int y = y0; y < y0 + 6; y++)
@@ -1932,6 +2120,7 @@ int main(void) {
     test_scatter_hail();
     test_new_turrets();
     test_big_turrets();
+    test_serpulo_rest();
     test_drills_and_crafters();
     test_player();
     test_bridge();

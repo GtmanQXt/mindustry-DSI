@@ -176,8 +176,9 @@ const uint8_t *gfx_item_sprite(ItemId item);
 /* Piece drawn (as a 16x16 sprite) on the tiles between two linked bridges:
  * vertical = 0 for left/right links, 1 for up/down. */
 /* the piece between two linked bridges: kind 0 bridge conveyor, 1 bridge
- * conduit, 2 phase conduit (gfx_bridge_kind(block), -1 for other blocks) */
-#define GFX_BRIDGE_KINDS 3
+ * conduit, 2 phase conduit, 3 phase conveyor (gfx_bridge_kind(block), -1
+ * for other blocks) */
+#define GFX_BRIDGE_KINDS 4
 int gfx_bridge_kind(int block);
 const uint8_t *gfx_bridge_segment(int kind, int vertical);
 /* liquid icons: 16x16 in 8x8 tiles, and 8x8 */

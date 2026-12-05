@@ -137,6 +137,23 @@ GENERIC = [
     ("AIR_FACTORY", 3, "unit:air-factory:factory"),
     ("ADDITIVE_RECONSTRUCTOR", 3, "unit:additive-reconstructor:reconstructor"),
     ("MULTIPLICATIVE_RECONSTRUCTOR", 5, "unit:multiplicative-reconstructor:reconstructor"),
+    ("DISTRIBUTOR", 2, [["distributor"]]),
+    # ArmoredConveyor: the conveyor's frame 0 (not animated, to keep the
+    # fixed tile set small); variant = shape (CONVEYOR_SHAPES) * 4 + rotation
+    ("ARMORED_CONVEYOR", 1, "conveyor:armored-conveyor"),
+    ("PHASE_CONVEYOR", 1, "bridge:phase-conveyor"),
+    ("MULTI_PRESS", 3, [["multi-press"]]),
+    ("OVERDRIVE_DOME", 3, [["overdrive-dome"], ["overdrive-dome", "overdrive-dome-top"]]),
+    # Drill.draw() without turning the rotator; the item region in the marker
+    ("BLAST_DRILL", 4, "drill:blast-drill:drill-item-4"),
+    # ImpactReactor.draw(): bottom, the plasma (plasma1 ffd06b to plasma2
+    # ff361b) while warm, the block; variant = warm
+    ("IMPACT_REACTOR", 4, [["impact-reactor-bottom", "impact-reactor"],
+                           ["impact-reactor-bottom", ("impact-reactor-plasma-0", "ffd06b"),
+                            ("impact-reactor-plasma-1", "ffa043"), ("impact-reactor-plasma-2", "ff6b2f"),
+                            ("impact-reactor-plasma-3", "ff361b"), "impact-reactor"]]),
+    ("REPAIR_POINT", 1, [["repair-point-base"]]),    # the head is a sprite
+    ("DIODE", 1, "rotated:diode:diode-arrow"),       # variant = rotation
 ]
 # Drills (sprite, size, item region): the item region is drawn in the marker
 # colour (palette entry SPR_PAL_MARKER), which an extended palette per item
@@ -219,7 +236,8 @@ UNITS = [("dagger", 32, "mech", [("large-weapon", 4, 2)], False),
          ("poly", 32, "air", [("poly-weapon", 3.75, -2.5)], True),
          ("mega", 64, "air", [("heal-weapon-mount", 8, -6), ("heal-weapon-mount", 4, 5)], True)]
 # rotating turret heads: 32x32 sprites (1x1 and 2x2 turrets), 64x64 (3x3)
-HEADS32 = ["duo", "scatter", "hail", "scorch", "arc", "lancer", "parallax", "segment", "salvo", "swarmer", "wave"]
+HEADS32 = ["duo", "scatter", "hail", "scorch", "arc", "lancer", "parallax", "segment", "salvo", "swarmer", "wave",
+           "repair-point", "repair-turret"]
 HEADS64 = ["ripple", "fuse", "cyclone", "tsunami", "spectre", "meltdown", "foreshadow"]
 # beams (BeamKind in world.h), drawn as 32 px pieces of a vertical line:
 # (core colour, edge colour, core width, edge width) in pixels
@@ -232,7 +250,8 @@ BEAMS = [("ffffff", "a9d8ff", 1, 3),   # arc: LightningBulletType, Pal.lancerLas
          ("ffffff", "98ffa9", 3, 7),   # quasar: LaserBulletType, Pal.heal
          ("ffffff", "98ffa9", 1, 3),   # pulsar: LightningBulletType, Pal.heal
          ("ffffff", "ff9c5a", 4, 9),   # meltdown: ContinuousLaserBulletType, white inside ff9c5a / ec7458
-         ("ffffff", "f3e979", 1, 4)]   # foreshadow: RailBulletType (its trail)
+         ("ffffff", "f3e979", 1, 4),   # foreshadow: RailBulletType (its trail)
+         ("ffffff", "98ffa9", 1, 3)]   # repair point: laserTopColor inside laserColor (like the pulsar's)
 BULLET_PX = 16
 
 # Reserved palette entries used by code-drawn graphics (cursor).
@@ -338,6 +357,19 @@ def generic_variants(spec, size=1):
                 img = over(img, load(find(f"factory-in-{size}")).rotate(90 * r))
             out.append(over(over(img, out_arrow.rotate(90 * r)), top))
         return out
+    if isinstance(spec, str) and spec.startswith("rotated:"):
+        _, name, arrow = spec.split(":")
+        base, top = load(find(name)), load(find(arrow))
+        return [over(base, top.rotate(90 * r)) for r in range(4)]
+    if isinstance(spec, str) and spec.startswith("conveyor:"):
+        name = spec.split(":")[1]
+        out = []
+        for idx, mirror in CONVEYOR_SHAPES:
+            img = load(find(f"{name}-{idx}-0"))
+            if mirror:
+                img = img.transpose(Image.FLIP_TOP_BOTTOM)
+            out += [img.rotate(90 * r) for r in range(4)]
+        return out
     if isinstance(spec, str) and spec.split(":")[0] in ("liquid", "conduit", "tank", "bridge"):
         kind, name = spec.split(":")
         if kind == "liquid":     # Pump.draw(): the base, then "-liquid" in the liquid's colour
@@ -388,12 +420,27 @@ def generic_variants(spec, size=1):
     return out
 
 
+def mark_items(img, item_region):
+    """Paint a drill's item region in the marker colour."""
+    px, ip = img.load(), item_region.load()
+    for y in range(img.size[1]):
+        for x in range(img.size[0]):
+            if ip[x, y][3] >= 128:
+                px[x, y] = MARKER + (255,)
+
+
 def build_generic():
     """Every GENERIC block: list (per block) of variants, each a list of
     16x16 parts in row order."""
     out = []
     for name, size, spec in GENERIC:
         variants = []
+        if isinstance(spec, str) and spec.startswith("drill:"):
+            _, dname, item_name = spec.split(":")
+            img = half(over(over(load(find(dname)), load(find(dname + "-rotator"))), load(find(dname + "-top"))))
+            mark_items(img, half(load(find(item_name))))
+            out.append([split16(img)])
+            continue
         for img in generic_variants(spec, size):
             assert img.size == (32 * size, 32 * size), (name, img.size)
             variants.append(split16(half(img)))
@@ -467,7 +514,8 @@ def build_images():
     imgs["bridge_seg"] = [half(seg), half(seg.rotate(90))]
     # the liquid bridges' pieces: bridge conduit, phase conduit
     imgs["lbridge_seg"] = [[half(s), half(s.rotate(90))]
-                           for s in (load(find("bridge-conduit-bridge")), load(find("phase-conduit-bridge")))]
+                           for s in (load(find("bridge-conduit-bridge")), load(find("phase-conduit-bridge")),
+                                     load(find("phase-conveyor-bridge")))]
     imgs["overflow"] = half(load(find("overflow-gate")))
     imgs["underflow"] = half(load(find("underflow-gate")))
     imgs["power_node"] = half(load(find("power-node")))
@@ -487,11 +535,7 @@ def build_images():
         for fr in range(DRILL_FRAMES):
             img = over(base, rotator.rotate(fr * 90.0 / DRILL_FRAMES, Image.BICUBIC))
             img = half(over(img, top))
-            px, ip = img.load(), item_region.load()
-            for y in range(img.size[1]):
-                for x in range(img.size[0]):
-                    if ip[x, y][3] >= 128:
-                        px[x, y] = MARKER + (255,)
+            mark_items(img, item_region)
             frames.append(split16(img))
         drills.append(frames)
     imgs["drill"] = drills
@@ -988,7 +1032,7 @@ def main():
         ("spr_wall_copper_large", [4, 256], conv(imgs["wall_copper_large"])),
         ("spr_bridge", [5, 256], conv(imgs["bridge"])),
         ("spr_bridge_seg", [2, 256], conv(imgs["bridge_seg"])),
-        ("spr_lbridge_seg", [2, 2, 256], conv(imgs["lbridge_seg"])),
+        ("spr_lbridge_seg", [3, 2, 256], conv(imgs["lbridge_seg"])),
         ("spr_overflow", [256], conv(imgs["overflow"])),
         ("spr_underflow", [256], conv(imgs["underflow"])),
         ("spr_power_node", [256], conv(imgs["power_node"])),
@@ -1055,7 +1099,7 @@ def main():
             k64 += 1
     h.append("#define SPR_UNIT_PX_LIST { " + ", ".join(str(u[1]) for u in UNITS) + " }\n")
     for i, name in enumerate(HEADS32):
-        h.append(f"#define SPR_HEAD32_{name.upper()} {i}\n")
+        h.append(f"#define SPR_HEAD32_{name.upper().replace('-', '_')} {i}\n")
     for i, name in enumerate(HEADS64):
         h.append(f"#define SPR_HEAD64_{name.upper()} {i}\n")
     h.append("/* spr_generic: blocks drawn straight from their sprites; first part of\n"

@@ -224,6 +224,20 @@ typedef enum {
     BLOCK_SPECTRE,
     BLOCK_MELTDOWN,       /* LaserTurret: slot_time[3] = firing ticks left */
     BLOCK_FORESHADOW,
+    /* the rest of Serpulo, part 1 */
+    BLOCK_DISTRIBUTOR,    /* 2x2 Router: item in the origin; aux = side it came
+                             from (dump_around position + 1) */
+    BLOCK_ARMORED_CONVEYOR,
+    BLOCK_PHASE_CONVEYOR, /* ItemBridge: like the bridge conveyor, with power */
+    BLOCK_MULTI_PRESS,
+    BLOCK_OVERDRIVE_DOME, /* slot_item[0] phase fabric, [1] silicon; timer: use */
+    BLOCK_BLAST_DRILL,
+    BLOCK_IMPACT_REACTOR, /* timer: warmup (IMPACT_WARMUP_MAX = 1); progress:
+                             blast compound; slot_time[0..1]: item use ticks */
+    BLOCK_REPAIR_POINT,   /* RepairTurret: rot = head angle, aux = unit + 1,
+                             timer = healing x100, slot_time[0] = strength % */
+    BLOCK_REPAIR_TURRET,
+    BLOCK_DIODE,          /* PowerDiode: moves battery charge from back to front */
     BLOCK_COUNT
 } BlockId;
 
@@ -300,7 +314,7 @@ extern const TechContent item_tech_parent[ITEM_COUNT];   /* TechContent; 0 = not
 TechContent tech_parent(TechContent c);
 /* The tree's nodes in the original's order (the core first): children are
  * laid out in this order. */
-#define TECH_NODE_COUNT 121
+#define TECH_NODE_COUNT 131
 extern const TechContent tech_order[TECH_NODE_COUNT];
 /* Item.cost x10 (copper 0.5, lead 0.7...): weighs each item in the
  * research progress percentage */
@@ -315,6 +329,7 @@ typedef struct {
     uint8_t tier;
     uint16_t drill_time;
     uint16_t power;
+    uint8_t capacity;     /* itemCapacity (0 = DRILL_CAPACITY) */
 } DrillDef;
 const DrillDef *drill_def(int block);    /* NULL if not a drill */
 
@@ -413,7 +428,12 @@ int block_is_sorter(int block);
 #define CORE_SIZE            3
 #define MAX_BLOCK_SIZE       5
 
-/* Bridge conveyor (BufferedItemBridge "bridge-conveyor") */
+/* Bridge conveyor (BufferedItemBridge "bridge-conveyor"); the phase
+ * conveyor (ItemBridge) moves one item every PHASE_TRANSPORT_TIME ticks
+ * with power, at most BRIDGE_CAPACITY inside */
+#define PHASE_TRANSPORT_TIME 2
+#define PHASE_CONVEYOR_POWER 30
+int block_is_item_bridge(int block);
 #define BRIDGE_RANGE         4   /* range: tiles to the linked bridge */
 #define MAX_BRIDGE_RANGE    12   /* the phase conduit's */
 #define BRIDGE_TIME         74   /* speed: ticks an item spends in the buffer */
@@ -456,6 +476,32 @@ int block_is_sorter(int block);
 #define OVERDRIVE_BOOST       150   /* speedBoost, % */
 #define OVERDRIVE_PHASE_BOOST  75
 #define BOOST_USE_TIME        400   /* useTime of the boost items */
+/* the overdrive dome: speedBoost 2.5, range 200, needs phase fabric and
+ * silicon (one of each every 300 ticks) */
+#define DOME_RANGE           WU(200)
+#define DOME_BOOST            250
+#define DOME_USE_TIME         300
+#define DOME_POWER           1000
+#define DOME_CAPACITY          10
+/* ImpactReactor: needs 25 power a tick, blast compound (one every 140
+ * ticks) and cryofluid (0.25 a tick) to warm up (lerp 0.001 a tick
+ * towards 1, back 0.01 a tick otherwise); makes 130 * warmup^5 */
+#define IMPACT_WARMUP_MAX   60000
+#define IMPACT_POWER        13000
+#define IMPACT_POWER_USE     2500
+#define IMPACT_ITEM_DURATION  140
+#define IMPACT_CAPACITY        10
+#define IMPACT_EXPLOSION_RADIUS 23  /* tiles; explodes with warmup >= 0.3 */
+#define IMPACT_EXPLOSION_DAMAGE (1900 * 4)
+/* RepairTurret: repairSpeed x100, range, power (repair point, repair turret) */
+typedef struct {
+    uint16_t speed;       /* repairSpeed x100, health a tick */
+    int32_t range;        /* repairRadius, sub */
+    uint16_t power;       /* hundredths a tick */
+    uint8_t coolant_mul;  /* coolantMultiplier x10 (0 = no coolant) */
+    uint16_t coolant;     /* coolantUse, LIQ_RATE */
+} RepairDef;
+const RepairDef *repair_def(int block);
 /* RTG generator: powerProduction 4.5, itemDuration 14 s (phase fabric 21 s) */
 #define RTG_POWER             450
 #define RTG_THORIUM_TIME      840

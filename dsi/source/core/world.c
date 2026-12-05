@@ -259,7 +259,8 @@ static int is_power_block(int block) {
            block == BLOCK_SILICON_SMELTER || crafter_def(block) || (td && td->power) || (dd && dd->power) ||
            power_production(block) || battery_capacity(block) || block_power_use(block) || mend_def(block) ||
            pump_power(block) || liquid_generator_def(block) || separator_def(block) || block == BLOCK_THORIUM_REACTOR ||
-           factory_def(block) || reconstructor_def(block);
+           factory_def(block) || reconstructor_def(block) || repair_def(block) || block == BLOCK_PHASE_CONVEYOR ||
+           block == BLOCK_OVERDRIVE_DOME || block == BLOCK_IMPACT_REACTOR;
 }
 
 static int storage_slot_free(const World *w) {
@@ -380,7 +381,7 @@ BuildResult world_can_place(const World *w, BlockId block, int x, int y) {
     }
     for (int i = 0; i < ITEM_COUNT; i++)
         if (w->core_items[i] < block_defs[block].cost[i]) return BUILD_NO_RESOURCES;
-    if (block == BLOCK_BRIDGE && bridge_slot_free(w) < 0) return BUILD_LIMIT;
+    if (block_is_item_bridge(block) && bridge_slot_free(w) < 0) return BUILD_LIMIT;
     if (storage_capacity(block) && storage_slot_free(w) < 0) return BUILD_LIMIT;
     return BUILD_OK;
 }
@@ -412,7 +413,7 @@ BuildResult world_place(World *w, BlockId block, int x, int y, int rot) {
     if (turret_def(block)) o->rot = 64;   /* head points up */
     w->flow_dirty = 1;
     if (is_power_block(block)) w->power_dirty = 1;
-    if (block == BLOCK_BRIDGE) {
+    if (block_is_item_bridge(block)) {
         int slot = bridge_slot_free(w);
         memset(&w->bridges[slot], 0, sizeof(BridgeBuffer));
         w->bridges[slot].used = 1;
@@ -449,7 +450,7 @@ static void clear_block(World *w, int x, int y) {
     Tile *t = world_tile(w, x, y);
     int ox, oy, size = block_defs[t->block].size;
     world_origin(w, x, y, &ox, &oy);
-    if (t->block == BLOCK_BRIDGE && t->timer < MAX_BRIDGES) w->bridges[t->timer].used = 0;
+    if (block_is_item_bridge(t->block) && t->timer < MAX_BRIDGES) w->bridges[t->timer].used = 0;
     if (storage_capacity(t->block)) {
         Tile *o = world_tile(w, ox, oy);
         if (o->timer < MAX_STORAGE) w->storages[o->timer].used = 0;
@@ -544,10 +545,17 @@ void world_destroy_block(World *w, int x, int y) {
     }
     /* NuclearReactor.shouldExplode(): with some fuel or heat in it */
     int boom = t->block == BLOCK_THORIUM_REACTOR && (o->progress >= 5 || o->timer >= 5000);
+    /* ImpactReactor.onDestroyed(): with warmup >= 0.3 */
+    int impact = t->block == BLOCK_IMPACT_REACTOR && o->timer >= IMPACT_WARMUP_MAX * 3 / 10;
+    BlockId was = (BlockId)t->block;
     clear_block(w, x, y);
     if (boom) {
         world_emit(EV_EXPLOSION, cx, cy, size, BLOCK_THORIUM_REACTOR);
         world_explosion(w, cx, cy, REACTOR_EXPLOSION_RADIUS * SUB_PER_TILE, REACTOR_EXPLOSION_DAMAGE);
+    }
+    if (impact) {
+        world_emit(EV_EXPLOSION, cx, cy, size, was);
+        world_explosion(w, cx, cy, IMPACT_EXPLOSION_RADIUS * SUB_PER_TILE, IMPACT_EXPLOSION_DAMAGE);
     }
 }
 
@@ -593,6 +601,7 @@ static int outputs_items(int block) {
         case BLOCK_CONVEYOR: case BLOCK_TITANIUM_CONVEYOR: case BLOCK_JUNCTION: case BLOCK_ROUTER:
         case BLOCK_SORTER: case BLOCK_INVERTED_SORTER: case BLOCK_DRILL: case BLOCK_GRAPHITE_PRESS:
         case BLOCK_BRIDGE: case BLOCK_OVERFLOW_GATE: case BLOCK_UNDERFLOW_GATE:
+        case BLOCK_ARMORED_CONVEYOR: case BLOCK_DISTRIBUTOR: case BLOCK_PHASE_CONVEYOR:
         case BLOCK_SILICON_SMELTER: case BLOCK_UNLOADER: case BLOCK_SEPARATOR: case BLOCK_DISASSEMBLER:
             return 1;
         default:
@@ -607,6 +616,8 @@ static int conveyor_blends(World *w, int x, int y, int rot, int i) {
     int nx = x + dir_dx[d], ny = y + dir_dy[d];
     Tile *o = world_tile(w, nx, ny);
     if (!o) return 0;
+    /* ArmoredConveyor.blends(): from the sides only conveyors */
+    if (i != 2 && world_tile(w, x, y)->block == BLOCK_ARMORED_CONVEYOR && !block_is_conveyor(o->block)) return 0;
     if (block_is_conveyor(o->block))   /* only if it points at us */
         return nx + dir_dx[o->rot] == x && ny + dir_dy[o->rot] == y;
     return outputs_items(o->block);
@@ -757,6 +768,26 @@ const char *build_result_text(BuildResult r) {
 static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit, int from_sorter);
 static int unit_block_accept(World *w, int x, int y, ItemId item, int commit);
 
+/* position (x, y) next to a size x size block at (ox, oy), numbered like
+ * dump_around() does; -1 if it is not next to it */
+static int perimeter_index(int ox, int oy, int size, int x, int y) {
+    if (x == ox + size && y >= oy && y < oy + size) return y - oy;
+    if (y == oy - 1 && x >= ox && x < ox + size) return size + x - ox;
+    if (x == ox - 1 && y >= oy && y < oy + size) return 2 * size + y - oy;
+    if (y == oy + size && x >= ox && x < ox + size) return 3 * size + x - ox;
+    return -1;
+}
+
+static void perimeter_pos(int ox, int oy, int size, int k, int *x, int *y) {
+    int d = k / size, j = k % size;
+    switch (d) {
+        case 0:  *x = ox + size; *y = oy + j;    break;
+        case 1:  *x = ox + j;    *y = oy - 1;    break;
+        case 2:  *x = ox - 1;    *y = oy + j;    break;
+        default: *x = ox + j;    *y = oy + size; break;
+    }
+}
+
 /* Block.instantTransfer: items cannot jump between two of these at once */
 static int is_instant(int block) {
     return block_is_sorter(block) || block == BLOCK_OVERFLOW_GATE || block == BLOCK_UNDERFLOW_GATE;
@@ -854,7 +885,7 @@ static int bridge_accept(World *w, Tile *t, int x, int y, int dir, ItemId item, 
     int from_bridge = bridge_incoming(w, x, y, from, t->block);
     if (bridge_link_valid(w, t, x, y)) {
         if (!from_bridge && from == t->rot) return 0;
-        if (b->count >= BRIDGE_BUFFER) return 0;
+        if (b->count >= (t->block == BLOCK_PHASE_CONVEYOR ? BRIDGE_CAPACITY : BRIDGE_BUFFER)) return 0;
     } else {
         if (!from_bridge || b->count >= BRIDGE_CAPACITY) return 0;
     }
@@ -912,6 +943,13 @@ static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit,
             if (commit) (*n)++;
             return 1;
         }
+        case BLOCK_ARMORED_CONVEYOR:
+            /* ArmoredConveyor: from the sides only out of other conveyors */
+            if (dir != t->rot) {
+                Tile *src = world_tile(w, x - dir_dx[dir], y - dir_dy[dir]);
+                if (!src || !block_is_conveyor(src->block)) return 0;
+            }
+            /* fall through */
         case BLOCK_CONVEYOR:
         case BLOCK_TITANIUM_CONVEYOR:
             /* cannot be fed from the tile it points at */
@@ -926,6 +964,30 @@ static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit,
                 t->aux = (uint8_t)DIR_OPPOSITE(dir); /* side it came from */
             }
             return 1;
+        case BLOCK_DISTRIBUTOR: {
+            /* Router (itemCapacity 1): remembers where the item came from */
+            int ox, oy;
+            world_origin(w, x, y, &ox, &oy);
+            Tile *o = world_tile(w, ox, oy);
+            if (o->item != ITEM_NONE) return 0;
+            if (commit) {
+                o->item = (uint8_t)item;
+                o->timer = 0;
+                o->aux = (uint8_t)(perimeter_index(ox, oy, 2, x - dir_dx[dir], y - dir_dy[dir]) + 1);
+            }
+            return 1;
+        }
+        case BLOCK_OVERDRIVE_DOME:
+        case BLOCK_IMPACT_REACTOR: {
+            int ox, oy;
+            world_origin(w, x, y, &ox, &oy);
+            Tile *o = world_tile(w, ox, oy);
+            uint8_t *n = t->block == BLOCK_IMPACT_REACTOR ? (item == ITEM_BLAST_COMPOUND ? &o->progress : 0)
+                       : item == ITEM_PHASE_FABRIC ? &o->slot_item[0] : item == ITEM_SILICON ? &o->slot_item[1] : 0;
+            if (!n || *n >= (t->block == BLOCK_IMPACT_REACTOR ? IMPACT_CAPACITY : DOME_CAPACITY)) return 0;
+            if (commit) (*n)++;
+            return 1;
+        }
         case BLOCK_JUNCTION: {
             /* Junction.acceptItem: there must be a building on the far side */
             Tile *next = world_tile(w, x + dir_dx[dir], y + dir_dy[dir]);
@@ -943,6 +1005,7 @@ static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit,
         case BLOCK_UNDERFLOW_GATE:
             return gate_accept(w, t, x, y, dir, item, commit, from_sorter, 1);
         case BLOCK_BRIDGE:
+        case BLOCK_PHASE_CONVEYOR:
             return bridge_accept(w, t, x, y, dir, item, commit);
         case BLOCK_COMBUSTION_GENERATOR:
             /* ConsumeItemFlammable: flammability >= 0.2 */
@@ -1122,7 +1185,11 @@ static int liquid_target(World *w, int x, int y, int dir, int liquid, Tile **tan
                     if (liquid != LIQUID_SLAG) return 0;
                     break;
                 case BLOCK_THORIUM_REACTOR:
+                case BLOCK_IMPACT_REACTOR:
                     if (liquid != LIQUID_CRYOFLUID) return 0;
+                    break;
+                case BLOCK_REPAIR_TURRET:
+                    if (!liquid_defs[liquid].coolant) return 0;
                     break;
                 case BLOCK_WAVE:
                 case BLOCK_TSUNAMI:
@@ -1204,7 +1271,7 @@ static void dump_liquid(World *w, int x, int y, int size, Tile *src, int src_cap
 static void conveyor_update(World *w, Tile *t, int x, int y) {
     if (t->item == ITEM_NONE) return;
     if (t->progress < PROGRESS_MAX) {
-        int p = t->progress + (t->block == BLOCK_TITANIUM_CONVEYOR ? TITANIUM_CONVEYOR_SPEED : CONVEYOR_SPEED);
+        int p = t->progress + (t->block == BLOCK_CONVEYOR ? CONVEYOR_SPEED : TITANIUM_CONVEYOR_SPEED);
         t->progress = (uint8_t)(p > PROGRESS_MAX ? PROGRESS_MAX : p);
         return;
     }
@@ -1223,6 +1290,32 @@ static void router_update(World *w, Tile *t, int x, int y) {
         if (give(w, x + dir_dx[d], y + dir_dy[d], d, (ItemId)t->item)) {
             t->item = ITEM_NONE;
             t->rot = (uint8_t)((d + 1) & 3);
+            return;
+        }
+    }
+}
+
+/* Router (the distributor, 2x2): the same, round the blocks around it,
+ * never back into the block the item came from */
+static void distributor_update(World *w, Tile *t, int x, int y) {
+    if (t->item == ITEM_NONE) return;
+    if (t->timer < ROUTER_DELAY) { t->timer++; return; }
+    int size = block_defs[t->block].size, sides = 4 * size;
+    int fx = -1, fy = -1;   /* the origin of the block it came from */
+    if (t->aux) {
+        int sx, sy;
+        perimeter_pos(x, y, size, t->aux - 1, &sx, &sy);
+        if (world_tile(w, sx, sy)) world_origin(w, sx, sy, &fx, &fy);
+    }
+    for (int i = 0; i < sides; i++) {
+        int k = (t->rot + i) % sides, nx, ny, ox, oy;
+        perimeter_pos(x, y, size, k, &nx, &ny);
+        if (!world_tile(w, nx, ny)) continue;
+        world_origin(w, nx, ny, &ox, &oy);
+        if (ox == fx && oy == fy) continue;
+        if (give(w, nx, ny, k / size, (ItemId)t->item)) {
+            t->item = ITEM_NONE;
+            t->rot = (uint8_t)((k + 1) % sides);
             return;
         }
     }
@@ -1261,7 +1354,7 @@ static void drill_update(World *w, Tile *t, int x, int y) {
     if (drop == ITEM_NONE) return;
     const DrillDef *d = drill_def(t->block);
     uint32_t delay = drill_delay_for(t->block, drop);
-    if (t->progress < DRILL_CAPACITY) {
+    if (t->progress < (d->capacity ? d->capacity : DRILL_CAPACITY)) {
         if (d->power) {
             /* the laser drill: progress x100, slowed down by its power */
             int sat = power_use(w, x, y, d->power) * world_boost(w, x, y) / 100;
@@ -1346,10 +1439,26 @@ static void press_update(World *w, Tile *t, int x, int y) {
  * except back towards the bridges that feed it. */
 static void bridge_update(World *w, Tile *t, int x, int y) {
     BridgeBuffer *b = bridge_buf(w, t);
-    if (!b || b->count == 0) return;
+    if (!b) return;
+    int phase = t->block == BLOCK_PHASE_CONVEYOR;
+    int linked = bridge_link_valid(w, t, x, y);
+    if (phase && linked) {
+        /* ItemBridge: uses power while linked; one item every
+         * transportTime ticks, slower with less power */
+        int sat = power_use(w, x, y, PHASE_CONVEYOR_POWER) * world_boost(w, x, y) / 100;
+        int acc = t->slot_time[1] + sat;
+        t->slot_time[1] = (uint8_t)(acc > 255 ? 255 : acc);
+    }
+    if (b->count == 0) return;
     ItemId item = (ItemId)b->items[b->head];
     int sent = 0;
-    if (bridge_link_valid(w, t, x, y)) {
+    if (phase && linked) {
+        if (t->slot_time[1] >= PHASE_TRANSPORT_TIME * 100) {
+            int lx = x + dir_dx[t->rot] * t->aux, ly = y + dir_dy[t->rot] * t->aux;
+            sent = give(w, lx, ly, t->rot, item);
+            if (sent) t->slot_time[1] = (uint8_t)(t->slot_time[1] - PHASE_TRANSPORT_TIME * 100);
+        }
+    } else if (linked) {
         if ((uint16_t)(w->tick - b->enter[b->head]) >= BRIDGE_TIME && (w->tick % BRIDGE_MOVE_TIME) == 0) {
             int lx = x + dir_dx[t->rot] * t->aux, ly = y + dir_dy[t->rot] * t->aux;
             sent = give(w, lx, ly, t->rot, item);
@@ -1372,7 +1481,7 @@ static void bridge_update(World *w, Tile *t, int x, int y) {
 
 int world_bridge_link(const World *w, int x, int y, int *lx, int *ly) {
     const Tile *t = world_tile_c(w, x, y);
-    if (!t || (t->block != BLOCK_BRIDGE && !block_is_liquid_bridge(t->block)) || t->aux == 0) return 0;
+    if (!t || (!block_is_item_bridge(t->block) && !block_is_liquid_bridge(t->block)) || t->aux == 0) return 0;
     *lx = x + dir_dx[t->rot] * t->aux;
     *ly = y + dir_dy[t->rot] * t->aux;
     const Tile *o = world_tile_c(w, *lx, *ly);
@@ -1381,7 +1490,7 @@ int world_bridge_link(const World *w, int x, int y, int *lx, int *ly) {
 
 int world_bridge_items(const World *w, int x, int y) {
     const Tile *t = world_tile_c(w, x, y);
-    if (!t || t->block != BLOCK_BRIDGE || t->timer >= MAX_BRIDGES) return 0;
+    if (!t || !block_is_item_bridge(t->block) || t->timer >= MAX_BRIDGES) return 0;
     return w->bridges[t->timer].count;
 }
 
@@ -1553,6 +1662,37 @@ static void battery_update(World *w, Tile *t, int x, int y) {
     battery_cap[g] += (uint64_t)battery_capacity(t->block) * 100;
 }
 
+/* PowerDiode: the diodes of this tick (tile indices) */
+#define MAX_DIODES 32
+static int16_t diode_at[MAX_DIODES];
+static int diode_count;
+
+static int graph_at(World *w, int x, int y) {
+    if (!world_tile(w, x, y)) return 0;
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    return w->power_graph[oy * WORLD_W + ox];
+}
+
+/* PowerDiode.updateTile(): if the batteries behind are fuller (in
+ * proportion) than the ones in front, half the difference moves forward */
+static void diodes_settle(World *w) {
+    for (int i = 0; i < diode_count; i++) {
+        int x = diode_at[i] % WORLD_W, y = diode_at[i] / WORLD_W;
+        Tile *t = &w->tiles[diode_at[i]];
+        int gb = graph_at(w, x - dir_dx[t->rot], y - dir_dy[t->rot]);
+        int gf = graph_at(w, x + dir_dx[t->rot], y + dir_dy[t->rot]);
+        if (!gb || !gf || gb == gf || !battery_cap[gb] || !battery_cap[gf]) continue;
+        uint64_t pb = battery_stored[gb] * 10000 / battery_cap[gb], pf = battery_stored[gf] * 10000 / battery_cap[gf];
+        if (pb <= pf) continue;
+        uint64_t amount = battery_stored[gb] * (pb - pf) / 20000;
+        uint64_t room = battery_cap[gf] * (10000 - pf) / 10000;
+        if (amount > room) amount = room;
+        battery_stored[gb] -= amount;
+        battery_stored[gf] += amount;
+    }
+}
+
 /* PowerGraph.update(): satisfaction = produced / needed, at most 1; the
  * surplus charges the batteries, a shortage drains them (all of a graph's
  * batteries share the charge in proportion to their capacity) */
@@ -1572,6 +1712,7 @@ static void power_settle(World *w) {
         battery_stored[g] = stored;
     }
     w->power_sat[0] = 0;
+    diodes_settle(w);
     for (int i = 0; i < battery_count; i++) {
         Tile *t = &w->tiles[battery_at[i]];
         int g = w->power_graph[battery_at[i]];
@@ -1657,6 +1798,51 @@ static void overdrive_update(World *w, Tile *t, int x, int y) {
     use_boost(t, sat > 0, BOOST_USE_TIME);
 }
 
+/* the overdrive dome: works while it has phase fabric and silicon and
+ * power, using one of each every DOME_USE_TIME ticks */
+static void dome_update(World *w, Tile *t, int x, int y) {
+    int sat = t->slot_item[0] && t->slot_item[1] ? power_use(w, x, y, DOME_POWER) : 0;
+    t->aux = (uint8_t)sat;
+    if (sat > 0 && ++t->timer >= DOME_USE_TIME) {
+        t->timer = 0;
+        t->slot_item[0]--;
+        t->slot_item[1]--;
+    }
+}
+
+/* ImpactReactor.updateTile(): with blast compound, cryofluid and all its
+ * power it warms up (lerp 0.001 a tick towards 1), otherwise it cools
+ * down (lerp 0.01 towards 0); it makes powerProduction * warmup^5 */
+static void impact_update(World *w, Tile *t, int x, int y) {
+    int warm = t->timer;
+    int ready = t->progress > 0 && tank_has(t, LIQUID_CRYOFLUID) > 0;
+    int sat = ready ? power_use(w, x, y, IMPACT_POWER_USE) : 0;
+    if (ready && sat >= 99) {
+        warm += (IMPACT_WARMUP_MAX - warm + 999) / 1000;
+        if (warm > IMPACT_WARMUP_MAX - IMPACT_WARMUP_MAX / 1000) warm = IMPACT_WARMUP_MAX;
+        int used = liquid_per_tick(LIQ_RATE(0.25f), w->tick);
+        tank_take(t, used < t->liquid_amount ? used : t->liquid_amount);
+        if (++t->slot_time[0] >= IMPACT_ITEM_DURATION) {
+            t->slot_time[0] = 0;
+            t->progress--;
+        }
+    } else {
+        warm -= (warm + 99) / 100;
+    }
+    t->timer = (uint16_t)warm;
+    uint64_t f = (uint64_t)warm * 4096 / IMPACT_WARMUP_MAX;   /* 0..4096 = 2^12 */
+    uint64_t f5 = f * f * f * f * f >> 30;                   /* x 2^30 */
+    power_made[graph_of(w, x, y)] += (uint32_t)(IMPACT_POWER * f5 >> 30);
+}
+
+int world_impact_warmup(const World *w, int x, int y) {
+    const Tile *t = world_tile_c(w, x, y);
+    if (!t || t->block != BLOCK_IMPACT_REACTOR) return 0;
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    return w->tiles[oy * WORLD_W + ox].timer * 100 / IMPACT_WARMUP_MAX;
+}
+
 /* ForceProjector.updateTile(): the shield cools down; too much damage
  * breaks it until it has cooled down completely. timer = buildup x10,
  * aux = broken, slot_item[0] = powered */
@@ -1710,14 +1896,16 @@ static void scan_projectors(World *w) {
         Tile *t = &w->tiles[i];
         if (t->part != 0) continue;
         if (t->block == BLOCK_FORCE_PROJECTOR && shield_count < MAX_SHIELDS) shields[shield_count++] = (int16_t)i;
-        if (t->block != BLOCK_OVERDRIVE_PROJECTOR || !t->aux) continue;
-        int x = i % WORLD_W, y = i / WORLD_W;
-        int extra = (OVERDRIVE_BOOST - 100) * t->aux / 100 + (t->item ? OVERDRIVE_PHASE_BOOST : 0);
-        int32_t r = OVERDRIVE_RANGE + (t->item ? OVERDRIVE_PHASE_RANGE : 0);
-        int32_t cx = x * SUB_PER_TILE + SUB_PER_TILE, cy = y * SUB_PER_TILE + SUB_PER_TILE;
+        if ((t->block != BLOCK_OVERDRIVE_PROJECTOR && t->block != BLOCK_OVERDRIVE_DOME) || !t->aux) continue;
+        int x = i % WORLD_W, y = i / WORLD_W, dome = t->block == BLOCK_OVERDRIVE_DOME;
+        int extra = dome ? (DOME_BOOST - 100) * t->aux / 100
+                         : (OVERDRIVE_BOOST - 100) * t->aux / 100 + (t->item ? OVERDRIVE_PHASE_BOOST : 0);
+        int32_t r = dome ? DOME_RANGE : OVERDRIVE_RANGE + (t->item ? OVERDRIVE_PHASE_RANGE : 0);
+        int size = block_defs[t->block].size;
+        int32_t cx = x * SUB_PER_TILE + size * SUB_PER_TILE / 2, cy = y * SUB_PER_TILE + size * SUB_PER_TILE / 2;
         int tiles = r / SUB_PER_TILE + 1;
-        for (int ty = y - tiles; ty <= y + tiles + 1; ty++)
-            for (int tx = x - tiles; tx <= x + tiles + 1; tx++) {
+        for (int ty = y - tiles; ty <= y + tiles + size; ty++)
+            for (int tx = x - tiles; tx <= x + tiles + size; tx++) {
                 if (tx < 0 || ty < 0 || tx >= WORLD_W || ty >= WORLD_H) continue;
                 int32_t dx = tx * SUB_PER_TILE + SUB_PER_TILE / 2 - cx, dy = ty * SUB_PER_TILE + SUB_PER_TILE / 2 - cy;
                 if ((int64_t)dx * dx + (int64_t)dy * dy > (int64_t)r * r) continue;
@@ -2138,12 +2326,20 @@ void world_update(World *w) {
     memset(battery_stored, 0, sizeof(battery_stored));
     memset(battery_cap, 0, sizeof(battery_cap));
     battery_count = 0;
+    diode_count = 0;
     for (int y = 0; y < WORLD_H; y++)
         for (int x = 0; x < WORLD_W; x++) {
             Tile *t = &w->tiles[y * WORLD_W + x];
             switch (t->block) {
                 case BLOCK_CONVEYOR:
+                case BLOCK_ARMORED_CONVEYOR:
                 case BLOCK_TITANIUM_CONVEYOR: conveyor_update(w, t, x, y); break;
+                case BLOCK_DISTRIBUTOR: if (t->part == 0) distributor_update(w, t, x, y); break;
+                case BLOCK_OVERDRIVE_DOME: if (t->part == 0) dome_update(w, t, x, y); break;
+                case BLOCK_IMPACT_REACTOR: if (t->part == 0) impact_update(w, t, x, y); break;
+                case BLOCK_REPAIR_POINT:
+                case BLOCK_REPAIR_TURRET: if (t->part == 0) repair_block_update(w, t, x, y); break;
+                case BLOCK_DIODE: if (diode_count < MAX_DIODES) diode_at[diode_count++] = (int16_t)(y * WORLD_W + x); break;
                 case BLOCK_UNLOADER: unloader_update(w, t, x, y); break;
                 case BLOCK_SHOCK_MINE: shock_mine_update(w, t, x, y); break;
                 case BLOCK_INCINERATOR: power_use(w, x, y, block_power_use(t->block)); break;
@@ -2162,7 +2358,8 @@ void world_update(World *w) {
                 case BLOCK_JUNCTION: junction_update(w, t, x, y); break;
                 case BLOCK_DRILL:
                 case BLOCK_PNEUMATIC_DRILL:
-                case BLOCK_LASER_DRILL: if (t->part == 0) drill_update(w, t, x, y); break;
+                case BLOCK_LASER_DRILL:
+                case BLOCK_BLAST_DRILL: if (t->part == 0) drill_update(w, t, x, y); break;
                 case BLOCK_PYRATITE_MIXER:
                 case BLOCK_PLASTANIUM_COMPRESSOR:
                 case BLOCK_PHASE_WEAVER:
@@ -2176,7 +2373,8 @@ void world_update(World *w) {
                 case BLOCK_SPORE_PRESS:
                 case BLOCK_MELTER:
                 case BLOCK_CRYOFLUID_MIXER:
-                case BLOCK_COAL_CENTRIFUGE: if (t->part == 0) crafter_update(w, t, x, y); break;
+                case BLOCK_COAL_CENTRIFUGE:
+                case BLOCK_MULTI_PRESS: if (t->part == 0) crafter_update(w, t, x, y); break;
                 case BLOCK_CONDUIT:
                 case BLOCK_PULSE_CONDUIT:
                 case BLOCK_PLATED_CONDUIT: conduit_update(w, t, x, y); break;
@@ -2195,7 +2393,8 @@ void world_update(World *w) {
                 case BLOCK_DIFFERENTIAL_GENERATOR: if (t->part == 0) liquid_generator_update(w, t, x, y); break;
                 case BLOCK_THORIUM_REACTOR: if (t->part == 0) reactor_update(w, t, x, y); break;
                 case BLOCK_GRAPHITE_PRESS: if (t->part == 0) press_update(w, t, x, y); break;
-                case BLOCK_BRIDGE:   bridge_update(w, t, x, y); break;
+                case BLOCK_BRIDGE:
+                case BLOCK_PHASE_CONVEYOR: bridge_update(w, t, x, y); break;
                 case BLOCK_COMBUSTION_GENERATOR: generator_update(w, t, x, y); break;
                 case BLOCK_SILICON_SMELTER: if (t->part == 0) smelter_update(w, t, x, y); break;
                 case BLOCK_GROUND_FACTORY:

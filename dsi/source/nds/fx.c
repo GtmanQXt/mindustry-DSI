@@ -68,6 +68,10 @@ void fx_init(u16 *decal_map) {
         vram_copy(vram_hit[i], spr_fx_hit[i], 16 * 16);
     }
     for (int i = 0; i < BEAM_KINDS; i++) {
+        /* beams that look the same share their graphics */
+        for (int j = 0; j < i && !vram_beam[i]; j++)
+            if (!memcmp(gfx_beam_sprite(i), gfx_beam_sprite(j), 32 * 32)) vram_beam[i] = vram_beam[j];
+        if (vram_beam[i]) continue;
         vram_beam[i] = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
         vram_copy(vram_beam[i], gfx_beam_sprite(i), 32 * 32);
     }

@@ -69,6 +69,8 @@ static const GenericBlock generic_blocks[] = {
     GEN(SEPARATOR), GEN(DISASSEMBLER), GEN(CRYOFLUID_MIXER), GEN(COAL_CENTRIFUGE), GEN(STEAM_GENERATOR),
     GEN(DIFFERENTIAL_GENERATOR), GEN(THORIUM_REACTOR),
     GEN(GROUND_FACTORY), GEN(AIR_FACTORY), GEN(ADDITIVE_RECONSTRUCTOR), GEN(MULTIPLICATIVE_RECONSTRUCTOR),
+    GEN(DISTRIBUTOR), GEN(ARMORED_CONVEYOR), GEN(PHASE_CONVEYOR), GEN(MULTI_PRESS), GEN(OVERDRIVE_DOME),
+    GEN(BLAST_DRILL), GEN(IMPACT_REACTOR), GEN(REPAIR_POINT), GEN(DIODE),
 };
 #undef GEN
 
@@ -108,6 +110,7 @@ static int icon_source(BlockId b) {
         case BLOCK_POWER_NODE:     return GFX_POWER_NODE;
         case BLOCK_WALL_COPPER:    return GFX_WALL_COPPER;
         case BLOCK_WALL_COPPER_LARGE: return GFX_WALL_COPPER_LARGE;
+        case BLOCK_REPAIR_TURRET:  return GFX_TURRET2;   /* no "-base": block-2 */
         default:
             if (turret_def(b)) return turret_base(block_defs[b].size);
             return GFX_EMPTY;
@@ -467,7 +470,14 @@ static int generic_variant(World *w, const Tile *t, int x, int y) {
     switch (t->block) {
         case BLOCK_DOOR: case BLOCK_DOOR_LARGE: return o->aux != 0;
         case BLOCK_MENDER: case BLOCK_MEND_PROJECTOR: return powered(w, ox, oy);
-        case BLOCK_OVERDRIVE_PROJECTOR: return o->aux != 0;
+        case BLOCK_OVERDRIVE_PROJECTOR: case BLOCK_OVERDRIVE_DOME: return o->aux != 0;
+        case BLOCK_IMPACT_REACTOR: return world_impact_warmup(w, ox, oy) >= 30;
+        case BLOCK_DIODE: return o->rot & 3;
+        case BLOCK_ARMORED_CONVEYOR: {
+            static const uint8_t shape_of[5][2] = { {0, 0}, {1, 2}, {3, 4}, {5, 5}, {6, 6} };
+            int flip, type = world_conveyor_blend(w, x, y, &flip);
+            return shape_of[type][flip] * 4 + t->rot;
+        }
         case BLOCK_FORCE_PROJECTOR: return o->slot_item[0] && !o->aux;
         case BLOCK_KILN: case BLOCK_SURGE_SMELTER: case BLOCK_SILICON_CRUCIBLE:
             return world_crafter_working(w, ox, oy);
@@ -480,7 +490,7 @@ static int generic_variant(World *w, const Tile *t, int x, int y) {
             return o->liquid_amount ? o->liquid : 0;
         case BLOCK_CONDUIT: case BLOCK_PULSE_CONDUIT: case BLOCK_PLATED_CONDUIT:
             return (o->liquid_amount ? o->liquid : 0) * 4 + o->rot;
-        case BLOCK_BRIDGE_CONDUIT: case BLOCK_PHASE_CONDUIT: return bridge_end(w, x, y);
+        case BLOCK_BRIDGE_CONDUIT: case BLOCK_PHASE_CONDUIT: case BLOCK_PHASE_CONVEYOR: return bridge_end(w, x, y);
         case BLOCK_CULTIVATOR: case BLOCK_OIL_EXTRACTOR: case BLOCK_SPORE_PRESS: case BLOCK_MELTER:
         case BLOCK_CRYOFLUID_MIXER:
             return world_crafter_working(w, ox, oy);
@@ -553,6 +563,15 @@ int gfx_block_at(World *w, int x, int y) {
             world_origin(w, x, y, &ox, &oy);
             return GFX_COMPRESSOR + world_crafter_working(w, ox, oy) * 4 + t->part;
         }
+        case BLOCK_REPAIR_TURRET: return GFX_TURRET2 + t->part;
+        case BLOCK_BLAST_DRILL: {
+            /* like the other drills: the item region in the item's colour */
+            int ox, oy;
+            world_origin(w, x, y, &ox, &oy);
+            Tile *o = world_tile(w, ox, oy);
+            if (!o->item) return GFX_EMPTY;
+            return (GFX_GENERIC + SPR_GEN_BLAST_DRILL + t->part) | GFX_PAL(o->item);
+        }
         default: {
             if (turret_def(t->block)) {
                 return turret_base(block_defs[t->block].size) + t->part;
@@ -569,7 +588,13 @@ int gfx_block_at(World *w, int x, int y) {
 const uint8_t *gfx_item_sprite(ItemId item) { return spr_items[item - 1]; }
 
 int gfx_bridge_kind(int block) {
-    return block == BLOCK_BRIDGE ? 0 : block == BLOCK_BRIDGE_CONDUIT ? 1 : block == BLOCK_PHASE_CONDUIT ? 2 : -1;
+    switch (block) {
+        case BLOCK_BRIDGE:          return 0;
+        case BLOCK_BRIDGE_CONDUIT:  return 1;
+        case BLOCK_PHASE_CONDUIT:   return 2;
+        case BLOCK_PHASE_CONVEYOR:  return 3;
+        default:                    return -1;
+    }
 }
 
 const uint8_t *gfx_bridge_segment(int kind, int vertical) {
@@ -628,6 +653,8 @@ const uint8_t *gfx_turret_head_sprite(int block, int *size_px) {
         case BLOCK_SPECTRE:  h64 = SPR_HEAD64_SPECTRE; break;
         case BLOCK_MELTDOWN: h64 = SPR_HEAD64_MELTDOWN; break;
         case BLOCK_FORESHADOW: h64 = SPR_HEAD64_FORESHADOW; break;
+        case BLOCK_REPAIR_POINT:  h32 = SPR_HEAD32_REPAIR_POINT; break;
+        case BLOCK_REPAIR_TURRET: h32 = SPR_HEAD32_REPAIR_TURRET; break;
         default:             return 0;
     }
     if (size_px) *size_px = h64 >= 0 ? 64 : 32;
@@ -639,7 +666,7 @@ const uint8_t *gfx_beam_sprite(int kind) { return spr_beams[kind]; }
 const uint8_t gfx_beam_life[BEAM_KINDS] = {
     [BEAM_LIGHTNING] = 10, [BEAM_LASER] = 16, [BEAM_SHRAPNEL] = 10, [BEAM_TRACTOR] = 2, [BEAM_POINT] = 6,
     [BEAM_SAP] = 10, [BEAM_HEAL_LASER] = 16, [BEAM_HEAL_LIGHTNING] = 10,
-    [BEAM_MELTDOWN] = 6, [BEAM_RAIL] = 24,
+    [BEAM_MELTDOWN] = 6, [BEAM_RAIL] = 24, [BEAM_REPAIR] = 7,   /* emitted every 6 ticks: a steady laser */
 };
 const uint8_t *gfx_bullet_sprite(int bullet_type) { return spr_bullets[bullet_type]; }
 

@@ -1108,6 +1108,105 @@ static void turrets4_scene(void) {
     render(0, 0, "preview_turrets4.ppm");
 }
 
+/* the rest of Serpulo (part 1): distributor, armored and phase conveyors,
+ * blast drill, impact reactor, multi-press, overdrive dome, diodes and the
+ * repair blocks healing our daggers */
+static void refuel(void) {
+    for (int i = 0; i < WORLD_W * WORLD_H; i++)
+        if (w.tiles[i].block == BLOCK_COMBUSTION_GENERATOR) { w.tiles[i].progress = 10; w.tiles[i].item = ITEM_COAL; }
+}
+
+static void serpulo2_scene(void) {
+    memset(&w, 0, sizeof(w));
+    w.core_x = 21; w.core_y = 15;
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++) {
+            Tile *t = world_tile(&w, 21 + dx, 15 + dy);
+            t->block = BLOCK_CORE;
+            t->part = (uint8_t)((dy + 1) * 3 + dx + 1);
+        }
+    world_tile(&w, 20, 14)->health = block_defs[BLOCK_CORE].health;
+    for (int y = 0; y < WORLD_H; y++)
+        for (int x = 0; x < WORLD_W; x++)
+            world_tile(&w, x, y)->floor = (uint8_t)((x * 3 + y * 7) % 11 == 0 ? FLOOR_DARKSAND : FLOOR_STONE);
+    for (int y = 5; y < 9; y++)
+        for (int x = 1; x < 5; x++) world_tile(&w, x, y)->ore = ORE_THORIUM;
+    w.wave_timer = 1 << 30;
+    w.flow_dirty = 1;
+    w.mine_x = w.mine_y = -1;
+    w.respawn_timer = 0xffff;
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 9000;
+
+    /* items: a conveyor into a distributor, out by armored conveyors and a
+     * phase conveyor over 7 tiles */
+    for (int x = 0; x < 3; x++) world_place(&w, BLOCK_CONVEYOR, x, 1, 0);
+    world_place(&w, BLOCK_DISTRIBUTOR, 3, 1, 0);
+    for (int x = 5; x < 9; x++) world_place(&w, BLOCK_ARMORED_CONVEYOR, x, 1, 0);
+    for (int x = 5; x < 8; x++) world_place(&w, BLOCK_ARMORED_CONVEYOR, x, 2, 0);
+    world_place(&w, BLOCK_CONVEYOR, 8, 2, 3);
+    world_place(&w, BLOCK_PHASE_CONVEYOR, 9, 1, 0);
+    world_place(&w, BLOCK_PHASE_CONVEYOR, 16, 1, 0);
+    world_place(&w, BLOCK_COMBUSTION_GENERATOR, 9, 2, 0);
+    for (int x = 17; x < 20; x++) world_place(&w, BLOCK_TITANIUM_CONVEYOR, x, 1, 0);
+    /* blast drill on thorium; impact reactor; multi-press; overdrive dome */
+    world_place(&w, BLOCK_BLAST_DRILL, 1, 5, 0);
+    for (int y = 5; y < 9; y++) world_place(&w, BLOCK_COMBUSTION_GENERATOR, 5, y, 0);
+    world_place(&w, BLOCK_IMPACT_REACTOR, 6, 5, 0);
+    world_place(&w, BLOCK_MULTI_PRESS, 11, 5, 0);
+    for (int y = 5; y < 8; y++) world_place(&w, BLOCK_COMBUSTION_GENERATOR, 10, y, 0);
+    world_place(&w, BLOCK_OVERDRIVE_DOME, 15, 5, 0);
+    for (int y = 5; y < 8; y++)
+        for (int x = 18; x < 21; x++) world_place(&w, BLOCK_COMBUSTION_GENERATOR, x, y, 0);
+    Tile *ir = world_tile(&w, 6, 5), *mp = world_tile(&w, 11, 5), *dome = world_tile(&w, 15, 5);
+    /* diodes between batteries, and the four rotations */
+    world_place(&w, BLOCK_BATTERY, 1, 11, 0);
+    world_place(&w, BLOCK_DIODE, 2, 11, 0);
+    world_place(&w, BLOCK_BATTERY, 3, 11, 0);
+    for (int r = 0; r < 4; r++) world_place(&w, BLOCK_DIODE, 1 + r, 13, r);
+    /* repair point and repair turret, each with a hurt dagger */
+    world_place(&w, BLOCK_REPAIR_POINT, 7, 12, 0);
+    world_place(&w, BLOCK_COMBUSTION_GENERATOR, 6, 12, 0);
+    world_place(&w, BLOCK_REPAIR_TURRET, 11, 12, 0);
+    for (int y = 12; y < 14; y++) world_place(&w, BLOCK_COMBUSTION_GENERATOR, 10, y, 0);
+    static const int8_t pos[][2] = { {9, 15}, {14, 12} };
+    for (int i = 0; i < 2; i++) {
+        Unit *u = &w.units[PLAYER_UNIT + 1 + i];
+        memset(u, 0, sizeof(*u));
+        u->alive = 1; u->team = TEAM_SHARDED; u->health = 20;
+        u->type = UNIT_DAGGER;
+        u->angle = 64;
+        u->target_x = u->target_y = u->target_unit = u->task_x = u->task_y = -1;
+    }
+    nrubble = 0;
+    memset(pfx, 0, sizeof(pfx));
+    memset(pbeam, 0, sizeof(pbeam));
+    for (int i = 0; i < 240; i++) {
+        refuel();
+        Tile *in = world_tile(&w, 0, 1);
+        if (in->item == ITEM_NONE) { in->item = (uint8_t)(i % 3 ? ITEM_TITANIUM : ITEM_SILICON); in->progress = 0; }
+        ir->timer = IMPACT_WARMUP_MAX;
+        ir->progress = 10;
+        ir->liquid = LIQUID_CRYOFLUID; ir->liquid_amount = (uint16_t)LIQ(60);
+        mp->slot_item[0] = 12;
+        mp->liquid = LIQUID_WATER; mp->liquid_amount = (uint16_t)LIQ(10);
+        dome->slot_item[0] = dome->slot_item[1] = 5;
+        world_tile(&w, 1, 11)->timer = 4000;
+        world_update(&w);
+        fx_step();
+        for (int k = 0; k < 2; k++) {
+            Unit *u = &w.units[PLAYER_UNIT + 1 + k];
+            u->alive = 1;
+            if (u->health > 100) u->health = 20;
+            u->x = pos[k][0] * SUB_PER_TILE + 128;
+            u->y = pos[k][1] * SUB_PER_TILE + 128;
+        }
+    }
+    printf("serpulo 2: cupula %d%%, reactor %d%%, bateria tras el diodo %d%%, taladro %d de torio\n",
+           world_boost(&w, 13, 9), world_impact_warmup(&w, 6, 5), world_battery_percent(&w, 3, 11),
+           world_tile(&w, 1, 5)->progress);
+    render(0, 0, "preview_serpulo2.ppm");
+}
+
 int main(void) {
     world_generate(&w, 0x4d494e44u);
     gfx_palette(pal);
@@ -1233,6 +1332,7 @@ int main(void) {
     liquids_scene();
     units_scene();
     turrets4_scene();
+    serpulo2_scene();
     printf("preview.ppm y preview_blocks.ppm escritos; nucleo: cobre %u, plomo %u, grafito %u\n",
            (unsigned)w.core_items[ITEM_COPPER], (unsigned)w.core_items[ITEM_LEAD],
            (unsigned)w.core_items[ITEM_GRAPHITE]);

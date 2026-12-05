@@ -223,6 +223,7 @@ int world_storage_items(const World *w, int x, int y);
 /* battery charge 0..100, -1 if not a battery */
 int world_battery_percent(const World *w, int x, int y);
 int world_rtg_working(const World *w, int x, int y);
+int world_impact_warmup(const World *w, int x, int y);   /* percent */
 
 /* OverdriveProjector: speed of the building at (x,y) in % (100 = normal) */
 int world_boost(const World *w, int x, int y);
@@ -340,6 +341,7 @@ typedef enum { BEAM_LIGHTNING = 0, BEAM_LASER, BEAM_SHRAPNEL, BEAM_TRACTOR, BEAM
                BEAM_HEAL_LIGHTNING, /* pulsar */
                BEAM_MELTDOWN,       /* ContinuousLaserBulletType, drawn again every 5 ticks */
                BEAM_RAIL,           /* foreshadow: RailBulletType */
+               BEAM_REPAIR,         /* repair point / turret: RepairTurret's beam */
                BEAM_KINDS } BeamKind;
 
 #define MAX_EVENTS 128

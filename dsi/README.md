@@ -22,6 +22,8 @@ original, que usamos como base y referencia.
 
 ![Unidades: fábrica terrestre, aérea y reconstructores, todas las unidades nuestras (naranja) y del enemigo (rojo), y los rayos de sap, láser curativo y relámpago curativo](docs/preview_units.png)
 
+![Más bloques de Serpulo: distribuidor, cintas blindada y de fase, taladro explosivo sobre torio, reactor de impacto caliente, multiprensa, cúpula de sobrecarga, diodos entre baterías y el punto y la torreta de reparación curando a dos daggers](docs/preview_serpulo2.png)
+
 ![Las torretas 4x4: Spectre (balas de torio), Meltdown (láser continuo, enfriado con agua) y Foreshadow (raíl) contra unidades grandes](docs/preview_turrets4.png)
 
 ![Las torretas nuevas en combate: rayos de Arc y Lancer, Salvo, Ripple, Fuse, Swarmer y Cyclone, y los taladros neumático y láser](docs/preview_turrets.png)
@@ -115,7 +117,20 @@ Lo que ya funciona:
     - **Foreshadow**: cañón de raíl con aleación sobrecargada (5 por disparo) y 10 de energía por tick.
       Apunta a la unidad con más vida y su disparo atraviesa todo lo que hay en la línea: cada unidad
       que cruza le resta su vida al daño que queda (1350 al salir).
-  - Faltan (próximas fases): las fábricas navales y el resto de bloques.
+  - **Más bloques de Serpulo** (fase 5), con los valores de `Blocks.java`:
+    - **Distribuidor** (enrutador 2x2) y **cinta blindada** (velocidad de la de titanio; por los
+      lados solo acepta items de otras cintas).
+    - **Cinta de fase**: puente de 12 casillas que usa energía (0,3 por tick) y lleva un item cada 2 ticks.
+    - **Multiprensa**: 3 carbón + agua + 1,8 de energía → 2 grafito cada 30 ticks.
+    - **Taladro explosivo** (4x4, nivel 5, guarda hasta 20 items).
+    - **Reactor de impacto** (4x4): con compuesto explosivo, criofluido y 25 de energía por tick se va
+      calentando y llega a dar 130 por tick. Si lo destruyen caliente, explota en 23 casillas.
+    - **Cúpula de sobrecarga**: +150 % de velocidad en 25 casillas con tejido de fase, silicio y energía.
+    - **Punto y torreta de reparación**: curan a nuestras unidades dañadas cercanas con un láser.
+      La torreta va más rápida con refrigerante.
+    - **Diodo**: pasa energía de las baterías de atrás a las de delante, nunca al revés.
+  - Faltan (próximas fases): el impulsor de masa, la cinta de plastanio, las mejoras del núcleo, los
+    bloques de cargas (`payload`), las fábricas navales y las unidades de nivel 4 y 5.
 - Items: cobre, plomo, arena, carbón, grafito, silicio, titanio, torio, plastanio, tejido de fase,
   pirotita, metavidrio, chatarra (vetas nuevas), esporas, compuesto explosivo y aleación sobrecargada.
   Cadenas de producción: carbón → prensa → grafito, carbón + arena + energía → silicio,
@@ -372,14 +387,18 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 - Los sonidos son mono a 16 kHz para que quepan en la memoria (unos 370 KB en total). No hay música.
 - Los efectos son solo explosión, chispa de impacto y escombros; no hay humo, fuego ni partículas
   de disparo.
+- No está el generador térmico, porque el mapa no tiene suelos de calor. El taladro explosivo no se
+  acelera con agua (en esta versión ningún taladro lo hace) y la cinta blindada no se anima, para no
+  gastar ranuras fijas de la VRAM.
 - Los sprites se ven a la mitad de resolución (16 px por casilla) y con una paleta de 256 colores.
 
 ## Próximos pasos
 
 1. Probar la ROM en hardware real (DSi con TWiLight Menu++) y en melonDS.
 2. Probar en hardware las paletas extendidas de sprites (colores de equipo y parpadeo).
-3. Unidades navales, niveles 4 y 5 y el resto de bloques de Serpulo.
-4. Música.
+3. Resto de bloques de Serpulo (impulsor de masa, cinta de plastanio, mejoras del núcleo, cargas).
+4. Unidades navales y de los niveles 4 y 5.
+5. Música.
 
 ## Licencia y créditos
 

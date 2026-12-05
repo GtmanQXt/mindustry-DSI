@@ -2168,6 +2168,70 @@ void turret_update(World *w, Tile *t, int x, int y) {
     }
 }
 
+/* RepairTurret.updateTile(): every 20 ticks it picks the closest damaged
+ * unit of ours in range; it turns to it (slerp 0.5) and heals it while
+ * within 30 degrees, at repairSpeed * strength (strength goes to 1 while
+ * healing: lerp 0.08) times 1 + heatCapacity * coolantMultiplier with
+ * coolant. A beam shows the healing. */
+void repair_block_update(World *w, Tile *t, int x, int y) {
+    const RepairDef *r = repair_def(t->block);
+    int size = block_defs[t->block].size;
+    int32_t cx = x * SUB_PER_TILE + size * HALF_TILE, cy = y * SUB_PER_TILE + size * HALF_TILE;
+    Unit *target = t->aux && t->aux <= MAX_UNITS ? &w->units[t->aux - 1] : 0;
+    if (target && (!target->alive || target->team != TEAM_SHARDED ||
+                   target->health >= unit_defs[target->type].health ||
+                   isqrt((uint32_t)dist2(cx, cy, target->x, target->y)) - unit_defs[target->type].hit_size / 2 > r->range)) {
+        target = 0;
+        t->aux = 0;
+    }
+    if (++t->slot_time[1] >= RETARGET_TIME) {
+        t->slot_time[1] = 0;
+        int32_t best = INT32_MAX;
+        target = 0;
+        t->aux = 0;
+        for (int i = 0; i < MAX_UNITS; i++) {
+            Unit *u = &w->units[i];
+            if (!u->alive || u->team != TEAM_SHARDED || u->health >= unit_defs[u->type].health) continue;
+            int32_t d = dist2(cx, cy, u->x, u->y);
+            int32_t reach = r->range + unit_defs[u->type].hit_size / 2;
+            if (d > reach * reach || d >= best) continue;
+            best = d;
+            target = u;
+            t->aux = (uint8_t)(i + 1);
+        }
+    }
+    int healed = 0;
+    if (target) {
+        int eff = world_power_use(w, x, y, r->power);
+        if (eff > 0) {
+            int aim = angle_to(cx, cy, target->x, target->y);
+            if (angle_diff(t->rot, aim) < 21) {   /* 30 degrees */
+                healed = 1;
+                int mul = 100;
+                if (r->coolant_mul && t->liquid && liquid_defs[t->liquid].coolant) {
+                    int lq = t->liquid, used = liquid_per_tick(r->coolant, w->tick);
+                    if (used > t->liquid_amount) used = t->liquid_amount;
+                    t->liquid_amount = (uint16_t)(t->liquid_amount - used);
+                    if (!t->liquid_amount) t->liquid = LIQUID_NONE;
+                    mul += liquid_defs[lq].heat_capacity * r->coolant_mul / 10;
+                }
+                int amount = t->timer + r->speed * t->slot_time[0] / 100 * mul / 100 * eff / 100 * world_boost(w, x, y) / 100;
+                heal_unit(target, amount / 100);
+                t->timer = (uint16_t)(amount % 100);
+                if (w->tick % 6 == 0) world_emit_beam(BEAM_REPAIR, cx, cy, target->x, target->y);
+            }
+            /* slerpDelta(rotation, angle, 0.5 * efficiency) */
+            int diff = (int8_t)(uint8_t)(aim - t->rot);
+            int step = diff * eff / 200;
+            if (step == 0 && diff) step = diff > 0 ? 1 : -1;
+            t->rot = (uint8_t)(t->rot + step);
+        }
+    }
+    int s = t->slot_time[0];
+    s += healed ? (100 - s + 11) / 12 : -(s + 11) / 12;
+    t->slot_time[0] = (uint8_t)(s < 0 ? 0 : s > 100 ? 100 : s);
+}
+
 /* ------------------------------------------------------------------ */
 
 void world_damage_building(World *w, int x, int y, int damage) {

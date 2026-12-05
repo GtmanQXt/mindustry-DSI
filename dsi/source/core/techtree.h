@@ -22,7 +22,7 @@
 
 typedef struct {
     TechContent content;   /* block or item; BLOCK_CORE for the root */
-    int8_t parent;     /* index of the parent node, -1 for the root */
+    int16_t parent;    /* index of the parent node, -1 for the root */
     int16_t x, y;      /* centre (a cell corner), in cells from the core's; y grows downwards */
 } TechLayoutNode;
 

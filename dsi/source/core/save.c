@@ -437,13 +437,14 @@ int save_validate(const World *w) {
         if (!in_map(ox, oy) || w->tiles[oy * WORLD_W + ox].block != t->block) return 0;
         if ((block_is_sorter(t->block) || t->block == BLOCK_UNLOADER) && t->aux >= ITEM_COUNT) return 0;
         if (storage_capacity(t->block) && t->part == 0 && t->timer >= MAX_STORAGE) return 0;
-        if (t->block == BLOCK_BRIDGE && t->part == 0 &&
-            (t->timer >= MAX_BRIDGES || t->rot > 3 || t->aux > BRIDGE_RANGE))
+        if (block_is_item_bridge(t->block) && t->part == 0 &&
+            (t->timer >= MAX_BRIDGES || t->rot > 3 || t->aux > bridge_range(t->block)))
             return 0;
         if (t->block == BLOCK_COMBUSTION_GENERATOR && t->item >= ITEM_COUNT) return 0;
         if (t->liquid >= LIQUID_COUNT) return 0;
         if (block_is_liquid_bridge(t->block) && (t->rot > 3 || t->aux > bridge_range(t->block))) return 0;
         if (t->block == BLOCK_THORIUM_REACTOR && t->part == 0 && t->timer > 10000) return 0;
+        if (t->block == BLOCK_IMPACT_REACTOR && t->part == 0 && t->timer > IMPACT_WARMUP_MAX) return 0;
         /* a unit inside a factory or reconstructor, and the plan */
         if ((factory_def(t->block) || reconstructor_def(t->block)) && t->part == 0 &&
             (t->progress > UNIT_TYPE_COUNT || (factory_def(t->block) && t->aux >= factory_def(t->block)->plan_count)))

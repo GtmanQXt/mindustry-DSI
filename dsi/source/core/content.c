@@ -206,6 +206,28 @@ const BlockDef block_defs[BLOCK_COUNT] = {
     [BLOCK_FORESHADOW]  = { "foreshadow", "Foreshadow", 1, 0, 4, 1, 0, 2400,
                             { [ITEM_COPPER] = 1000, [ITEM_METAGLASS] = 600, [ITEM_SURGE_ALLOY] = 300,
                               [ITEM_PLASTANIUM] = 200, [ITEM_SILICON] = 600 } },
+    /* the rest of Serpulo (health: size^2 * 40 unless set) */
+    [BLOCK_DISTRIBUTOR] = { "distributor", "Distribuidor", 1, 0, 2, 0, 1, 160, { [ITEM_LEAD] = 4, [ITEM_COPPER] = 4 } },
+    [BLOCK_ARMORED_CONVEYOR] = { "armored-conveyor", "Cinta blindada", 1, 1, 1, 0, 1, 280,
+                            { [ITEM_PLASTANIUM] = 1, [ITEM_THORIUM] = 1, [ITEM_METAGLASS] = 1 } },
+    [BLOCK_PHASE_CONVEYOR] = { "phase-conveyor", "Cinta de fase", 1, 0, 1, 1, 1, 40,
+                            { [ITEM_PHASE_FABRIC] = 5, [ITEM_SILICON] = 7, [ITEM_LEAD] = 10, [ITEM_GRAPHITE] = 10 } },
+    [BLOCK_MULTI_PRESS] = { "multi-press", "Multiprensa", 1, 0, 3, 1, 0, 360,
+                            { [ITEM_TITANIUM] = 100, [ITEM_SILICON] = 25, [ITEM_LEAD] = 100, [ITEM_GRAPHITE] = 50 } },
+    [BLOCK_OVERDRIVE_DOME] = { "overdrive-dome", "Cupula sobrecarga", 1, 0, 3, 1, 0, 360,
+                            { [ITEM_LEAD] = 200, [ITEM_TITANIUM] = 130, [ITEM_SILICON] = 130, [ITEM_PLASTANIUM] = 80,
+                              [ITEM_SURGE_ALLOY] = 120 } },
+    [BLOCK_BLAST_DRILL] = { "blast-drill", "Taladro explosivo", 1, 0, 4, 1, 0, 640,
+                            { [ITEM_COPPER] = 65, [ITEM_SILICON] = 60, [ITEM_TITANIUM] = 50, [ITEM_THORIUM] = 75 } },
+    [BLOCK_IMPACT_REACTOR] = { "impact-reactor", "Reactor impacto", 1, 0, 4, 1, 0, 900,
+                            { [ITEM_LEAD] = 500, [ITEM_SILICON] = 300, [ITEM_GRAPHITE] = 400, [ITEM_THORIUM] = 100,
+                              [ITEM_SURGE_ALLOY] = 250, [ITEM_METAGLASS] = 250 } },
+    [BLOCK_REPAIR_POINT] = { "repair-point", "Punto reparacion", 1, 0, 1, 1, 0, 40,
+                            { [ITEM_LEAD] = 30, [ITEM_COPPER] = 30, [ITEM_SILICON] = 20 } },
+    [BLOCK_REPAIR_TURRET] = { "repair-turret", "Torreta reparac.", 1, 0, 2, 1, 0, 160,
+                            { [ITEM_SILICON] = 90, [ITEM_THORIUM] = 80, [ITEM_PLASTANIUM] = 60 } },
+    [BLOCK_DIODE]       = { "diode", "Diodo", 1, 1, 1, 1, 0, 40,
+                            { [ITEM_SILICON] = 10, [ITEM_PLASTANIUM] = 5, [ITEM_METAGLASS] = 10 } },
 };
 
 const uint8_t block_category[BLOCK_COUNT] = {
@@ -251,6 +273,10 @@ const uint8_t block_category[BLOCK_COUNT] = {
     [BLOCK_GROUND_FACTORY] = CAT_UNITS, [BLOCK_AIR_FACTORY] = CAT_UNITS,
     [BLOCK_ADDITIVE_RECONSTRUCTOR] = CAT_UNITS, [BLOCK_MULTIPLICATIVE_RECONSTRUCTOR] = CAT_UNITS,
     [BLOCK_SPECTRE] = CAT_TURRET, [BLOCK_MELTDOWN] = CAT_TURRET, [BLOCK_FORESHADOW] = CAT_TURRET,
+    [BLOCK_DISTRIBUTOR] = CAT_DISTRIBUTION, [BLOCK_ARMORED_CONVEYOR] = CAT_DISTRIBUTION,
+    [BLOCK_PHASE_CONVEYOR] = CAT_DISTRIBUTION, [BLOCK_MULTI_PRESS] = CAT_CRAFTING, [BLOCK_OVERDRIVE_DOME] = CAT_EFFECT,
+    [BLOCK_BLAST_DRILL] = CAT_PRODUCTION, [BLOCK_IMPACT_REACTOR] = CAT_POWER, [BLOCK_REPAIR_POINT] = CAT_UNITS,
+    [BLOCK_REPAIR_TURRET] = CAT_UNITS, [BLOCK_DIODE] = CAT_POWER,
 };
 
 const char *const category_labels[CAT_COUNT] = {
@@ -304,7 +330,7 @@ const TechNode tech_tree[BLOCK_COUNT] = {
     [BLOCK_TITANIUM_CONVEYOR] = { BLOCK_BRIDGE, { [ITEM_COPPER] = 80, [ITEM_LEAD] = 80, [ITEM_TITANIUM] = 80 } },
     [BLOCK_BLAST_MIXER]   = { BLOCK_PYRATITE_MIXER, { [ITEM_LEAD] = 900, [ITEM_TITANIUM] = 600 } },
     /* under the multi-press (not in this port) in the original */
-    [BLOCK_SILICON_CRUCIBLE] = { BLOCK_COAL_CENTRIFUGE,
+    [BLOCK_SILICON_CRUCIBLE] = { BLOCK_MULTI_PRESS,
                               { [ITEM_TITANIUM] = 4100, [ITEM_METAGLASS] = 2700, [ITEM_PLASTANIUM] = 1100, [ITEM_SILICON] = 1900 } },
     [BLOCK_KILN]          = { BLOCK_GRAPHITE_PRESS, { [ITEM_COPPER] = 1900, [ITEM_GRAPHITE] = 900, [ITEM_LEAD] = 900 } },
     [BLOCK_PULVERIZER]    = { BLOCK_KILN, { [ITEM_COPPER] = 900, [ITEM_LEAD] = 800 } },
@@ -312,7 +338,7 @@ const TechNode tech_tree[BLOCK_COUNT] = {
     [BLOCK_SURGE_SMELTER] = { BLOCK_MELTER, { [ITEM_SILICON] = 2700, [ITEM_LEAD] = 2700, [ITEM_THORIUM] = 2300 } },
     [BLOCK_POWER_NODE_LARGE] = { BLOCK_POWER_NODE, { [ITEM_TITANIUM] = 200, [ITEM_LEAD] = 300, [ITEM_SILICON] = 100 } },
     /* under the diode in the original */
-    [BLOCK_SURGE_TOWER]   = { BLOCK_POWER_NODE_LARGE,
+    [BLOCK_SURGE_TOWER]   = { BLOCK_DIODE,
                               { [ITEM_TITANIUM] = 200, [ITEM_LEAD] = 300, [ITEM_SILICON] = 500, [ITEM_SURGE_ALLOY] = 500 } },
     [BLOCK_BATTERY]       = { BLOCK_POWER_NODE, { [ITEM_COPPER] = 200, [ITEM_LEAD] = 600 } },
     [BLOCK_BATTERY_LARGE] = { BLOCK_BATTERY, { [ITEM_TITANIUM] = 600, [ITEM_LEAD] = 1600, [ITEM_SILICON] = 900 } },
@@ -348,6 +374,26 @@ const TechNode tech_tree[BLOCK_COUNT] = {
                               { [ITEM_COPPER] = 7200, [ITEM_LEAD] = 4100, [ITEM_SILICON] = 3000 } },
     [BLOCK_MULTIPLICATIVE_RECONSTRUCTOR] = { BLOCK_ADDITIVE_RECONSTRUCTOR,
                               { [ITEM_LEAD] = 27000, [ITEM_SILICON] = 18000, [ITEM_TITANIUM] = 13000, [ITEM_THORIUM] = 27000 } },
+    /* the rest of Serpulo; the armored and phase conveyors hang from the
+     * titanium conveyor (their parents, the plastanium conveyor and the
+     * mass driver, are not ported) */
+    [BLOCK_DISTRIBUTOR]   = { BLOCK_ROUTER, { [ITEM_LEAD] = 200, [ITEM_COPPER] = 200 } },
+    [BLOCK_ARMORED_CONVEYOR] = { BLOCK_TITANIUM_CONVEYOR, { [ITEM_PLASTANIUM] = 80, [ITEM_THORIUM] = 80, [ITEM_METAGLASS] = 80 } },
+    [BLOCK_PHASE_CONVEYOR] = { BLOCK_TITANIUM_CONVEYOR,
+                              { [ITEM_PHASE_FABRIC] = 200, [ITEM_SILICON] = 200, [ITEM_LEAD] = 300, [ITEM_GRAPHITE] = 300 } },
+    [BLOCK_MULTI_PRESS]   = { BLOCK_COAL_CENTRIFUGE,
+                              { [ITEM_TITANIUM] = 3400, [ITEM_SILICON] = 800, [ITEM_LEAD] = 3400, [ITEM_GRAPHITE] = 1600 } },
+    [BLOCK_OVERDRIVE_DOME] = { BLOCK_OVERDRIVE_PROJECTOR,
+                              { [ITEM_LEAD] = 7200, [ITEM_TITANIUM] = 4500, [ITEM_SILICON] = 4500, [ITEM_PLASTANIUM] = 2700,
+                                [ITEM_SURGE_ALLOY] = 4100 } },
+    [BLOCK_BLAST_DRILL]   = { BLOCK_LASER_DRILL,
+                              { [ITEM_COPPER] = 2100, [ITEM_SILICON] = 1900, [ITEM_TITANIUM] = 1600, [ITEM_THORIUM] = 2500 } },
+    [BLOCK_IMPACT_REACTOR] = { BLOCK_THORIUM_REACTOR,
+                              { [ITEM_LEAD] = 20000, [ITEM_SILICON] = 11000, [ITEM_GRAPHITE] = 16000, [ITEM_THORIUM] = 3400,
+                                [ITEM_SURGE_ALLOY] = 9200, [ITEM_METAGLASS] = 9200 } },
+    [BLOCK_REPAIR_POINT]  = { BLOCK_MEND_PROJECTOR, { [ITEM_LEAD] = 900, [ITEM_COPPER] = 900, [ITEM_SILICON] = 600 } },
+    [BLOCK_REPAIR_TURRET] = { BLOCK_REPAIR_POINT, { [ITEM_SILICON] = 3000, [ITEM_THORIUM] = 2700, [ITEM_PLASTANIUM] = 1900 } },
+    [BLOCK_DIODE]         = { BLOCK_POWER_NODE_LARGE, { [ITEM_SILICON] = 300, [ITEM_PLASTANIUM] = 200, [ITEM_METAGLASS] = 300 } },
     /* spectre also needs the nuclear production complex (a sector) */
     [BLOCK_SPECTRE]       = { BLOCK_CYCLONE, { [ITEM_COPPER] = 38000, [ITEM_GRAPHITE] = 11000, [ITEM_SURGE_ALLOY] = 9200,
                                                [ITEM_PLASTANIUM] = 6200, [ITEM_THORIUM] = 9200 } },
@@ -442,21 +488,22 @@ TechContent tech_parent(TechContent c) {
 
 const TechContent tech_order[TECH_NODE_COUNT] = {
     BLOCK_CORE,
-    BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_SORTER, BLOCK_OVERFLOW_GATE,
+    BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_DISTRIBUTOR, BLOCK_SORTER, BLOCK_OVERFLOW_GATE,
     BLOCK_INVERTED_SORTER, BLOCK_UNDERFLOW_GATE, BLOCK_CONTAINER, BLOCK_UNLOADER, BLOCK_VAULT,
-    BLOCK_BRIDGE, BLOCK_TITANIUM_CONVEYOR,
+    BLOCK_BRIDGE, BLOCK_TITANIUM_CONVEYOR, BLOCK_PHASE_CONVEYOR, BLOCK_ARMORED_CONVEYOR,
     BLOCK_DRILL, BLOCK_MECHANICAL_PUMP, BLOCK_CONDUIT, BLOCK_LIQUID_JUNCTION, BLOCK_LIQUID_ROUTER,
     BLOCK_LIQUID_CONTAINER, BLOCK_LIQUID_TANK, BLOCK_BRIDGE_CONDUIT, BLOCK_PULSE_CONDUIT, BLOCK_PHASE_CONDUIT,
     BLOCK_PLATED_CONDUIT, BLOCK_ROTARY_PUMP, BLOCK_IMPULSE_PUMP,
-    BLOCK_GRAPHITE_PRESS, BLOCK_PNEUMATIC_DRILL, BLOCK_CULTIVATOR, BLOCK_LASER_DRILL, BLOCK_WATER_EXTRACTOR,
+    BLOCK_GRAPHITE_PRESS, BLOCK_PNEUMATIC_DRILL, BLOCK_CULTIVATOR, BLOCK_LASER_DRILL, BLOCK_BLAST_DRILL, BLOCK_WATER_EXTRACTOR,
     BLOCK_OIL_EXTRACTOR, BLOCK_PYRATITE_MIXER,
-    BLOCK_BLAST_MIXER, BLOCK_SILICON_SMELTER, BLOCK_SPORE_PRESS, BLOCK_COAL_CENTRIFUGE, BLOCK_SILICON_CRUCIBLE,
+    BLOCK_BLAST_MIXER, BLOCK_SILICON_SMELTER, BLOCK_SPORE_PRESS, BLOCK_COAL_CENTRIFUGE, BLOCK_MULTI_PRESS, BLOCK_SILICON_CRUCIBLE,
     BLOCK_PLASTANIUM_COMPRESSOR, BLOCK_PHASE_WEAVER,
     BLOCK_KILN, BLOCK_PULVERIZER, BLOCK_INCINERATOR, BLOCK_MELTER, BLOCK_SURGE_SMELTER, BLOCK_SEPARATOR,
     BLOCK_DISASSEMBLER, BLOCK_CRYOFLUID_MIXER,
-    BLOCK_COMBUSTION_GENERATOR, BLOCK_POWER_NODE, BLOCK_POWER_NODE_LARGE, BLOCK_SURGE_TOWER,
+    BLOCK_COMBUSTION_GENERATOR, BLOCK_POWER_NODE, BLOCK_POWER_NODE_LARGE, BLOCK_DIODE, BLOCK_SURGE_TOWER,
     BLOCK_BATTERY, BLOCK_BATTERY_LARGE, BLOCK_MENDER, BLOCK_MEND_PROJECTOR, BLOCK_FORCE_PROJECTOR,
-    BLOCK_OVERDRIVE_PROJECTOR, BLOCK_STEAM_GENERATOR, BLOCK_DIFFERENTIAL_GENERATOR, BLOCK_THORIUM_REACTOR,
+    BLOCK_OVERDRIVE_PROJECTOR, BLOCK_OVERDRIVE_DOME, BLOCK_REPAIR_POINT, BLOCK_REPAIR_TURRET,
+    BLOCK_STEAM_GENERATOR, BLOCK_DIFFERENTIAL_GENERATOR, BLOCK_THORIUM_REACTOR, BLOCK_IMPACT_REACTOR,
     BLOCK_RTG_GENERATOR, BLOCK_SOLAR_PANEL, BLOCK_LARGE_SOLAR_PANEL,
     BLOCK_DUO, BLOCK_WALL_COPPER, BLOCK_WALL_COPPER_LARGE, BLOCK_TITANIUM_WALL, BLOCK_TITANIUM_WALL_LARGE,
     BLOCK_DOOR, BLOCK_DOOR_LARGE, BLOCK_PLASTANIUM_WALL, BLOCK_PLASTANIUM_WALL_LARGE, BLOCK_THORIUM_WALL,
@@ -763,16 +810,18 @@ const TurretDef *turret_def(int block) {
     }
 }
 
-static const DrillDef drills[3] = {
-    { 2, 600, 0 },     /* mechanical */
-    { 3, 400, 0 },     /* pneumatic */
-    { 4, 280, 110 },   /* laser: consumePower(1.1) */
+static const DrillDef drills[4] = {
+    { 2, 600, 0, 0 },     /* mechanical */
+    { 3, 400, 0, 0 },     /* pneumatic */
+    { 4, 280, 110, 0 },   /* laser: consumePower(1.1) */
+    { 5, 280, 300, 20 }, /* blast: consumePower(3), itemCapacity 20 (the water boost is not ported) */
 };
 const DrillDef *drill_def(int block) {
     switch (block) {
         case BLOCK_DRILL:           return &drills[0];
         case BLOCK_PNEUMATIC_DRILL: return &drills[1];
         case BLOCK_LASER_DRILL:     return &drills[2];
+        case BLOCK_BLAST_DRILL:     return &drills[3];
         default:                    return 0;
     }
 }
@@ -805,6 +854,8 @@ static const CrafterDef spore_press_def = LIQUID_CRAFTER(ITEM_SPORE_POD, 1, 70, 
 static const CrafterDef melter_def = LIQUID_CRAFTER(ITEM_SCRAP, 1, 100, 10, 0, 0, 10, 0, 0, LIQUID_SLAG, LIQ_RATE(12.0f / 60));
 static const CrafterDef cryo_mixer_def = LIQUID_CRAFTER(ITEM_TITANIUM, 1, 100, 120, 0, 0, 10,
                                                         LIQUID_WATER, LIQ_RATE(12.0f / 60), LIQUID_CRYOFLUID, LIQ_RATE(12.0f / 60));
+static const CrafterDef multi_press_def = LIQUID_CRAFTER(ITEM_COAL, 3, 180, 30, ITEM_GRAPHITE, 2, 20,
+                                                         LIQUID_WATER, LIQ_RATE(0.1f), 0, 0);
 static const CrafterDef centrifuge_def = LIQUID_CRAFTER(0, 0, 70, 30, ITEM_COAL, 1, 10, LIQUID_OIL, LIQ_RATE(0.1f), 0, 0);
 
 const CrafterDef *crafter_def(int block) {
@@ -823,6 +874,7 @@ const CrafterDef *crafter_def(int block) {
         case BLOCK_MELTER:                return &melter_def;
         case BLOCK_CRYOFLUID_MIXER:       return &cryo_mixer_def;
         case BLOCK_COAL_CENTRIFUGE:       return &centrifuge_def;
+        case BLOCK_MULTI_PRESS:           return &multi_press_def;
         default:                          return 0;
     }
 }
@@ -915,6 +967,9 @@ int liquid_capacity(int block) {
         case BLOCK_STEAM_GENERATOR:
         case BLOCK_DIFFERENTIAL_GENERATOR: return 60;
         case BLOCK_THORIUM_REACTOR:  return 30;
+        case BLOCK_MULTI_PRESS:      return 10;
+        case BLOCK_IMPACT_REACTOR:   return 80;
+        case BLOCK_REPAIR_TURRET:    return 10;
         case BLOCK_PLASTANIUM_COMPRESSOR: return 60;
         case BLOCK_WAVE:             return 10;
         case BLOCK_TSUNAMI:          return 40;
@@ -932,7 +987,17 @@ int block_is_conduit(int block) {
     return block == BLOCK_CONDUIT || block == BLOCK_PULSE_CONDUIT || block == BLOCK_PLATED_CONDUIT;
 }
 int block_is_liquid_bridge(int block) { return block == BLOCK_BRIDGE_CONDUIT || block == BLOCK_PHASE_CONDUIT; }
-int bridge_range(int block) { return block == BLOCK_PHASE_CONDUIT ? 12 : BRIDGE_RANGE; }
+int bridge_range(int block) { return block == BLOCK_PHASE_CONDUIT || block == BLOCK_PHASE_CONVEYOR ? 12 : BRIDGE_RANGE; }
+int block_is_item_bridge(int block) { return block == BLOCK_BRIDGE || block == BLOCK_PHASE_CONVEYOR; }
+
+/* RepairTurret (Blocks.java repairPoint, repairTurret) */
+static const RepairDef repairs[2] = {
+    { 45, WU(60), 100, 0, 0 },
+    { 300, WU(145), 500, 16, LIQ_RATE(0.16f) },
+};
+const RepairDef *repair_def(int block) {
+    return block == BLOCK_REPAIR_POINT ? &repairs[0] : block == BLOCK_REPAIR_TURRET ? &repairs[1] : 0;
+}
 
 /* Pump.pumpAmount per tile with the liquid; SolidPump: for the whole block */
 int pump_rate(int block) {
@@ -985,7 +1050,9 @@ int block_is_wall(int block) {
            (block >= BLOCK_TITANIUM_WALL && block <= BLOCK_DOOR_LARGE);
 }
 int block_is_door(int block) { return block == BLOCK_DOOR || block == BLOCK_DOOR_LARGE; }
-int block_is_conveyor(int block) { return block == BLOCK_CONVEYOR || block == BLOCK_TITANIUM_CONVEYOR; }
+int block_is_conveyor(int block) {
+    return block == BLOCK_CONVEYOR || block == BLOCK_TITANIUM_CONVEYOR || block == BLOCK_ARMORED_CONVEYOR;
+}
 int block_is_sorter(int block) { return block == BLOCK_SORTER || block == BLOCK_INVERTED_SORTER; }
 
 /* UnitTypes.java. range = bullet speed * lifetime, or the unit's own

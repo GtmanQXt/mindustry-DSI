@@ -837,7 +837,7 @@ static void block_info(char lines[3][24]) {
     Tile *o = world_tile(&world, ox, oy);
     snprintf(lines[0], 24, "%s", block_defs[t->block].label);
     switch (t->block) {
-        case BLOCK_BRIDGE: {
+        case BLOCK_BRIDGE: case BLOCK_PHASE_CONVEYOR: {
             int lx, ly;
             snprintf(lines[1], 24, "%d items%s", world_bridge_items(&world, ox, oy),
                      world_bridge_link(&world, ox, oy, &lx, &ly) ? "" : " final");
@@ -875,6 +875,15 @@ static void block_info(char lines[3][24]) {
             break;
         case BLOCK_RTG_GENERATOR:
             snprintf(lines[1], 24, "To%d Fa%d", o->slot_item[0], o->slot_item[1]);
+            break;
+        case BLOCK_OVERDRIVE_DOME:
+            snprintf(lines[1], 24, "Fa%d Si%d", o->slot_item[0], o->slot_item[1]);
+            break;
+        case BLOCK_IMPACT_REACTOR:
+            snprintf(lines[1], 24, "Ex%d %d%% calor", o->progress, world_impact_warmup(&world, ox, oy));
+            break;
+        case BLOCK_DISTRIBUTOR:
+            snprintf(lines[1], 24, "%s", o->item ? item_defs[o->item].label : "Vacio");
             break;
         case BLOCK_FORCE_PROJECTOR:
             snprintf(lines[1], 24, "%s", o->aux ? "Escudo roto" : o->slot_item[0] ? "Escudo activo" : "Sin energia");

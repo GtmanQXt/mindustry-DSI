@@ -163,7 +163,7 @@ void tech_layout(TechLayoutNode out[TECH_NODE_COUNT]) {
     for (int i = 0; i < N; i++) {
         TechContent c = tech_order[i];
         out[i].content = c;
-        out[i].parent = (int8_t)(i == 0 ? -1 : index[tech_parent(c)]);
+        out[i].parent = (int16_t)(i == 0 ? -1 : index[tech_parent(c)]);
         nodes[i].parent = out[i].parent;
         if (i) {
             LNode *p = &nodes[out[i].parent];

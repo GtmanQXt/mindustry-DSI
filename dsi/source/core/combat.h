@@ -21,6 +21,7 @@ int combat_spawn_unit(World *w, int type, int32_t x, int32_t y, int angle);
 
 /* Item turrets (duo, scatter, hail): `t` is the origin tile at (x, y) */
 void turret_update(World *w, Tile *t, int x, int y);
+void repair_block_update(World *w, Tile *t, int x, int y);   /* repair point, repair turret */
 int turret_accept(Tile *t, ItemId item, int commit);
 
 /* Ask for power for the building with origin (x, y) this tick: returns the

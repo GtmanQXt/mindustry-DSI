@@ -59,6 +59,8 @@
 #define SPR_HEAD32_SALVO 8
 #define SPR_HEAD32_SWARMER 9
 #define SPR_HEAD32_WAVE 10
+#define SPR_HEAD32_REPAIR_POINT 11
+#define SPR_HEAD32_REPAIR_TURRET 12
 #define SPR_HEAD64_RIPPLE 0
 #define SPR_HEAD64_FUSE 1
 #define SPR_HEAD64_CYCLONE 2
@@ -192,7 +194,25 @@
 #define SPR_GEN_ADDITIVE_RECONSTRUCTOR_VARIANTS 4
 #define SPR_GEN_MULTIPLICATIVE_RECONSTRUCTOR 678
 #define SPR_GEN_MULTIPLICATIVE_RECONSTRUCTOR_VARIANTS 4
-#define SPR_GENERIC 778
+#define SPR_GEN_DISTRIBUTOR 778
+#define SPR_GEN_DISTRIBUTOR_VARIANTS 1
+#define SPR_GEN_ARMORED_CONVEYOR 782
+#define SPR_GEN_ARMORED_CONVEYOR_VARIANTS 28
+#define SPR_GEN_PHASE_CONVEYOR 810
+#define SPR_GEN_PHASE_CONVEYOR_VARIANTS 5
+#define SPR_GEN_MULTI_PRESS 815
+#define SPR_GEN_MULTI_PRESS_VARIANTS 1
+#define SPR_GEN_OVERDRIVE_DOME 824
+#define SPR_GEN_OVERDRIVE_DOME_VARIANTS 2
+#define SPR_GEN_BLAST_DRILL 842
+#define SPR_GEN_BLAST_DRILL_VARIANTS 1
+#define SPR_GEN_IMPACT_REACTOR 858
+#define SPR_GEN_IMPACT_REACTOR_VARIANTS 2
+#define SPR_GEN_REPAIR_POINT 890
+#define SPR_GEN_REPAIR_POINT_VARIANTS 1
+#define SPR_GEN_DIODE 891
+#define SPR_GEN_DIODE_VARIANTS 4
+#define SPR_GENERIC 895
 /* spr_ui_icons: 16x16 masks (1 = icon) */
 #define SPR_UI_TURRET 0
 #define SPR_UI_PRODUCTION 1
@@ -221,7 +241,7 @@ extern const uint8_t spr_liquid_floor[5][256];
 extern const uint8_t spr_rock[2][256];
 extern const uint8_t spr_conveyor[4][7][4][256];
 extern const uint8_t spr_ticonveyor[4][7][4][256];
-extern const uint8_t spr_generic[778][256];
+extern const uint8_t spr_generic[895][256];
 extern const uint8_t spr_router[256];
 extern const uint8_t spr_junction[256];
 extern const uint8_t spr_sorter[17][256];
@@ -230,7 +250,7 @@ extern const uint8_t spr_wall_copper[256];
 extern const uint8_t spr_wall_copper_large[4][256];
 extern const uint8_t spr_bridge[5][256];
 extern const uint8_t spr_bridge_seg[2][256];
-extern const uint8_t spr_lbridge_seg[2][2][256];
+extern const uint8_t spr_lbridge_seg[3][2][256];
 extern const uint8_t spr_overflow[256];
 extern const uint8_t spr_underflow[256];
 extern const uint8_t spr_power_node[256];
@@ -248,9 +268,9 @@ extern const uint8_t spr_turret_base2[4][256];
 extern const uint8_t spr_turret_base3[9][256];
 extern const uint8_t spr_turret_base4[16][256];
 extern const uint8_t spr_spawn[256];
-extern const uint8_t spr_heads32[11][1024];
+extern const uint8_t spr_heads32[13][1024];
 extern const uint8_t spr_heads64[7][4096];
-extern const uint8_t spr_beams[10][1024];
+extern const uint8_t spr_beams[11][1024];
 extern const uint8_t spr_units32[12][1024];
 extern const uint8_t spr_units64[4][4096];
 extern const uint8_t spr_bullets[46][256];

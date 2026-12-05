@@ -21,4 +21,4 @@ preview_tool: preview.c $(NDS_HOST) $(CORE) $(HEADERS)
 	$(CC) $(CFLAGS) -o $@ preview.c $(NDS_HOST) $(CORE)
 
 clean:
-	rm -f test_save.sav preview_blocks.ppm preview_top.ppm preview_bottom.ppm preview_bottom.txt preview_title_*.ppm preview_title_*.txt preview_options_* preview_tech_* preview_turrets4.ppm test_core preview_tool preview.ppm
+	rm -f test_save.sav preview_blocks.ppm preview_top.ppm preview_bottom.ppm preview_bottom.txt preview_title_*.ppm preview_title_*.txt preview_options_* preview_tech_* preview_turrets4.ppm preview_serpulo2.ppm test_core preview_tool preview.ppm
