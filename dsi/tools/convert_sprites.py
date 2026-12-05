@@ -283,7 +283,7 @@ UNITS = [("dagger", 32, "mech", [("large-weapon", 4, 2)], False),
          # they are drawn smaller (the last value: their scale)
          ("reign", 128, "mech", [("reign-weapon", 21.5, 1)], True),
          ("corvus", 128, "legs4", [], True),
-         ("toxopid", 128, "legs8", [("large-purple-mount", 11, -5), ("toxopid-cannon", 0, -14)], True),
+         ("toxopid", 128, "legs8", [("large-purple-mount", 11, -5, True), ("toxopid-cannon", 0, -14, True)], True, 0.8),
          ("eclipse", 128, "air", [("large-laser-mount", 18, 5), ("large-artillery", 11, 27),
                                   ("large-artillery", 20, -13)], True, 0.75),
          ("oct", 128, "air", [], True, 0.62)]
@@ -714,9 +714,15 @@ def unit_sprite(name, px, kind, weapons, cell, scale=1.0):
     def put(img, dx=0, dy=0):
         canvas.alpha_composite(img, ((big - img.size[0]) // 2 + int(dx), (big - img.size[1]) // 2 + int(dy)))
 
-    def put_weapons():
-        for wname, wx, wy in weapons:
+    def put_weapons(top):
+        # (sprite, x, y[, top]): top = drawn over the body even on the ground
+        for wname, wx, wy, *rest in weapons:
+            if (bool(rest and rest[0]) or kind == "air") != top:
+                continue
             wimg = load(find(wname))
+            if wx == 0:   # on the axis: one, not mirrored
+                put(wimg, 0, -4 * wy)
+                continue
             put(wimg, 4 * wx, -4 * wy)
             put(wimg.transpose(Image.FLIP_LEFT_RIGHT), -4 * wx, -4 * wy)
 
@@ -730,6 +736,12 @@ def unit_sprite(name, px, kind, weapons, cell, scale=1.0):
         n = int(kind[4:])
         leg, foot = load(find(name + "-leg")), load(find(name + "-foot"))
         length = leg.size[0]
+        # long legs (toxopid): shortened so the feet stay on the canvas, the
+        # feet at half size so they do not bunch up around the body
+        if length + foot.size[0] // 2 > big // 2:
+            foot = foot.resize((foot.size[0] // 2, foot.size[1] // 2), Image.LANCZOS)
+            length = big // 2 - foot.size[0] // 2 - 2
+            leg = leg.resize((length, leg.size[1]), Image.LANCZOS)
         angles = {4: [45, 135, 225, 315], 6: [30, 90, 150, 210, 270, 330],
                   8: [22.5 + 45 * k for k in range(8)]}[n]
         for a in angles:
@@ -737,11 +749,9 @@ def unit_sprite(name, px, kind, weapons, cell, scale=1.0):
             cx, cy = math.cos(r), -math.sin(r)
             put(leg.rotate(a, expand=True), cx * length / 2, cy * length / 2)
             put(foot, cx * length, cy * length)
-    if kind != "air":
-        put_weapons()
+    put_weapons(False)
     put(load(find(name)))
-    if kind == "air":
-        put_weapons()
+    put_weapons(True)
     if cell:
         put(tint(load(find(name + "-cell")), TEAM_SHARDED))
     side = int(round(2 * px / scale))
