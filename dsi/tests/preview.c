@@ -1507,30 +1507,52 @@ static void campaign_scene(void) {
     cells_ppm(cells, 0, "preview_sectors_bottom.ppm");
 
     /* the top screen: the planet turned to the chosen sector (main.c's
-     * planet mode: the view in the middle, space tiles around it) */
-    static uint8_t view[PLANET_VIEW_W * PLANET_VIEW_H], space[PLANET_SPACE_TILES][64];
+     * planet mode), with its icons and the chosen one's name as sprites */
+    static uint8_t view[PLANET_VIEW_W * PLANET_VIEW_H], label[PLANET_LABEL_W * PLANET_LABEL_H], icon[256];
+    static uint16_t rgb[PLANET_VIEW_W * PLANET_VIEW_H];   /* the view (planet_palette), then the sprites (pal) */
     uint8_t opened[SECTOR_COUNT];
     for (int s = 0; s < SECTOR_COUNT; s++) opened[s] = (uint8_t)campaign_sector_open(&c, (SectorId)s);
     planet_init(pal);
-    for (int k = 0; k < PLANET_SPACE_TILES; k++) planet_space_tile(k, space[k]);
-    for (int shot = 0; shot < 3; shot++) {
-        int turn, tilt;
-        int target = shot == 0 ? sel : shot == 1 ? SECTOR_GROUND_ZERO : SECTOR_BIOMASS_FACILITY;
-        planet_target(target, &turn, &tilt);
-        planet_render(view, turn, tilt, target, c.captured, opened);
+    /* the chosen sector at the default zoom, two others, from afar (clouds),
+     * up close, and at night (the bases' lights) */
+    static const struct { int sector, zoom; uint32_t time; } shots[] = {
+        { SECTOR_FROZEN_FOREST, PLANET_ZOOM_DEFAULT, 0 }, { SECTOR_GROUND_ZERO, PLANET_ZOOM_DEFAULT, 3000 },
+        { SECTOR_BIOMASS_FACILITY, 3, 0 }, { SECTOR_FROZEN_FOREST, 0, 9000 },
+        { SECTOR_CRATERS, 4, 0 }, { SECTOR_FROZEN_FOREST, 1, 40000 },
+    };
+    for (int shot = 0; shot < (int)(sizeof(shots) / sizeof(shots[0])); shot++) {
+        PlanetView v = { 0, 0, shots[shot].zoom, shots[shot].time, shots[shot].sector, c.captured, opened };
+        planet_target(v.selected, &v.turn, &v.tilt);
+        /* main.c starts the clock in the morning of the chosen sector */
+        v.time += planet_morning(v.turn);
+        planet_render(view, &v);
+        for (int i = 0; i < PLANET_VIEW_W * PLANET_VIEW_H; i++) rgb[i] = planet_palette[view[i]];
+        PlanetMark marks[SECTOR_COUNT];
+        int n = planet_marks(&v, marks);
+        for (int m = 0; m < n; m++) {
+            planet_icon(marks[m].icon, marks[m].selected ? planet_icon_pulse(v.time) : 0, icon);
+            for (int y = 0; y < 16; y++)
+                for (int x = 0; x < 16; x++) {
+                    int px = marks[m].x - 8 + x, py = marks[m].y - 8 + y;
+                    if (icon[y * 16 + x] && px >= 0 && py >= 0 && px < PLANET_VIEW_W && py < PLANET_VIEW_H)
+                        rgb[py * PLANET_VIEW_W + px] = pal[icon[y * 16 + x]];
+                }
+            if (!marks[m].selected) continue;
+            int w = planet_label(sector_defs[v.selected].label, label);
+            int lx = marks[m].x - w / 2, ly = marks[m].y - 8 - 4 - PLANET_LABEL_H;
+            for (int y = 0; y < PLANET_LABEL_H; y++)
+                for (int x = 0; x < w; x++) {
+                    int px = lx + x, py = ly + y;
+                    if (label[y * PLANET_LABEL_W + x] && px >= 0 && py >= 0 && px < PLANET_VIEW_W && py < PLANET_VIEW_H)
+                        rgb[py * PLANET_VIEW_W + px] = pal[label[y * PLANET_LABEL_W + x]];
+                }
+        }
         char name[48];
         snprintf(name, sizeof(name), "preview_planet%d.ppm", shot);
         FILE *pf = fopen(name, "wb");
         if (!pf) return;
-        fprintf(pf, "P6\n256 192\n255\n");
-        for (int y = 0; y < 192; y++)
-            for (int x = 0; x < 256; x++) {
-                int vx = x - PLANET_VIEW_COL * 8, vy = y - PLANET_VIEW_ROW * 8;
-                if (vx >= 0 && vy >= 0 && vx < PLANET_VIEW_W && vy < PLANET_VIEW_H)
-                    put_rgb(pf, pal[view[vy * PLANET_VIEW_W + vx]]);
-                else
-                    put_rgb(pf, pal[space[planet_space_at(x / 8, y / 8)][(y % 8) * 8 + x % 8]]);
-            }
+        fprintf(pf, "P6\n%d %d\n255\n", PLANET_VIEW_W, PLANET_VIEW_H);
+        for (int i = 0; i < PLANET_VIEW_W * PLANET_VIEW_H; i++) put_rgb(pf, rgb[i]);
         fclose(pf);
     }
     FILE *f = fopen("preview_sectors_bottom.txt", "w");
@@ -1545,7 +1567,7 @@ static void campaign_scene(void) {
         else campaign_sector_missing(&c, (SectorId)s, why, sizeof(why));
         fprintf(f, "%d 1 %s  %s\n", 4 + s * 3, open ? "" : "{2}", why);
     }
-    fprintf(f, "21 0  Investigacion comun a todos\n23 0  A: jugar B: volver L/R: girar\n");
+    fprintf(f, "20 0  Investigacion comun a todos\n22 0  A: jugar  B: volver\n23 0  L/R: girar  X/Y: zoom\n");
     fclose(f);
 }
 

@@ -34,7 +34,9 @@ original, que usamos como base y referencia.
 
 ![El nivel 5: el reconstructor tetrativo, un oct con su campo de fuerza, un reign, un corvus disparando su láser y un toxopid y un eclipse enemigos](docs/preview_tier5.png)
 
-![La campaña: el planeta Serpulo arriba, girado hacia Frozen Forest (contorno blanco), y la lista de sectores abajo, con Ground Zero capturado; a la derecha, los cuatro mapas convertidos (Ground Zero, Frozen Forest, The Craters y Biomass Facility) como los muestra el minimapa](docs/preview_campaign.png)
+![La campaña: el planeta Serpulo arriba, girado hacia Frozen Forest (anillo amarillo, con su icono y su nombre), y la lista de sectores abajo, con Ground Zero capturado; a la derecha, los cuatro mapas convertidos (Ground Zero, Frozen Forest, The Craters y Biomass Facility) como los muestra el minimapa](docs/preview_campaign.png)
+
+![El planeta con tres zooms: de lejos, con las nubes y las luces rojas de las bases enemigas en el lado de noche; más cerca, girado hacia Biomass Facility; y de cerca, hacia The Craters, con los iconos de los sectores y el resto en sombra](docs/preview_planet.png)
 
 ![La cinta de plastanio (un muelle de carga, pilas de 10 items en camino y la descarga en una cinta) y dos impulsores de masa: el de la izquierda acaba de disparar su carga al de la derecha, que la reparte](docs/preview_driver.png)
 
@@ -318,15 +320,29 @@ Lo que ya funciona:
     piden sectores.
   - Cada sector se guarda en su archivo (`mindustry-dsi-s1.sav`…): al volver a elegirlo, sigue donde
     estaba. Si cae el núcleo, A lo reinicia sin perder lo investigado.
-  - **El planeta en la pantalla de arriba**, como el `PlanetDialog` del original, con la lista abajo:
-    Serpulo como esfera de hexágonos iluminada, con los colores de `SerpuloPlanetGenerator` (el mismo
-    ruido Simplex de Arc, la tabla de biomas por altura y temperatura, la arena oscura, el agua, la
-    nieve y el hielo de los polos, el musgo y las esporas, y el `mapColor` de cada suelo), la rejilla de
-    sus 272 sectores (`PlanetGrid` de tamaño 3, con los mismos números que `SectorPresets`), el halo
-    morado de la atmósfera y las estrellas. El sector elegido lleva contorno blanco y el planeta gira
-    hasta ponerlo en el centro; los que se pueden jugar, contorno del color del equipo, y los
-    capturados, relleno de ese color. L/R lo giran a mano. `tools/convert_planet.py` lo genera a partir
-    del código del original y la DS lo dibuja por software (no hay sitio para mallas 3D ni sombreadores).
+  - **El planeta en la pantalla de arriba**, a pantalla completa, como el `PlanetDialog` del original,
+    con la lista abajo:
+    - Serpulo como esfera de hexágonos con los colores de `SerpuloPlanetGenerator`: el mismo ruido
+      Simplex de Arc, la tabla de biomas por altura y temperatura, la arena oscura, el agua, la nieve y
+      el hielo de los polos, el musgo y las esporas, y el `mapColor` de cada suelo.
+    - El relieve de la malla (`HexMesh`: la altura de cada esquina, intensidad 0.2).
+    - La luz del sol, que da una vuelta cada 24 minutos (`rotateTime`), como `planet.vert`: luz difusa,
+      el brillo del agua y del hielo (`albedo`) y, en el lado de noche, las luces de las bases.
+    - Las bases enemigas: sus zonas de metal (`metal-floor` y `dark-panel-6` alrededor de la megabase) y
+      sus luces rojas, de los `attackSectors` de `planets/serpulo.json`, `SectorPresets` y
+      `SectorSubmissions`. Al capturar un sector, se encienden alrededor las luces del equipo.
+    - Las dos capas de nubes de `HexSkyMesh`, cada una a su velocidad, el halo de la atmósfera y las
+      estrellas.
+    - Lo de `renderSectors`, con la rejilla de los 272 sectores (`PlanetGrid` de tamaño 3, con los
+      números de `planets/serpulo.json`), que se ve alrededor del sector elegido:
+      - en sombra, los sectores que no se pueden elegir;
+      - un anillo para el sector elegido, que pulsa, y otro para los capturados, los que se pueden
+        jugar (parpadea), los bloqueados y las bases enemigas vecinas;
+      - encima, los iconos de los sectores (`sprites/ui/sectors`) o un candado, y el nombre del elegido.
+    - Zoom con X/Y: de lejos se ven las nubes y se esconden los anillos y los iconos, como en el
+      original. El planeta gira hasta poner en el centro el sector elegido, y L/R lo giran a mano.
+    - `tools/convert_planet.py` lo genera a partir del código del original, con una paleta propia de
+      256 colores. La DS lo dibuja por software, porque no hay sitio para mallas 3D ni sombreadores.
 - **Opciones** (se guardan en `mindustry-dsi.cfg` en la tarjeta): volumen de los efectos, autoguardado,
   jugar con el juego en la pantalla táctil (entonces se construye tocando el mapa y arrastrando, y el
   panel pasa arriba), mostrar los FPS y la velocidad del cursor. Se abren desde el inicio o la pausa.
@@ -394,7 +410,7 @@ Lo que ya funciona:
 | A sobre un impulsor de masa (con el impulsor elegido) | Elegirlo; A sobre otro los enlaza (sobre el mismo enlace, lo quita) |
 | A sobre una fábrica de unidades | Cambiar la unidad que fabrica (el panel muestra cuál y cuánto le falta) |
 | A (tras perder) | Nueva partida en otro mapa (en la campaña, reintentar el sector) |
-| Campaña (menú de inicio) | Cruceta + A, o tocar un sector: jugarlo o seguirlo; L/R giran el planeta; B vuelve |
+| Campaña (menú de inicio) | Cruceta + A, o tocar un sector: jugarlo o seguirlo; L/R giran el planeta; X/Y acercan y alejan; B vuelve |
 | START | Pausa: rama de tecnología, llamar la oleada ahora, guardar, cargar, opciones, salir al menú |
 | Menús | Cruceta + A, o tocar; B vuelve. En las opciones, izquierda/derecha cambia el valor |
 | Tocar el mapa (opción «Juego en táctil») | Construir ahí; arrastrar sigue construyendo; con B pulsado, quitar |
@@ -440,7 +456,7 @@ dsi/
     font.[ch]           GENERADO: la tipografía del juego en celdas de 8x8
     techview.[ch]       pantalla de la rama de tecnología: líneas, nodos, cuadro de información
     planetview.[ch]     el planeta Serpulo de la pantalla de sectores <- PlanetDialog, PlanetRenderer
-    planet_data.c       GENERADO: colores, sectores y textura del planeta
+    planet_data.c       GENERADO: paleta, colores, relieve, luces, sectores, iconos y textura del planeta
     fx.[ch]             explosiones, chispas, destellos, escombros y sonidos a partir de los eventos del mundo
     hud.h               posiciones del HUD de la pantalla inferior (las comparte la vista previa)
     main.c              vídeo de las dos pantallas, entrada, cámara, minimapa, panel y rama de tecnología
@@ -526,11 +542,13 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
   `melting` del Meltdown).
 - El logo del título usa la misma memoria de sprites que las explosiones. Los sprites de la pantalla
   de arriba usan los bancos A y B (256 KB) y el fondo el banco D; aun así no cabe todo de una vez.
-- El planeta se dibuja por software desde una textura de 512x128 (cada hexágono de la malla, de
-  2 a 4 píxeles): sin relieve (la malla del original tiene altura), sin nubes (`HexSkyMesh`), sin las
-  luces de las bases (las zonas de metal de las bases enemigas dependen de sectores generados que
-  aquí no hay), sin iconos ni nombres sobre los sectores, con luz fija desde la cámara y sin zoom.
-  Mientras está abierto, la pantalla de arriba no muestra el mundo.
+- El planeta se dibuja por software desde una textura de 512x128, así que de cerca se ven los píxeles.
+  El relieve solo cambia la luz de cada hexágono, no la silueta. Las nubes son una capa plana por
+  encima, no una malla. La luz se calcula una vez por hexágono. Los anillos y la rejilla se dibujan
+  en píxeles. No hay arcos de lanzamiento ni ataques a sectores. Las luces del equipo solo salen en
+  los cuatro sectores del port, y los 59 sectores con base enemiga no se pueden jugar. Mientras está
+  abierto, la pantalla de arriba no muestra el mundo, y el planeta ocupa la memoria de algunos
+  bloques y de una paleta de los taladros, que se reponen al salir.
 - Campaña: solo los cuatro primeros sectores, sin lanzamientos
   entre sectores, sin producción en segundo plano de los sectores capturados ni ataques a ellos. Los
   mapas reducidos a 64x64 (de 200 a 256 casillas) tienen pasillos más estrechos, y se pierden los

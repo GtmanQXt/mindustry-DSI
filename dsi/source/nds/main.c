@@ -147,6 +147,10 @@ static void draw_options(void);
 static void draw_about(void);
 static void draw_sectors_layer(void);
 static void draw_sectors(void);
+/* what the explosions' VRAM holds: the explosions, the title logo, or the planet's sprites */
+enum { SPRITES_GAME, SPRITES_LOGO, SPRITES_PLANET };
+static void planet_sprites_load(void);
+static void planet_sprites(void);
 static int screens_swapped(void);
 static int shown_screen = -1;     /* the one the console holds now */
 
@@ -628,17 +632,21 @@ static void draw_sprites(void) {
 
     /* the logo and the explosions share their graphics: the menus show only
      * the logo, the game only the explosions */
-    static int logo_loaded;
-    if ((app_state != ST_GAME) != logo_loaded) {
-        logo_loaded = app_state != ST_GAME;
-        if (logo_loaded) {
-            fx_clear();
-            for (int i = 0; i < 4; i++) vram_copy(vram_logo[i], spr_logo[i], 64 * 32);
-        } else {
-            fx_restore_vram();
-        }
+    static int sprite_set = SPRITES_GAME;
+    int want = app_state == ST_GAME ? SPRITES_GAME : app_state == ST_SECTORS ? SPRITES_PLANET : SPRITES_LOGO;
+    if (want != sprite_set) {
+        if (sprite_set == SPRITES_GAME) fx_clear();
+        if (want == SPRITES_GAME) fx_restore_vram();
+        else if (want == SPRITES_LOGO) for (int i = 0; i < 4; i++) vram_copy(vram_logo[i], spr_logo[i], 64 * 32);
+        else planet_sprites_load();
+        sprite_set = want;
     }
-    if (app_state == ST_SECTORS) return;   /* only the planet */
+    if (app_state == ST_SECTORS) {
+        /* the planet's icons and the chosen sector's name */
+        sprite_id = 0;
+        planet_sprites();
+        return;
+    }
     if (app_state != ST_GAME) {
         /* the title: the Mindustry logo over the world */
         for (int i = 0; i < 4; i++)
@@ -1927,22 +1935,46 @@ static void enter_game(void) {
 static int sector_sel;
 
 /* The planet on the top screen (planetview.c). While the sector list is
- * open the world is not drawn: BG0 shows the planet, drawn in software
- * into the block set's free slots (their cache is emptied, draw_map fills
- * it again afterwards), and BG1/BG2 are hidden. */
-#define PLANET_TILE0 (GFX_BLOCK_SLOT0 * 4)   /* space tiles, then the view */
-#define PLANET_VIEW_TILES (PLANET_VIEW_W / 8 * (PLANET_VIEW_H / 8))
-_Static_assert(PLANET_SPACE_TILES + PLANET_VIEW_TILES <= GFX_BLOCK_SLOTS * 4,
-               "the planet does not fit in the block set's free slots");
-static int planet_turn, planet_tilt, planet_turn_to, planet_tilt_to;
+ * open the world is not drawn: BG0 shows the planet over the whole screen,
+ * drawn in software into the block set past its first 64 gfx (the rest of
+ * the fixed block gfx and the virtual gfx' slots, put back on leaving), in
+ * an extended palette of its own (one of the drills' item palettes, put
+ * back too); BG1-BG3 are hidden. The icons and the chosen sector's name are
+ * sprites in the logo's VRAM. */
+#define PLANET_TILE0 256    /* in the block set: past gfx 64 */
+#define PLANET_PAL 1        /* the extended palette it borrows */
+#define PLANET_TILES (PLANET_VIEW_W / 8 * (PLANET_VIEW_H / 8))
+_Static_assert(PLANET_TILE0 + PLANET_TILES <= 1024, "the planet does not fit in the block set");
+_Static_assert(PLANET_TILE0 <= GFX_FLOOR_SET * 4, "the planet would cover the fixed block gfx it keeps");
+static int planet_turn, planet_tilt, planet_turn_to, planet_tilt_to, planet_zoom = PLANET_ZOOM_DEFAULT;
 static int planet_dirty, planet_pending;
+static uint32_t planet_time;
 static u8 planet_fb[PLANET_VIEW_W * PLANET_VIEW_H];
 static u8 planet_tile_buf[PLANET_VIEW_W * PLANET_VIEW_H] __attribute__((aligned(4)));
+static uint8_t planet_open[SECTOR_COUNT];
+
+static void planet_view(PlanetView *v) {
+    for (int s = 0; s < SECTOR_COUNT; s++) planet_open[s] = (uint8_t)campaign_sector_open(&campaign, (SectorId)s);
+    v->turn = planet_turn;
+    v->tilt = planet_tilt;
+    v->zoom = planet_zoom;
+    v->time = planet_time;
+    v->selected = sector_sel;
+    v->captured = campaign.captured;
+    v->open = planet_open;
+}
 
 static void planet_aim(void) {
     planet_target(sector_sel, &planet_turn_to, &planet_tilt_to);
     if (planet_tilt_to > PLANET_TURN / 2) planet_tilt_to -= PLANET_TURN;   /* signed tilt */
     planet_dirty = 1;
+}
+
+/* one of BG0's extended palettes (VRAM E is the CPU's while it is written) */
+static void set_ext_palette(int n, const u16 *p) {
+    vramSetBankE(VRAM_E_LCD);
+    dmaCopy(p, VRAM_E_EXT_PALETTE[0][n], 256 * 2);
+    vramSetBankE(VRAM_E_BG_EXT_PALETTE);
 }
 
 static void planet_enter(void) {
@@ -1951,53 +1983,59 @@ static void planet_enter(void) {
         planet_init(pal);
         ready = 1;
     }
-    static u8 space[64] __attribute__((aligned(4)));
-    for (int k = 0; k < PLANET_SPACE_TILES; k++) {
-        planet_space_tile(k, space);
-        vram_copy(bg_tiles + (PLANET_TILE0 + k) * 32, space, 64);
-    }
-    /* the virtual gfx in those slots are gone */
-    memset(virt_slot, 0, sizeof(virt_slot));
-    memset(slot_gfx, 0, sizeof(slot_gfx));
-    memset(slot_stamp, 0, sizeof(slot_stamp));
+    set_ext_palette(PLANET_PAL, planet_palette);
     for (int row = 0; row < 24; row++)
-        for (int col = 0; col < 32; col++) {
-            int vx = col - PLANET_VIEW_COL, vy = row - PLANET_VIEW_ROW, t;
-            if (vx >= 0 && vy >= 0 && vx < PLANET_VIEW_W / 8 && vy < PLANET_VIEW_H / 8)
-                t = PLANET_TILE0 + PLANET_SPACE_TILES + vy * (PLANET_VIEW_W / 8) + vx;
-            else
-                t = PLANET_TILE0 + planet_space_at(col, row);
-            map_block[map_index(col, row)] = (u16)t;
-        }
+        for (int col = 0; col < 32; col++)
+            map_block[map_index(col, row)] = (u16)(GFX_PAL(PLANET_PAL) | (PLANET_TILE0 + row * 32 + col));
     bgSetScroll(bg_block, 0, 0);
     bgHide(bg_floor);
     bgHide(bg_decal);
+    bgHide(bg_ui);
     planet_aim();
     planet_turn = planet_turn_to;
     planet_tilt = planet_tilt_to;
+    /* the sun rises over the chosen sector */
+    planet_time = planet_morning(planet_turn);
+    planet_pending = 0;
 }
 
 static void planet_leave(void) {
+    /* the fixed block gfx and the item palette under the planet, back */
+    vram_copy(bg_tiles + PLANET_TILE0 * 32, tiles + PLANET_TILE0 / 4 * GFX_BYTES,
+              (GFX_FLOOR_SET - PLANET_TILE0 / 4) * GFX_BYTES);
+    static u16 ext[256];
+    gfx_ext_palette_main(ext, PLANET_PAL);
+    set_ext_palette(PLANET_PAL, ext);
+    /* the virtual gfx in their slots are gone; the animations go in again */
+    memset(virt_slot, 0, sizeof(virt_slot));
+    memset(slot_gfx, 0, sizeof(slot_gfx));
+    memset(slot_stamp, 0, sizeof(slot_stamp));
+    conveyor_frame = ticonveyor_frame = drill_frame = -1;
     bgShow(bg_floor);
     bgShow(bg_decal);
+    bgShow(bg_ui);
 }
 
 /* in vblank: the last frame drawn goes to VRAM */
 static void planet_vblank(void) {
     if (!planet_pending) return;
-    dmaCopy(planet_tile_buf, bg_tiles + (PLANET_TILE0 + PLANET_SPACE_TILES) * 32, sizeof(planet_tile_buf));
+    dmaCopy(planet_tile_buf, bg_tiles + PLANET_TILE0 * 32, sizeof(planet_tile_buf));
     planet_pending = 0;
 }
 
-/* turns the planet toward the chosen sector (L/R turn it by hand) and
- * draws it when it moved */
-static void planet_update(u32 held) {
+/* turns the planet toward the chosen sector (L/R turn it by hand, X/Y
+ * zoom) and draws it when it moved, and every few frames for the sun, the
+ * clouds and the pulses */
+static void planet_update(u32 held, u32 down) {
+    planet_time++;
     if (held & (KEY_L | KEY_R)) {
-        int d = held & KEY_L ? -48 : 48;
+        int d = (held & KEY_L ? -48 : 48) * planet_zoom_radius[PLANET_ZOOM_DEFAULT] / planet_zoom_radius[planet_zoom];
         planet_turn = (planet_turn + d) & (PLANET_TURN - 1);
         planet_turn_to = planet_turn;
         planet_dirty = 1;
     }
+    if ((down & KEY_X) && planet_zoom < PLANET_ZOOMS - 1) { planet_zoom++; planet_dirty = 1; }
+    if ((down & KEY_Y) && planet_zoom > 0) { planet_zoom--; planet_dirty = 1; }
     int dt = ((planet_turn_to - planet_turn + PLANET_TURN / 2) & (PLANET_TURN - 1)) - PLANET_TURN / 2;
     int dl = planet_tilt_to - planet_tilt;
     if (dt || dl) {
@@ -2005,14 +2043,76 @@ static void planet_update(u32 held) {
         planet_tilt += dl / 6 ? dl / 6 : dl;
         planet_dirty = 1;
     }
+    if (planet_time % 4 == 0) planet_dirty = 1;
     if (!planet_dirty || planet_pending) return;
-    uint8_t open[SECTOR_COUNT];
-    for (int s = 0; s < SECTOR_COUNT; s++) open[s] = (uint8_t)campaign_sector_open(&campaign, (SectorId)s);
-    planet_render(planet_fb, planet_turn, planet_tilt, sector_sel, campaign.captured, open);
+    PlanetView v;
+    planet_view(&v);
+    planet_render(planet_fb, &v);
     planet_to_tiles(planet_fb, planet_tile_buf);
     DC_FlushRange(planet_tile_buf, sizeof(planet_tile_buf));
     planet_pending = 1;
     planet_dirty = 0;
+}
+
+/* The sprites over the planet: icons in vram_logo[3] (one 16x16 each: the
+ * sectors', the lock, then the chosen one's, pulsing), the chosen sector's
+ * name in vram_logo[0..2] (three 64x32, the top 16 rows). */
+#define ICON_SLOT(k) (vram_logo[3] + (k) * 128)
+#define ICON_PULSING PLANET_ICONS
+static int label_shown = -1, pulse_shown = -1;
+
+static void planet_sprites_load(void) {
+    static u8 px[256], tiled[256];
+    for (int k = 0; k < PLANET_ICONS; k++) {
+        planet_icon(k, 0, px);
+        planet_sprite_tiles(px, 16, 16, tiled);
+        vram_copy(ICON_SLOT(k), tiled, 256);
+    }
+    label_shown = pulse_shown = -1;
+}
+
+static void planet_sprites(void) {
+    PlanetView v;
+    planet_view(&v);
+    PlanetMark marks[SECTOR_COUNT];
+    int n = planet_marks(&v, marks);
+    static u8 px[PLANET_LABEL_W * PLANET_LABEL_H], part[64 * 32], tiled[64 * 32];
+    static int label_w;
+    if (label_shown != sector_sel) {
+        label_w = planet_label(sector_defs[sector_sel].label, px);
+        for (int j = 0; j < 3; j++) {
+            memset(part, 0, sizeof(part));
+            for (int y = 0; y < PLANET_LABEL_H; y++) memcpy(part + y * 64, px + y * PLANET_LABEL_W + j * 64, 64);
+            planet_sprite_tiles(part, 64, 32, tiled);
+            vram_copy(vram_logo[j], tiled, sizeof(tiled));
+        }
+        label_shown = sector_sel;
+    }
+    for (int m = 0; m < n && sprite_id < 124; m++) {
+        int slot = marks[m].icon;
+        if (marks[m].selected) {
+            /* white to Pal.accent and back */
+            int step = planet_icon_pulse(planet_time) / 32, key = step * PLANET_ICONS + marks[m].icon;
+            if (key != pulse_shown) {
+                static u8 icon[256], icon_tiled[256];
+                planet_icon(marks[m].icon, step * 32, icon);
+                planet_sprite_tiles(icon, 16, 16, icon_tiled);
+                vram_copy(ICON_SLOT(ICON_PULSING), icon_tiled, 256);
+                pulse_shown = key;
+            }
+            slot = ICON_PULSING;
+            /* the name over it, in the screen */
+            int lx = marks[m].x - label_w / 2, ly = marks[m].y - 8 - 4 - PLANET_LABEL_H;
+            if (lx < 2) lx = 2;
+            if (lx + label_w > PLANET_VIEW_W - 2) lx = PLANET_VIEW_W - 2 - label_w;
+            if (ly < 2) ly = marks[m].y + 8 + 4;
+            for (int j = 0; j * 64 < label_w; j++)
+                oamSet(&oamMain, sprite_id++, lx + j * 64, ly, 0, 0, SpriteSize_64x32, SpriteColorFormat_256Color,
+                       vram_logo[j], -1, false, false, false, false, false);
+        }
+        oamSet(&oamMain, sprite_id++, marks[m].x - 8, marks[m].y - 8, 0, 0, SpriteSize_16x16,
+               SpriteColorFormat_256Color, ICON_SLOT(slot), -1, false, false, false, false, false);
+    }
 }
 
 static void open_sectors(void) {
@@ -2050,11 +2150,12 @@ static void draw_sectors(void) {
         cell(row + 1, 1, 30, buf);
         line(row + 2, "");
     }
-    for (int r = SECTOR_ROW + SECTOR_COUNT * 3; r < 21; r++) line(r, "");
-    line(21, " Investigacion comun a todos");
+    for (int r = SECTOR_ROW + SECTOR_COUNT * 3; r < 20; r++) line(r, "");
+    line(20, " Investigacion comun a todos");
     snprintf(buf, sizeof(buf), " %s", message);
-    line(22, buf);
-    line(23, " A: jugar B: volver L/R: girar");
+    line(21, buf);
+    line(22, " A: jugar  B: volver");
+    line(23, " L/R: girar  X/Y: zoom");
 }
 
 /* plays sector s: its game in memory or on the card, or a new one */
@@ -2440,7 +2541,6 @@ int main(int argc, char *argv[]) {
         swiWaitForVBlank();
         apply_screens();
         /* VRAM/OAM writes right after vblank to avoid tearing */
-        animate_tiles();
         /* the planet while choosing a sector, otherwise the world */
         static int planet_shown;
         if ((app_state == ST_SECTORS) != planet_shown) {
@@ -2449,7 +2549,10 @@ int main(int argc, char *argv[]) {
             else planet_leave();
         }
         if (planet_shown) planet_vblank();
-        else draw_map();
+        else {
+            animate_tiles();   /* not under the planet: they share the block set */
+            draw_map();
+        }
         draw_strip();
         bgUpdate();
         oamUpdate(&oamMain);
@@ -2457,7 +2560,7 @@ int main(int argc, char *argv[]) {
         if (!tech_open) update_minimap();
 
         if (!handle_input()) break;
-        if (app_state == ST_SECTORS) planet_update(keysHeld());
+        if (app_state == ST_SECTORS) planet_update(keysHeld(), keysDown());
         if (app_state == ST_GAME && !paused && !sim_paused && !tech_open) {
             /* the ship follows the cursor and mines the ore under it */
             world_player_goal(&world, cur_x, cur_y);
