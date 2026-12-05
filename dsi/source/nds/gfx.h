@@ -89,6 +89,9 @@ enum {
 _Static_assert(GFX_COUNT < 4096, "gfx numbers have 12 bits");
 
 #define GFX_PAL(n)    ((n) << 12)
+/* the extended palette of construction sites (a block no drill mines) */
+#define GFX_PAL_GHOST 15
+#define GFX_EXT_PALS  16
 #define GFX_ID(g)     ((g) & 0xfff)
 #define GFX_PAL_OF(g) (((g) >> 12) & 15)
 
@@ -137,7 +140,8 @@ enum {
 /* Fill `pal` (256 BGR15 entries) with the shared palette. */
 void gfx_palette(uint16_t *pal);
 /* Extended palettes: on the top screen's block layer, palette n is the
- * shared one with the marker colour turned into item n's (drills); on the
+ * shared one with the marker colour turned into item n's (drills), and
+ * GFX_PAL_GHOST the plan look of construction sites; on the
  * bottom screen, palette ICON_* colours a toolbar icon (locked: darker;
  * selected: on the lighter button colour). */
 void gfx_ext_palette_main(uint16_t *pal, int item);

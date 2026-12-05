@@ -251,7 +251,8 @@ BEAMS = [("ffffff", "a9d8ff", 1, 3),   # arc: LightningBulletType, Pal.lancerLas
          ("ffffff", "98ffa9", 1, 3),   # pulsar: LightningBulletType, Pal.heal
          ("ffffff", "ff9c5a", 4, 9),   # meltdown: ContinuousLaserBulletType, white inside ff9c5a / ec7458
          ("ffffff", "f3e979", 1, 4),   # foreshadow: RailBulletType (its trail)
-         ("ffffff", "98ffa9", 1, 3)]   # repair point: laserTopColor inside laserColor (like the pulsar's)
+         ("ffffff", "98ffa9", 1, 3),   # repair point: laserTopColor inside laserColor (like the pulsar's)
+         ("ffffff", "ffd37f", 1, 2)]   # builders: Pal.accent (like the segment's)
 BULLET_PX = 16
 
 # Reserved palette entries used by code-drawn graphics (cursor).

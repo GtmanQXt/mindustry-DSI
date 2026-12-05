@@ -22,6 +22,8 @@ original, que usamos como base y referencia.
 
 ![Unidades: fábrica terrestre, aérea y reconstructores, todas las unidades nuestras (naranja) y del enemigo (rojo), y los rayos de sap, láser curativo y relámpago curativo](docs/preview_units.png)
 
+![El sistema de construcción: obras a medias que se llenan de abajo arriba (lo que falta, en color de plano), la nave y un poly construyendo con su rayo, y un muro desmontándose](docs/preview_construct.png)
+
 ![Más bloques de Serpulo: distribuidor, cintas blindada y de fase, taladro explosivo sobre torio, reactor de impacto caliente, multiprensa, cúpula de sobrecarga, diodos entre baterías y el punto y la torreta de reparación curando a dos daggers](docs/preview_serpulo2.png)
 
 ![Las torretas 4x4: Spectre (balas de torio), Meltdown (láser continuo, enfriado con agua) y Foreshadow (raíl) contra unidades grandes](docs/preview_turrets4.png)
@@ -135,6 +137,25 @@ Lo que ya funciona:
   pirotita, metavidrio, chatarra (vetas nuevas), esporas, compuesto explosivo y aleación sobrecargada.
   Cadenas de producción: carbón → prensa → grafito, carbón + arena + energía → silicio,
   titanio → plastanio, torio + arena → tejido de fase y carbón + plomo + arena → pirotita.
+- **Construcción** (fase 6), como `ConstructBlock` y `BuilderComp` del original:
+  - Al colocar un bloque aparece una **obra** («Construyendo», 10 de vida) que tu nave alpha construye
+    desde cerca (alcance de 220 unidades, como `buildingRange`) a su velocidad del original (`buildSpeed`
+    0,5), con un rayo amarillo.
+  - Cada bloque tarda su `buildTime`: la suma de `Item.cost` × cantidad de sus materiales (los muros ×6,
+    el enrutador ×4, el cruce, los clasificadores, las compuertas y el distribuidor ×3). Una Duo tarda
+    35 ticks; un reactor de torio, 25 segundos.
+  - Los materiales **se pagan poco a poco** mientras avanza la obra. Se puede colocar sin tenerlos: la
+    obra espera, y la nave pasa a otra que sí pueda avanzar (`shouldSkip`). Las obras fuera de su alcance
+    esperan a que se acerque.
+  - **Quitar** un bloque lo **desmonta** con el mismo tiempo y devuelve la mitad
+    (`deconstructRefundMultiplier`); en una obra a medias, deshace el trabajo y devuelve la mitad de lo pagado.
+  - La obra se dibuja como el bloque en color de plano y se va llenando **de abajo arriba**, fila a fila
+    (el original lo hace píxel a píxel con un shader). El bloque terminado conserva la fracción de vida
+    de la obra.
+  - Los **poly** ayudan con la obra de la nave (`BuilderAI`) o construyen solos la primera de la lista, y
+    con la lista vacía vuelven a levantar lo que destruyó el enemigo. Si el enemigo destruye una obra, la
+    apuntan para reconstruirla.
+  - Hasta 64 obras a la vez.
 - **Combate**:
   - Oleadas cada 2 minutos (la primera a los 4). Qué sale, cuántos y con cuánto escudo sigue los grupos
     de `Waves.java` del original para las unidades que hay:
@@ -152,7 +173,7 @@ Lo que ya funciona:
   - **Tus unidades** (de las fábricas): las de tierra y las aéreas de combate van hacia el punto de
     aparición enemigo y esperan fuera de la zona de caída (la oleada mata lo que haya dentro), luchando
     con lo que se acerque. El **mono** mina cobre o plomo (lo que menos tenga el núcleo) y lo lleva al
-    núcleo; el **poly** reconstruye lo que el enemigo te destruye (si hay materiales) y el **mega**
+    núcleo; el **poly** construye contigo y reconstruye lo que el enemigo te destruye y el **mega**
     repara edificios dañados. Las balas de nova, poly y mega curan nuestros edificios al tocarlos.
   - **Tu nave alpha** (`UnitTypes.alpha`, 150 de vida): sale del núcleo y vuela hacia el cursor.
     - Dispara sola al enemigo más cercano, como con los controles de móvil del original.
@@ -256,9 +277,9 @@ Lo que ya funciona:
 | Tocar ▶ en el recuadro de oleada | Llamar la siguiente oleada ya |
 | Tocar el botón del árbol | Abrir el árbol: arrástralo, toca un nodo para ver qué pide y «Investigar» para pagarlo; la cruceta y A también sirven; B o «Atrás» vuelve |
 | Cruceta | Mover el cursor (tu nave lo sigue y mina el mineral que haya debajo) |
-| A | Construir el bloque elegido (el taladro 2x2 se coloca desde la esquina superior izquierda) |
+| A | Poner una obra del bloque elegido; tu nave la construye (el taladro 2x2 se coloca desde la esquina superior izquierda) |
 | Mantener A + cruceta | Tender cintas siguiendo el cursor |
-| B (o mantener B + cruceta) | Quitar bloques (devuelve el 50 %) |
+| B (o mantener B + cruceta) | Desmontar bloques (devuelve el 50 %) o deshacer obras |
 | L / R | Rotar |
 | X / Y | Bloque siguiente / anterior (pasa de una categoría a otra) |
 | SELECT | Cambiar el item del clasificador |
@@ -358,15 +379,14 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 - El guardado copia esa estructura tal cual (con cabecera y suma de comprobación), en vez del formato
   por bloques de `SaveIO`; sirve solo para la misma versión del juego, no para mapas del original.
 - Cada casilla de cinta lleva un solo item, no una cola de hasta 4.
-- La nave alpha no construye: los bloques aparecen al instante, como hasta ahora. Tampoco tiene el
-  autoguiado (`homingPower`) de sus balas.
+- La nave alpha no tiene el autoguiado (`homingPower`) de sus balas. Las obras se crean al colocar (en el
+  original el plan solo se vuelve obra cuando la nave llega a él) y no hay cola de planes fuera de ellas.
 - Las unidades no tienen animación de piernas; las de patas (atrax, spiroct) usan otro campo de rutas
   en vez de patas de verdad. No se ve la unidad dentro de la fábrica, solo el porcentaje en el panel.
 - No hay unidades navales ni de los niveles 4 y 5; de `Waves.java` faltan los grupos de esas unidades y
   los efectos de estado (`overdrive`, `boss`).
 - El láser del quasar y el relámpago del pulsar solo dañan enemigos (no curan edificios), y las
   unidades no tienen órdenes: siempre hacen lo de su IA por defecto.
-- El poly reconstruye sin dron de construcción visible: el bloque aparece al terminar su tiempo.
 - El cruce guarda un item por dirección (el original, hasta 6) y tarda lo mismo que una casilla de cinta.
 - El taladro no tiene calentamiento (`warmup`): trabaja a velocidad completa desde el principio.
 - Los nodos de energía se enlazan solos con lo que tienen al alcance (no se eligen los enlaces a mano)

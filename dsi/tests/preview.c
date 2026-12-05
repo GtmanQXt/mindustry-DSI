@@ -1207,6 +1207,65 @@ static void serpulo2_scene(void) {
     render(0, 0, "preview_serpulo2.ppm");
 }
 
+/* the construction system: sites at several stages, the ship and a poly
+ * building, a wall being taken down */
+static void stage(int x, int y, int steps) {
+    while (steps-- > 0) world_build_step(&w, x, y, 100);
+}
+
+static void construct_scene(void) {
+    memset(&w, 0, sizeof(w));
+    w.core_x = 2; w.core_y = 15;
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++) {
+            Tile *t = world_tile(&w, 2 + dx, 15 + dy);
+            t->block = BLOCK_CORE;
+            t->part = (uint8_t)((dy + 1) * 3 + dx + 1);
+        }
+    world_tile(&w, 1, 14)->health = block_defs[BLOCK_CORE].health;
+    for (int y = 0; y < WORLD_H; y++)
+        for (int x = 0; x < WORLD_W; x++)
+            world_tile(&w, x, y)->floor = (uint8_t)((x * 3 + y * 7) % 11 == 0 ? FLOOR_DARKSAND : FLOOR_STONE);
+    for (int y = 2; y < 5; y++)
+        for (int x = 15; x < 18; x++) world_tile(&w, x, y)->ore = ORE_TITANIUM;
+    w.wave_timer = 1 << 30;
+    w.flow_dirty = 1;
+    w.mine_x = w.mine_y = -1;
+    w.respawn_timer = 0;
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 9000;
+    /* a belt: the first pieces built, the rest still plans */
+    for (int x = 4; x < 13; x++) world_plan_build(&w, BLOCK_CONVEYOR, x, 15, 0, 0);
+    for (int x = 4; x < 8; x++) stage(x, 15, 1000);
+    world_plan_build(&w, BLOCK_LASER_DRILL, 15, 2, 0, 0);
+    stage(15, 2, 50);
+    world_plan_build(&w, BLOCK_THORIUM_REACTOR, 9, 2, 0, 0);
+    stage(9, 2, 500);
+    world_plan_build(&w, BLOCK_SALVO, 5, 3, 0, 0);
+    stage(5, 3, 100);
+    world_plan_build(&w, BLOCK_GROUND_FACTORY, 19, 9, 0, 0);
+    stage(19, 9, 120);
+    world_plan_build(&w, BLOCK_DUO, 13, 9, 0, 0);
+    world_plan_build(&w, BLOCK_KILN, 9, 9, 0, 0);
+    stage(9, 9, 40);
+    /* a wall coming down */
+    world_place(&w, BLOCK_TITANIUM_WALL_LARGE, 5, 9, 0);
+    world_plan_remove(&w, 5, 9);
+    stage(5, 9, 80);
+    world_update(&w);   /* the ship leaves the core */
+    Unit *p = &w.units[PLAYER_UNIT];
+    p->x = 12 * SUB_PER_TILE; p->y = 12 * SUB_PER_TILE;
+    world_player_goal(&w, 12, 12);
+    combat_spawn_unit(&w, UNIT_POLY, 18 * SUB_PER_TILE, 6 * SUB_PER_TILE, 0);
+    nrubble = 0;
+    memset(pfx, 0, sizeof(pfx));
+    memset(pbeam, 0, sizeof(pbeam));
+    for (int i = 0; i < 13; i++) { world_update(&w); fx_step(); }
+    int b, pct, br;
+    world_construct_info(&w, 13, 9, &b, &pct, &br);
+    printf("construccion: obras en la lista %d, Duo al %d%%\n", w.plan_count, pct);
+    render(0, 0, "preview_construct.ppm");
+}
+
 int main(void) {
     world_generate(&w, 0x4d494e44u);
     gfx_palette(pal);
@@ -1333,6 +1392,7 @@ int main(void) {
     units_scene();
     turrets4_scene();
     serpulo2_scene();
+    construct_scene();
     printf("preview.ppm y preview_blocks.ppm escritos; nucleo: cobre %u, plomo %u, grafito %u\n",
            (unsigned)w.core_items[ITEM_COPPER], (unsigned)w.core_items[ITEM_LEAD],
            (unsigned)w.core_items[ITEM_GRAPHITE]);

@@ -53,6 +53,7 @@ typedef struct {
 /* Duo: `rot` is the turret head angle (binary degrees, 64 = up). */
 
 #define MAX_UNITS   96
+#define MAX_PLANS   64      /* construction sites at once */
 #define MAX_BULLETS 128
 
 typedef struct {
@@ -177,8 +178,12 @@ typedef struct {
      * (TeamData.plans), the oldest first */
     struct { int8_t x, y; uint8_t block, rot; } rebuild[MAX_REBUILD];
     uint8_t rebuild_count;
+    /* construction sites (origin tiles) in the order the builders take
+     * them (Builder.plans): the ship builds the first one in its range */
+    struct { int8_t x, y; } plans[MAX_PLANS];
+    uint8_t plan_count;
     /* zero in old saves: room for later additions without a new layout */
-    uint8_t reserved[2040];
+    uint8_t reserved[2040 - 2 * MAX_PLANS - 1];
 } World;
 
 void world_generate(World *w, uint32_t seed);
@@ -204,6 +209,29 @@ ItemId world_drill_ore_tier(const World *w, int x, int y, int size, int tier, in
 BuildResult world_can_place(const World *w, BlockId block, int x, int y);
 BuildResult world_place(World *w, BlockId block, int x, int y, int rot);
 BuildResult world_remove(World *w, int x, int y);
+
+/* The construction system (ConstructBlock, BuilderComp): the player's
+ * placements become construction sites that builder units finish over
+ * time, paying the items as the work goes on; removing a block takes it
+ * down the same way and gives back half. world_place / world_remove above
+ * are instant (map setup, tests).
+ *   world_can_plan: like world_can_place, but the core need not have the
+ *   items yet (the site waits for them)
+ *   world_plan_build: puts a site there (config: the sorter's filter)
+ *   world_plan_remove: takes the block down; on a site being built, the
+ *   work goes back and the items paid come back (half) */
+BuildResult world_can_plan(const World *w, BlockId block, int x, int y);
+BuildResult world_plan_build(World *w, BlockId block, int x, int y, int rot, int config);
+BuildResult world_plan_remove(World *w, int x, int y);
+/* One tick of work on the site covering (x,y) by a builder with
+ * buildSpeed `speed` (x100). Returns 0 when it cannot go on (no items, no
+ * site), 1 while it works, 2 when it is finished. */
+int world_build_step(World *w, int x, int y, int speed);
+/* the site covering (x,y): its block, progress 0..100 and whether it is
+ * being taken down; 0 when there is no site */
+int world_construct_info(const World *w, int x, int y, int *block, int *percent, int *breaking);
+/* the site the ship works on (origin), 0 if none */
+int world_build_current(const World *w, int *x, int *y);
 void world_rotate(World *w, int x, int y, int rot);
 
 /* Set the item a sorter lets through (ITEM_NONE: send everything aside),
@@ -324,7 +352,8 @@ typedef enum {
     EV_WAVE,             /* a wave arrived */
     EV_BEAM,             /* a line from (x, y) to (x2, y2), arg = BeamKind */
     EV_HEAL,             /* a mender healed around it, arg = its size */
-    EV_UNIT_CREATED      /* a factory or reconstructor let a unit out, arg = UnitTypeId */
+    EV_UNIT_CREATED,     /* a factory or reconstructor let a unit out, arg = UnitTypeId */
+    EV_BUILT             /* a site was finished (arg = size) or taken down (arg2 = 1) */
 } EventType;
 
 typedef struct {
@@ -342,6 +371,7 @@ typedef enum { BEAM_LIGHTNING = 0, BEAM_LASER, BEAM_SHRAPNEL, BEAM_TRACTOR, BEAM
                BEAM_MELTDOWN,       /* ContinuousLaserBulletType, drawn again every 5 ticks */
                BEAM_RAIL,           /* foreshadow: RailBulletType */
                BEAM_REPAIR,         /* repair point / turret: RepairTurret's beam */
+               BEAM_BUILD,          /* a builder at work (Drawf.buildBeam, Pal.accent) */
                BEAM_KINDS } BeamKind;
 
 #define MAX_EVENTS 128

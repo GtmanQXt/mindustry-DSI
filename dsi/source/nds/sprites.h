@@ -270,7 +270,7 @@ extern const uint8_t spr_turret_base4[16][256];
 extern const uint8_t spr_spawn[256];
 extern const uint8_t spr_heads32[13][1024];
 extern const uint8_t spr_heads64[7][4096];
-extern const uint8_t spr_beams[11][1024];
+extern const uint8_t spr_beams[12][1024];
 extern const uint8_t spr_units32[12][1024];
 extern const uint8_t spr_units64[4][4096];
 extern const uint8_t spr_bullets[46][256];

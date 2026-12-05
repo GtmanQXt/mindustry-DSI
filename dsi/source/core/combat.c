@@ -1424,50 +1424,50 @@ static void miner_update(World *w, Unit *u) {
     if (++u->amount >= def->item_capacity) u->state = 1;
 }
 
-/* Block.buildCost: 20 + the cost of its items (Item.cost) */
-static int32_t build_cost(int block) {
-    int32_t c = 200;   /* x10 */
-    for (int i = 0; i < ITEM_COUNT; i++) c += block_defs[block].cost[i] * item_research_weight[i];
-    return c;
-}
-
 static void drop_plan(World *w) {
     memmove(&w->rebuild[0], &w->rebuild[1], (size_t)(w->rebuild_count - 1) * sizeof(w->rebuild[0]));
     w->rebuild_count--;
 }
 
-/* BuilderAI with the rebuild command: builds again what the enemy
- * destroyed, the oldest first, while the core has the items; otherwise it
- * stays by the core. It shoots enemies in range meanwhile. */
+/* BuilderAI: helps the ship with the site it works on (or takes the first
+ * site), building it with its own buildSpeed; with no sites, RebuildAI:
+ * puts back what the enemy destroyed, the oldest first. Otherwise it stays
+ * by the core. It shoots enemies in range meanwhile. */
 static void builder_update(World *w, Unit *u) {
     const UnitDef *def = &unit_defs[u->type];
-    while (w->rebuild_count > 0) {
-        int bx = w->rebuild[0].x, by = w->rebuild[0].y, block = w->rebuild[0].block;
-        BuildResult r = world_can_place(w, (BlockId)block, bx, by);
-        if (r == BUILD_OK || r == BUILD_NO_RESOURCES || r == BUILD_LIMIT) break;
-        drop_plan(w);   /* something else is there now */
-        u->timer = 0;
-    }
-    if (!w->rebuild_count) {
-        fly_to(u, core_cx(w), core_cy(w), WU(50));
-        u->timer = 0;
+    int px, py;
+    int has = world_build_current(w, &px, &py);
+    if (!has && w->plan_count) { px = w->plans[0].x; py = w->plans[0].y; has = 1; }
+    if (!has) {
+        while (w->rebuild_count > 0) {
+            BuildResult r = world_can_plan(w, (BlockId)w->rebuild[0].block, w->rebuild[0].x, w->rebuild[0].y);
+            if (r == BUILD_OK || r == BUILD_LIMIT) break;
+            drop_plan(w);   /* something else is there now */
+        }
+        if (!w->rebuild_count) {
+            fly_to(u, core_cx(w), core_cy(w), WU(50));
+            support_shoot(w, u);
+            if (u->target_unit < 0) face_motion(u);
+            return;
+        }
+        int size = block_defs[w->rebuild[0].block].size;
+        int32_t cx = w->rebuild[0].x * SUB_PER_TILE + size * HALF_TILE, cy = w->rebuild[0].y * SUB_PER_TILE + size * HALF_TILE;
+        fly_to(u, cx, cy, WU(40));
         support_shoot(w, u);
         if (u->target_unit < 0) face_motion(u);
+        if (dist2(u->x, u->y, cx, cy) <= BUILD_RANGE * BUILD_RANGE &&
+            world_plan_build(w, (BlockId)w->rebuild[0].block, w->rebuild[0].x, w->rebuild[0].y, w->rebuild[0].rot, 0) == BUILD_OK)
+            drop_plan(w);
         return;
     }
-    int block = w->rebuild[0].block, size = block_defs[block].size;
-    int32_t cx = w->rebuild[0].x * SUB_PER_TILE + size * HALF_TILE, cy = w->rebuild[0].y * SUB_PER_TILE + size * HALF_TILE;
+    int size = block_defs[world_tile(w, px, py)->block].size;
+    int32_t cx = px * SUB_PER_TILE + size * HALF_TILE, cy = py * SUB_PER_TILE + size * HALF_TILE;
     fly_to(u, cx, cy, WU(40));
     support_shoot(w, u);
     if (u->target_unit < 0) u->angle = turn_towards(u->angle, angle_to(u->x, u->y, cx, cy), def->rotate_speed);
-    if (dist2(u->x, u->y, cx, cy) > WU(80) * WU(80)) return;
-    /* progress: buildSpeed per tick out of buildCost */
-    if ((int32_t)u->timer * def->build_speed < build_cost(block) * 10) { u->timer++; return; }
-    if (world_place(w, (BlockId)block, w->rebuild[0].x, w->rebuild[0].y, w->rebuild[0].rot) == BUILD_OK) {
-        world_emit(EV_HEAL, cx, cy, size, 0);
-        drop_plan(w);
-        u->timer = 0;
-    }
+    if (dist2(u->x, u->y, cx, cy) > BUILD_RANGE * BUILD_RANGE) return;
+    if (world_build_step(w, px, py, def->build_speed) == 1 && (w->tick + (int)(u - w->units)) % 6 == 0)
+        world_emit_beam(BEAM_BUILD, u->x, u->y, cx, cy);
 }
 
 /* RepairAI: flies to the closest damaged building of ours and heals it

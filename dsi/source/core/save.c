@@ -445,6 +445,11 @@ int save_validate(const World *w) {
         if (block_is_liquid_bridge(t->block) && (t->rot > 3 || t->aux > bridge_range(t->block))) return 0;
         if (t->block == BLOCK_THORIUM_REACTOR && t->part == 0 && t->timer > 10000) return 0;
         if (t->block == BLOCK_IMPACT_REACTOR && t->part == 0 && t->timer > IMPACT_WARMUP_MAX) return 0;
+        /* a construction site: a buildable block of its size */
+        if (block_is_construct(t->block) && t->part == 0 &&
+            (t->aux >= BLOCK_COUNT || !block_defs[t->aux].buildable || block_defs[t->aux].size != size ||
+             ((uint32_t)t->timer << 8 | t->slot_time[0]) > CONSTRUCT_MAX))
+            return 0;
         /* a unit inside a factory or reconstructor, and the plan */
         if ((factory_def(t->block) || reconstructor_def(t->block)) && t->part == 0 &&
             (t->progress > UNIT_TYPE_COUNT || (factory_def(t->block) && t->aux >= factory_def(t->block)->plan_count)))
@@ -468,7 +473,9 @@ int save_validate(const World *w) {
             if (w->bridges[i].items[k] >= ITEM_COUNT) return 0;
     for (int i = 0; i < MAX_BULLETS; i++)
         if (w->bullets[i].alive && w->bullets[i].type >= BULLET_TYPE_COUNT) return 0;
-    if (w->rebuild_count > MAX_REBUILD) return 0;
+    if (w->rebuild_count > MAX_REBUILD || w->plan_count > MAX_PLANS) return 0;
+    for (int i = 0; i < w->plan_count; i++)
+        if (!in_map(w->plans[i].x, w->plans[i].y)) return 0;
     for (int i = 0; i < w->rebuild_count; i++)
         if (!in_map(w->rebuild[i].x, w->rebuild[i].y) || w->rebuild[i].block >= BLOCK_COUNT ||
             !block_defs[w->rebuild[i].block].buildable || w->rebuild[i].rot > 3)

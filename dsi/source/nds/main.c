@@ -341,10 +341,11 @@ static void video_init(void) {
     dmaCopy(pal, BG_PALETTE, sizeof(pal));
     dmaCopy(pal, SPRITE_PALETTE, sizeof(pal));
     /* extended palettes (VRAM E): BG0 (blocks) has one per item, for the
-     * item region of drills; the other layers use the shared palette */
+     * item region of drills, and the construction sites' one; the other
+     * layers use the shared palette */
     vramSetBankE(VRAM_E_LCD);
     static u16 ext[256];
-    for (int i = 0; i < ITEM_COUNT; i++) {
+    for (int i = 0; i < GFX_EXT_PALS; i++) {
         gfx_ext_palette_main(ext, i);
         dmaCopy(ext, VRAM_E_EXT_PALETTE[0][i], sizeof(ext));
     }
@@ -586,7 +587,7 @@ static void draw_sprites(void) {
     }
     BlockId sel = build_menu[selected];
     int big = block_defs[sel].size > 1;
-    int valid = world_can_place(&world, sel, cur_x, cur_y) == BUILD_OK;
+    int valid = world_can_plan(&world, sel, cur_x, cur_y) == BUILD_OK;
     oamSet(&oamMain, 0, cur_x * TILE_PX - cam_x, cur_y * TILE_PX - cam_y, 1, 0,
            big ? SpriteSize_32x32 : SpriteSize_16x16, SpriteColorFormat_256Color,
            spr_cursor[big][valid], -1, false, false, false, false, false);
@@ -836,6 +837,17 @@ static void block_info(char lines[3][24]) {
     world_origin(&world, cur_x, cur_y, &ox, &oy);
     Tile *o = world_tile(&world, ox, oy);
     snprintf(lines[0], 24, "%s", block_defs[t->block].label);
+    int cb, cpct, cbreak;
+    if (world_construct_info(&world, cur_x, cur_y, &cb, &cpct, &cbreak)) {
+        /* ConstructBuild: the block, the progress, and whether it waits */
+        snprintf(lines[0], 24, "%s", block_defs[cb].label);
+        int waiting = 0;
+        for (int i = 0; i < ITEM_COUNT && !cbreak; i++)
+            if (block_defs[cb].cost[i] && !world.core_items[i]) waiting = 1;
+        snprintf(lines[1], 24, "%s %d%%%s", cbreak ? "Desmontando" : "Construyendo", cpct,
+                 waiting ? " (sin items)" : "");
+        return;
+    }
     switch (t->block) {
         case BLOCK_BRIDGE: case BLOCK_PHASE_CONVEYOR: {
             int lx, ly;
@@ -1247,10 +1259,13 @@ static void try_place(int x, int y, int dragging) {
         ui_dirty = 1;
         return;
     }
-    BuildResult r = world_place(&world, b, x, y, rotation);
-    if (r == BUILD_OK && configurable) world_configure(&world, x, y, sorter_filter);
-    if (r == BUILD_OK) fx_ui_sound(FX_SOUND_PLACE);
-    if (!(dragging && r == BUILD_OCCUPIED)) message = build_result_text(r);
+    /* a construction site: the ship builds it (the place sound comes when
+     * it is finished) */
+    BuildResult r = world_plan_build(&world, b, x, y, rotation, configurable ? sorter_filter : 0);
+    if (r == BUILD_OK) fx_ui_sound(FX_SOUND_BUTTON);
+    if (!(dragging && r == BUILD_OCCUPIED))
+        message = r != BUILD_OK ? build_result_text(r)
+                : world_can_place(&world, b, x, y) == BUILD_NO_RESOURCES ? "En obra (faltan materiales)" : "En obra";
     ui_dirty = 1;
 }
 
@@ -1265,7 +1280,7 @@ static void step_cursor(int dir, int build, int remove) {
     int nx = cur_x + dir_dx[dir], ny = cur_y + dir_dy[dir];
     if (nx < 0 || ny < 0 || nx >= WORLD_W || ny >= WORLD_H) return;
     if (remove) {
-        if (world_remove(&world, nx, ny) == BUILD_OK) fx_ui_sound(FX_SOUND_REMOVE);
+        if (world_plan_remove(&world, nx, ny) == BUILD_OK) fx_ui_sound(FX_SOUND_BUTTON);
         ui_dirty = 1;
     } else if (build && block_is_conveyor(build_menu[selected])) {
         /* the belt follows the cursor */
@@ -1280,10 +1295,10 @@ static void step_cursor(int dir, int build, int remove) {
 }
 
 static void remove_at_cursor(void) {
-    message = build_result_text(world_remove(&world, cur_x, cur_y));
+    message = build_result_text(world_plan_remove(&world, cur_x, cur_y));
     if (message == build_result_text(BUILD_OK)) {
-        message = "Quitado";
-        fx_ui_sound(FX_SOUND_REMOVE);
+        message = "Desmontando";
+        fx_ui_sound(FX_SOUND_BUTTON);
     }
     ui_dirty = 1;
 }

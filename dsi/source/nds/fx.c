@@ -185,6 +185,9 @@ void fx_event(const WorldEvent *e, int cam_x, int cam_y) {
                          (uint8_t)(e->arg < BEAM_KINDS ? e->arg : 0), 1 };
             break;
         }
+        case EV_BUILT:   /* ConstructBlock: Sounds.place / breakSound when it is done */
+            play(e->arg2 ? SFX_REMOVE : SFX_PLACE, px, py, cam_x, cam_y, 160);
+            break;
         case EV_UNIT_CREATED:   /* a unit leaves its factory */
             spawn(FX_HIT, px, py, 0);
             break;

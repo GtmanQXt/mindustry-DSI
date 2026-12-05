@@ -238,6 +238,16 @@ typedef enum {
                              timer = healing x100, slot_time[0] = strength % */
     BLOCK_REPAIR_TURRET,
     BLOCK_DIODE,          /* PowerDiode: moves battery charge from back to front */
+    /* ConstructBlock (one per size, like the original's consBlocks): a
+     * block being built or taken down. Origin tile: aux = the block, rot =
+     * its rotation, item = its configuration (sorter filter), timer << 8 |
+     * slot_time[0] = progress (0..CONSTRUCT_MAX), flags & CONSTRUCT_BREAKING
+     * while it is taken down; health out of 10 */
+    BLOCK_CONSTRUCT1,
+    BLOCK_CONSTRUCT2,
+    BLOCK_CONSTRUCT3,
+    BLOCK_CONSTRUCT4,
+    BLOCK_CONSTRUCT5,
     BLOCK_COUNT
 } BlockId;
 
@@ -263,8 +273,17 @@ typedef struct {
 } ItemDef;
 
 extern const BlockDef block_defs[BLOCK_COUNT];
-/* blocks with buildable = 1 (all but air, rock, the core and the spawn) */
-#define BUILDABLE_COUNT (BLOCK_COUNT - 4)
+/* blocks with buildable = 1 (all but air, rock, the core, the spawn and
+ * the construction sites) */
+#define BUILDABLE_COUNT (BLOCK_COUNT - 9)
+#define block_is_construct(b) ((b) >= BLOCK_CONSTRUCT1 && (b) <= BLOCK_CONSTRUCT5)
+#define CONSTRUCT_HEALTH 10                     /* ConstructBlock: health = 10 */
+#define CONSTRUCT_MAX ((uint32_t)60000 << 8)    /* progress when finished */
+#define CONSTRUCT_BREAKING 1                    /* Tile.flags */
+#define BUILD_RANGE WU(220)                     /* Vars.buildingRange */
+/* Block.buildTime in tenths of a tick: the items' Item.cost times their
+ * amounts (20 ticks with none), times buildCostMultiplier */
+int32_t block_build_time10(int block);
 extern const ItemDef item_defs[ITEM_COUNT];
 
 /* Category of the placement menu (Category.java), in the original's order

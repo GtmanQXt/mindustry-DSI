@@ -360,7 +360,7 @@ int world_floor_speed(const World *w, int x, int y) {
     return t ? floor_defs[t->floor].speed : 100;
 }
 
-BuildResult world_can_place(const World *w, BlockId block, int x, int y) {
+static BuildResult can_place(const World *w, BlockId block, int x, int y, int pay) {
     if (block >= BLOCK_COUNT || !block_defs[block].buildable) return BUILD_NOT_BUILDABLE;
     int size = block_defs[block].size;
     for (int dy = 0; dy < size; dy++)
@@ -379,12 +379,14 @@ BuildResult world_can_place(const World *w, BlockId block, int x, int y) {
         int count;
         if (world_drill_ore_tier(w, x, y, size, drill_def(block)->tier, &count) == ITEM_NONE) return BUILD_NO_ORE;
     }
-    for (int i = 0; i < ITEM_COUNT; i++)
+    for (int i = 0; i < ITEM_COUNT && pay; i++)
         if (w->core_items[i] < block_defs[block].cost[i]) return BUILD_NO_RESOURCES;
     if (block_is_item_bridge(block) && bridge_slot_free(w) < 0) return BUILD_LIMIT;
     if (storage_capacity(block) && storage_slot_free(w) < 0) return BUILD_LIMIT;
     return BUILD_OK;
 }
+
+BuildResult world_can_place(const World *w, BlockId block, int x, int y) { return can_place(w, block, x, y, 1); }
 
 static void clear_state(Tile *t) {
     t->rot = t->item = t->progress = t->aux = 0;
@@ -395,10 +397,10 @@ static void clear_state(Tile *t) {
     memset(t->slot_time, 0, sizeof(t->slot_time));
 }
 
-BuildResult world_place(World *w, BlockId block, int x, int y, int rot) {
-    BuildResult r = world_can_place(w, block, x, y);
+static BuildResult place(World *w, BlockId block, int x, int y, int rot, int pay) {
+    BuildResult r = can_place(w, block, x, y, pay);
     if (r != BUILD_OK) return r;
-    for (int i = 0; i < ITEM_COUNT; i++) w->core_items[i] -= block_defs[block].cost[i];
+    for (int i = 0; i < ITEM_COUNT && pay; i++) w->core_items[i] -= block_defs[block].cost[i];
     int size = block_defs[block].size;
     for (int dy = 0; dy < size; dy++)
         for (int dx = 0; dx < size; dx++) {
@@ -446,6 +448,8 @@ BuildResult world_place(World *w, BlockId block, int x, int y, int rot) {
     return BUILD_OK;
 }
 
+BuildResult world_place(World *w, BlockId block, int x, int y, int rot) { return place(w, block, x, y, rot, 1); }
+
 static void clear_block(World *w, int x, int y) {
     Tile *t = world_tile(w, x, y);
     int ox, oy, size = block_defs[t->block].size;
@@ -481,6 +485,224 @@ BuildResult world_remove(World *w, int x, int y) {
         w->core_items[i] = v > cap ? cap : v;
     }
     return BUILD_OK;
+}
+
+/* ---- construction (ConstructBlock, BuilderComp) ---- */
+
+static uint32_t site_progress(const Tile *o) { return (uint32_t)o->timer << 8 | o->slot_time[0]; }
+
+static void set_site_progress(Tile *o, uint32_t p) {
+    o->timer = (uint16_t)(p >> 8);
+    o->slot_time[0] = (uint8_t)p;
+}
+
+static void plan_drop(World *w, int x, int y) {
+    for (int i = 0; i < w->plan_count; i++)
+        if (w->plans[i].x == x && w->plans[i].y == y) {
+            memmove(&w->plans[i], &w->plans[i + 1], (size_t)(w->plan_count - i - 1) * sizeof(w->plans[0]));
+            w->plan_count--;
+            return;
+        }
+}
+
+/* a site of the block's size over (x,y), the block's origin */
+static void make_site(World *w, int block, int x, int y, int rot, int config, uint32_t progress, int breaking,
+                      int health) {
+    int size = block_defs[block].size;
+    for (int dy = 0; dy < size; dy++)
+        for (int dx = 0; dx < size; dx++) {
+            Tile *t = world_tile(w, x + dx, y + dy);
+            clear_state(t);
+            t->block = (uint8_t)(BLOCK_CONSTRUCT1 + size - 1);
+            t->part = (uint8_t)(dy * size + dx);
+            t->flags = 0;
+            t->health = 0;
+        }
+    Tile *o = world_tile(w, x, y);
+    o->aux = (uint8_t)block;
+    o->rot = (uint8_t)rot;
+    o->item = (uint8_t)config;
+    o->flags = breaking ? CONSTRUCT_BREAKING : 0;
+    o->health = (uint16_t)(health < 1 ? 1 : health);
+    set_site_progress(o, progress);
+    w->flow_dirty = 1;
+    w->plans[w->plan_count].x = (int8_t)x;
+    w->plans[w->plan_count].y = (int8_t)y;
+    w->plan_count++;
+}
+
+BuildResult world_can_plan(const World *w, BlockId block, int x, int y) {
+    BuildResult r = can_place(w, block, x, y, 0);
+    if (r == BUILD_OK && w->plan_count >= MAX_PLANS) return BUILD_LIMIT;
+    return r;
+}
+
+BuildResult world_plan_build(World *w, BlockId block, int x, int y, int rot, int config) {
+    BuildResult r = world_can_plan(w, block, x, y);
+    if (r != BUILD_OK) return r;
+    make_site(w, block, x, y, block_defs[block].rotatable ? rot & 3 : 0, config, 0, 0, CONSTRUCT_HEALTH);
+    return BUILD_OK;
+}
+
+BuildResult world_plan_remove(World *w, int x, int y) {
+    Tile *t = world_tile(w, x, y);
+    if (!t) return BUILD_OUT_OF_BOUNDS;
+    if (t->block == BLOCK_CORE) return BUILD_PROTECTED;
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    Tile *o = world_tile(w, ox, oy);
+    if (block_is_construct(t->block)) {
+        /* beginBreak on a ConstructBuild: the work goes back */
+        o->flags |= CONSTRUCT_BREAKING;
+        return BUILD_OK;
+    }
+    if (!block_defs[t->block].buildable) return BUILD_NOT_BUILDABLE;
+    if (w->plan_count >= MAX_PLANS) return BUILD_LIMIT;
+    /* ConstructBlock.setDeconstruct(): the building stops working and the
+     * site keeps its health fraction */
+    int block = t->block, rot = block_defs[block].rotatable ? o->rot & 3 : 0;
+    int config = block_is_sorter(block) || block == BLOCK_UNLOADER ? o->aux : 0;
+    int health = block_defs[block].health ? (int)o->health * CONSTRUCT_HEALTH / block_defs[block].health : CONSTRUCT_HEALTH;
+    clear_block(w, ox, oy);
+    make_site(w, block, ox, oy, rot, config, CONSTRUCT_MAX, 1, health);
+    return BUILD_OK;
+}
+
+/* items of a requirement paid at some progress, and given back when
+ * taken down to it (deconstructRefundMultiplier = 0.5, rounded) */
+static int paid_at(int amount, uint32_t p) { return (int)((uint64_t)amount * p / CONSTRUCT_MAX); }
+static int refund_at(int amount, uint32_t p) { return (paid_at(amount, p) + 1) / 2; }
+
+static void site_finish(World *w, int x, int y) {
+    Tile *o = world_tile(w, x, y);
+    int block = o->aux, rot = o->rot, config = o->item, breaking = o->flags & CONSTRUCT_BREAKING;
+    int health = o->health, size = block_defs[block].size;
+    plan_drop(w, x, y);
+    clear_block(w, x, y);
+    world_emit(EV_BUILT, x * SUB_PER_TILE + size * SUB_PER_TILE / 2, y * SUB_PER_TILE + size * SUB_PER_TILE / 2,
+               size, breaking != 0);
+    if (breaking) return;
+    /* ConstructBlock.constructFinish(): the building keeps the site's health fraction */
+    if (place(w, (BlockId)block, x, y, rot, 0) != BUILD_OK) return;
+    Tile *b = world_tile(w, x, y);
+    if (block_defs[block].health) {
+        int hp = block_defs[block].health * health / CONSTRUCT_HEALTH;
+        b->health = (uint16_t)(hp < 1 ? 1 : hp);
+    }
+    if (config) world_configure(w, x, y, (ItemId)config);
+}
+
+int world_build_step(World *w, int x, int y, int speed) {
+    Tile *t = world_tile(w, x, y);
+    if (!t || !block_is_construct(t->block) || speed <= 0) return 0;
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    Tile *o = world_tile(w, ox, oy);
+    const uint16_t *cost = block_defs[o->aux].cost;
+    /* BuilderComp: 1 / buildCost * buildSpeed per tick */
+    uint32_t step = (uint32_t)((uint64_t)CONSTRUCT_MAX * (uint32_t)speed / 10 / (uint32_t)block_build_time10(o->aux));
+    if (!step) step = 1;
+    uint32_t p0 = site_progress(o), p1;
+    if (o->flags & CONSTRUCT_BREAKING) {
+        /* ConstructBuild.deconstruct(): items back to the core as it goes */
+        p1 = p0 > step ? p0 - step : 0;
+        uint32_t cap = world_core_capacity(w);
+        for (int i = 0; i < ITEM_COUNT; i++) {
+            if (!cost[i]) continue;
+            uint32_t v = w->core_items[i] + (uint32_t)(refund_at(cost[i], p0) - refund_at(cost[i], p1));
+            w->core_items[i] = v > cap ? (w->core_items[i] > cap ? w->core_items[i] : cap) : v;
+        }
+        set_site_progress(o, p1);
+        if (p1 == 0) { site_finish(w, ox, oy); return 2; }
+        return 1;
+    }
+    /* ConstructBuild.construct(): the items as the work goes on; with any
+     * of them missing (none left in the core) the work waits */
+    p1 = p0 + step < CONSTRUCT_MAX ? p0 + step : CONSTRUCT_MAX;
+    for (int i = 0; i < ITEM_COUNT; i++)
+        if (cost[i] && (!w->core_items[i] ||
+                        w->core_items[i] < (uint32_t)(paid_at(cost[i], p1) - paid_at(cost[i], p0))))
+            return 0;
+    for (int i = 0; i < ITEM_COUNT; i++)
+        if (cost[i]) w->core_items[i] -= (uint32_t)(paid_at(cost[i], p1) - paid_at(cost[i], p0));
+    set_site_progress(o, p1);
+    if (p1 == CONSTRUCT_MAX) { site_finish(w, ox, oy); return 2; }
+    return 1;
+}
+
+int world_construct_info(const World *w, int x, int y, int *block, int *percent, int *breaking) {
+    const Tile *t = world_tile_c(w, x, y);
+    if (!t || !block_is_construct(t->block)) return 0;
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    const Tile *o = world_tile_c(w, ox, oy);
+    if (block) *block = o->aux;
+    if (percent) *percent = (int)((uint64_t)site_progress(o) * 100 / CONSTRUCT_MAX);
+    if (breaking) *breaking = (o->flags & CONSTRUCT_BREAKING) != 0;
+    return 1;
+}
+
+/* the plans list holds only sites (a site the enemy destroyed goes) */
+static void plans_validate(World *w) {
+    for (int i = 0; i < w->plan_count;) {
+        const Tile *t = world_tile_c(w, w->plans[i].x, w->plans[i].y);
+        if (t && block_is_construct(t->block) && t->part == 0) { i++; continue; }
+        memmove(&w->plans[i], &w->plans[i + 1], (size_t)(w->plan_count - i - 1) * sizeof(w->plans[0]));
+        w->plan_count--;
+    }
+}
+
+static int site_in_range(const World *w, int i, int32_t ux, int32_t uy) {
+    int x = w->plans[i].x, y = w->plans[i].y;
+    int size = block_defs[w->tiles[y * WORLD_W + x].block].size;
+    int32_t cx = x * SUB_PER_TILE + size * SUB_PER_TILE / 2, cy = y * SUB_PER_TILE + size * SUB_PER_TILE / 2;
+    int64_t dx = cx - ux, dy = cy - uy;
+    return dx * dx + dy * dy <= (int64_t)BUILD_RANGE * BUILD_RANGE;
+}
+
+/* BuilderComp.shouldSkip(): a site waiting for items the core does not have */
+static int site_waits(const World *w, int i) {
+    const Tile *o = &w->tiles[w->plans[i].y * WORLD_W + w->plans[i].x];
+    if (o->flags & CONSTRUCT_BREAKING) return 0;
+    for (int k = 0; k < ITEM_COUNT; k++)
+        if (block_defs[o->aux].cost[k] && !w->core_items[k]) return 1;
+    return 0;
+}
+
+/* BuilderComp.updateBuildLogic() for the ship: the first site in range
+ * that can go on (or else the first in range); the ones before it go to
+ * the back of the list */
+int world_build_current(const World *w, int *x, int *y) {
+    const Unit *u = &w->units[PLAYER_UNIT];
+    if (!u->alive || !w->plan_count) return 0;
+    int found = -1;
+    for (int i = 0; i < w->plan_count; i++)
+        if (site_in_range(w, i, u->x, u->y)) {
+            if (found < 0) found = i;
+            if (!site_waits(w, i)) { found = i; break; }
+        }
+    if (found < 0) return 0;
+    if (x) *x = w->plans[found].x;
+    if (y) *y = w->plans[found].y;
+    return 1;
+}
+
+static void builders_update(World *w) {
+    plans_validate(w);
+    Unit *u = &w->units[PLAYER_UNIT];
+    int x, y;
+    if (!world_build_current(w, &x, &y)) return;
+    /* the plans before it go to the back, like the original's queue */
+    while (w->plans[0].x != x || w->plans[0].y != y) {
+        int8_t px = w->plans[0].x, py = w->plans[0].y;
+        memmove(&w->plans[0], &w->plans[1], (size_t)(w->plan_count - 1) * sizeof(w->plans[0]));
+        w->plans[w->plan_count - 1].x = px;
+        w->plans[w->plan_count - 1].y = py;
+    }
+    int size = block_defs[world_tile(w, x, y)->block].size;
+    if (world_build_step(w, x, y, unit_defs[u->type].build_speed) == 1 && w->tick % 6 == 0)
+        world_emit_beam(BEAM_BUILD, u->x, u->y, x * SUB_PER_TILE + size * SUB_PER_TILE / 2,
+                        y * SUB_PER_TILE + size * SUB_PER_TILE / 2);
 }
 
 /* events: a ring buffer outside the World (they are not saved) */
@@ -532,15 +754,16 @@ void world_destroy_block(World *w, int x, int y) {
     Tile *o = world_tile(w, ox, oy);
     /* TeamData.plans: what the enemy destroyed, for the poly to build again
      * (the oldest goes when the list is full) */
-    if (block_defs[t->block].buildable) {
+    int lost = block_is_construct(t->block) ? (o->flags & CONSTRUCT_BREAKING ? BLOCK_AIR : o->aux) : t->block;
+    if (lost != BLOCK_AIR && block_defs[lost].buildable) {
         if (w->rebuild_count >= MAX_REBUILD) {
             memmove(&w->rebuild[0], &w->rebuild[1], (MAX_REBUILD - 1) * sizeof(w->rebuild[0]));
             w->rebuild_count = MAX_REBUILD - 1;
         }
         w->rebuild[w->rebuild_count].x = (int8_t)ox;
         w->rebuild[w->rebuild_count].y = (int8_t)oy;
-        w->rebuild[w->rebuild_count].block = t->block;
-        w->rebuild[w->rebuild_count].rot = (uint8_t)(block_defs[t->block].rotatable ? o->rot & 3 : 0);
+        w->rebuild[w->rebuild_count].block = (uint8_t)lost;
+        w->rebuild[w->rebuild_count].rot = (uint8_t)(block_defs[lost].rotatable ? o->rot & 3 : 0);
         w->rebuild_count++;
     }
     /* NuclearReactor.shouldExplode(): with some fuel or heat in it */
@@ -562,6 +785,10 @@ void world_destroy_block(World *w, int x, int y) {
 void world_rotate(World *w, int x, int y, int rot) {
     Tile *t = world_tile(w, x, y);
     if (t && block_defs[t->block].rotatable) t->rot = (uint8_t)(rot & 3);
+    /* a site turns the block it will be */
+    if (t && block_is_construct(t->block) && t->part == 0 && block_defs[t->aux].rotatable &&
+        !(t->flags & CONSTRUCT_BREAKING))
+        t->rot = (uint8_t)(rot & 3);
 }
 
 void world_configure(World *w, int x, int y, ItemId item) {
@@ -2408,5 +2635,6 @@ void world_update(World *w) {
         }
     power_settle(w);
     combat_update(w);
+    builders_update(w);
     w->tick++;
 }

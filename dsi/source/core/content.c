@@ -228,7 +228,31 @@ const BlockDef block_defs[BLOCK_COUNT] = {
                             { [ITEM_SILICON] = 90, [ITEM_THORIUM] = 80, [ITEM_PLASTANIUM] = 60 } },
     [BLOCK_DIODE]       = { "diode", "Diodo", 1, 1, 1, 1, 0, 40,
                             { [ITEM_SILICON] = 10, [ITEM_PLASTANIUM] = 5, [ITEM_METAGLASS] = 10 } },
+    [BLOCK_CONSTRUCT1]  = { "build1", "Construyendo", 0, 0, 1, 1, 0, CONSTRUCT_HEALTH, {0} },
+    [BLOCK_CONSTRUCT2]  = { "build2", "Construyendo", 0, 0, 2, 1, 0, CONSTRUCT_HEALTH, {0} },
+    [BLOCK_CONSTRUCT3]  = { "build3", "Construyendo", 0, 0, 3, 1, 0, CONSTRUCT_HEALTH, {0} },
+    [BLOCK_CONSTRUCT4]  = { "build4", "Construyendo", 0, 0, 4, 1, 0, CONSTRUCT_HEALTH, {0} },
+    [BLOCK_CONSTRUCT5]  = { "build5", "Construyendo", 0, 0, 5, 1, 0, CONSTRUCT_HEALTH, {0} },
 };
+
+int32_t block_build_time10(int block) {
+    int32_t t = 0;
+    for (int i = 0; i < ITEM_COUNT; i++) t += block_defs[block].cost[i] * item_research_weight[i];
+    if (!t) t = 200;
+    switch (block) {
+        /* Wall (doors too): buildCostMultiplier = 6 */
+        case BLOCK_WALL_COPPER: case BLOCK_WALL_COPPER_LARGE: case BLOCK_TITANIUM_WALL:
+        case BLOCK_TITANIUM_WALL_LARGE: case BLOCK_PLASTANIUM_WALL: case BLOCK_PLASTANIUM_WALL_LARGE:
+        case BLOCK_THORIUM_WALL: case BLOCK_THORIUM_WALL_LARGE: case BLOCK_PHASE_WALL: case BLOCK_PHASE_WALL_LARGE:
+        case BLOCK_SURGE_WALL: case BLOCK_SURGE_WALL_LARGE: case BLOCK_DOOR: case BLOCK_DOOR_LARGE:
+            return t * 6;
+        case BLOCK_ROUTER: return t * 4;
+        case BLOCK_JUNCTION: case BLOCK_SORTER: case BLOCK_INVERTED_SORTER: case BLOCK_DISTRIBUTOR:
+        case BLOCK_OVERFLOW_GATE: case BLOCK_UNDERFLOW_GATE:
+            return t * 3;
+        default: return t;
+    }
+}
 
 const uint8_t block_category[BLOCK_COUNT] = {
     [BLOCK_DUO] = CAT_TURRET, [BLOCK_SCATTER] = CAT_TURRET, [BLOCK_HAIL] = CAT_TURRET,
@@ -1069,7 +1093,7 @@ const UnitDef unit_defs[UNIT_TYPE_COUNT] = {
                        .weapon = { { .kind = WEAPON_BULLET, .bullet = BULLET_FLARE, .reload = 80, .shots = FLARE_SHOTS,
                                      .inaccuracy = 3 } } },
     [UNIT_ALPHA]   = { "alpha", 150, WU(3), WU(8), 1, WU(2.5f * 60), .ai = AI_PLAYER, .targets = BOTH,
-                       .rotate_speed = 11, .accel = ALPHA_ACCEL_X100, .drag = ALPHA_DRAG_X100, .weapon_count = 1,
+                       .build_speed = 50, .rotate_speed = 11, .accel = ALPHA_ACCEL_X100, .drag = ALPHA_DRAG_X100, .weapon_count = 1,
                        .weapon = { GUN(BULLET_BOLT, 17, 2.75f, 1) } },
     [UNIT_MACE]    = { "mace", 550, WU(0.5f), WU(10), 0, WU(4.2f * 13), .ai = AI_GROUND, .armor = 4, .targets = BOTH,
                        .rotate_speed = 4, .weapon_count = 1,

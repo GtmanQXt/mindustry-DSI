@@ -152,6 +152,21 @@ static uint8_t icon_px(const uint8_t *out, BlockId b, int x, int y) {
     return c;
 }
 
+/* a block as a construction site shows it: its first look, turned */
+static int construct_gfx(int b, int rot, int part) {
+    int src = icon_source((BlockId)b);
+    if (src == GFX_EMPTY) return GFX_EMPTY;
+    int size = block_defs[b].size;
+    switch (b) {
+        case BLOCK_CONVEYOR: case BLOCK_TITANIUM_CONVEYOR: return src + (rot & 3);
+        case BLOCK_ARMORED_CONVEYOR: case BLOCK_DIODE: case BLOCK_CONDUIT: case BLOCK_PULSE_CONDUIT:
+        case BLOCK_PLATED_CONDUIT: case BLOCK_GROUND_FACTORY: case BLOCK_AIR_FACTORY:
+        case BLOCK_ADDITIVE_RECONSTRUCTOR: case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
+            return src + (rot & 3) * size * size + part;
+        default: return src + part;
+    }
+}
+
 int gfx_icon(BlockId b, int state) {
     int n = 0;
     for (int i = 0; i < (int)b; i++) n += block_defs[i].buildable;
@@ -162,6 +177,17 @@ static uint16_t bar_bgr, lit_bgr;
 
 void gfx_ext_palette_main(uint16_t *pal, int item) {
     memcpy(pal, spr_palette, 256 * sizeof(uint16_t));
+    if (item == GFX_PAL_GHOST) {
+        /* ConstructBlock's look: the block dimmed into the team colour
+         * (Pal.accent ffd37f), as the build shader shows the unbuilt part */
+        for (int i = 1; i < 256; i++) {
+            uint16_t v = pal[i];
+            int l = ((v & 31) * 3 + ((v >> 5) & 31) * 6 + ((v >> 10) & 31)) / 10;   /* 0..31 */
+            int f = 6 + l * 20 / 31;                                                  /* 6..26 */
+            pal[i] = (uint16_t)((31 * f / 31) | ((26 * f / 31) << 5) | ((15 * f / 31) << 10));
+        }
+        return;
+    }
     if (item > ITEM_NONE && item < ITEM_COUNT) {
         uint32_t c = item_defs[item].color;
         pal[SPR_PAL_MARKER] = (uint16_t)(((c >> 19) & 31) | (((c >> 11) & 31) << 5) | (((c >> 3) & 31) << 10));
@@ -511,6 +537,19 @@ static int generic_variant(World *w, const Tile *t, int x, int y) {
 int gfx_block_at(World *w, int x, int y) {
     Tile *t = world_tile(w, x, y);
     if (!t) return GFX_EMPTY;
+    if (block_is_construct(t->block)) {
+        /* the build shader fills the block from the bottom up: here, row
+         * by row; the rest in the plan colours */
+        int ox, oy, b, pct, breaking;
+        world_origin(w, x, y, &ox, &oy);
+        world_construct_info(w, x, y, &b, &pct, &breaking);
+        int size = block_defs[b].size, row = size - 1 - t->part / size;
+        int g = construct_gfx(b, world_tile(w, ox, oy)->rot, t->part);
+        if (pct * size < (row + 1) * 100) return g | GFX_PAL(GFX_PAL_GHOST);
+        int count;
+        if (drill_def(b)) return g | GFX_PAL(world_drill_ore_tier(w, ox, oy, size, drill_def(b)->tier, &count));
+        return g;
+    }
     switch (t->block) {
         case BLOCK_ROCK:
             if (is_rock(w, x + 1, y) && is_rock(w, x - 1, y) &&
@@ -666,7 +705,7 @@ const uint8_t *gfx_beam_sprite(int kind) { return spr_beams[kind]; }
 const uint8_t gfx_beam_life[BEAM_KINDS] = {
     [BEAM_LIGHTNING] = 10, [BEAM_LASER] = 16, [BEAM_SHRAPNEL] = 10, [BEAM_TRACTOR] = 2, [BEAM_POINT] = 6,
     [BEAM_SAP] = 10, [BEAM_HEAL_LASER] = 16, [BEAM_HEAL_LIGHTNING] = 10,
-    [BEAM_MELTDOWN] = 6, [BEAM_RAIL] = 24, [BEAM_REPAIR] = 7,   /* emitted every 6 ticks: a steady laser */
+    [BEAM_MELTDOWN] = 6, [BEAM_RAIL] = 24, [BEAM_REPAIR] = 7, [BEAM_BUILD] = 7,   /* emitted every 6 ticks: a steady laser */
 };
 const uint8_t *gfx_bullet_sprite(int bullet_type) { return spr_bullets[bullet_type]; }
 
