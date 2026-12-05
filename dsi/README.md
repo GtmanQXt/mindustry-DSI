@@ -18,6 +18,8 @@ original, que usamos como base y referencia.
 
 ![Los demás bloques de Serpulo: muros de titanio, plastanio, torio, fase y aleación, puertas, almacenes unidos al núcleo, descargador, cinta de titanio, horno, fundidora de aleación, crisol, paneles solares, baterías, RTG, reparadores y proyectores](docs/preview_serpulo.png)
 
+![Líquidos: lagos y brea en el mapa, bombas, tuberías, tanques, puentes de líquidos, extractores, separador, generadores de vapor, reactor de torio, Wave y Tsunami](docs/preview_liquids.png)
+
 ![Las torretas nuevas en combate: rayos de Arc y Lancer, Salvo, Ripple, Fuse, Swarmer y Cyclone, y los taladros neumático y láser](docs/preview_turrets.png)
 
 *Vista previa generada en PC con el mismo código del mundo y de gráficos que usa la ROM (`make -C tests preview`).*
@@ -86,8 +88,15 @@ Lo que ya funciona:
   - **Reparador** y **proyector reparador** (curan los edificios cercanos; el silicio o el tejido de
     fase los potencia), **proyector de sobrecarga** (acelera lo que hay alrededor), **proyector de
     fuerza** (escudo circular que absorbe balas hasta romperse) y **mina eléctrica**.
-  - Faltan (próximas fases): líquidos (bombas, tuberías, extractores, generadores de vapor, reactor,
-    Wave, Tsunami), fábricas de unidades, Spectre, Meltdown, Foreshadow y el resto de bloques.
+  - **Líquidos** (fase 2): agua, escoria, petróleo y criofluido. El mapa trae lagos (agua honda,
+    poco profunda y orillas) y pozos de brea. Bombas mecánica, rotatoria y de impulso, extractor de
+    agua y de petróleo, tuberías (normal, pulsante, chapada), enrutador, unión y puente de líquidos,
+    conducto de fase, tanque y contenedor de líquidos, separador, desensamblador, mezclador de
+    criofluido, prensa de esporas, generadores de vapor y diferencial, y el **reactor de torio**
+    (se enfría con criofluido; si se calienta, explota). Las torretas usan agua o criofluido para
+    disparar más rápido; **Wave** y **Tsunami** apagan y empujan a los enemigos. El agua honda no se
+    puede cruzar y la poco profunda frena a las unidades de tierra.
+  - Faltan (próximas fases): fábricas de unidades, Spectre, Meltdown, Foreshadow y el resto de bloques.
 - Items: cobre, plomo, arena, carbón, grafito, silicio, titanio, torio, plastanio, tejido de fase,
   pirotita, metavidrio, chatarra (vetas nuevas), esporas, compuesto explosivo y aleación sobrecargada.
   Cadenas de producción: carbón → prensa → grafito, carbón + arena + energía → silicio,
@@ -315,8 +324,8 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
   del bloque bajo el cursor.
 - Puentes: como mucho 64 en el mapa, y el buffer guarda 14 items en total (en el original, 14 en tránsito
   más 10 esperando).
-- El compresor de plastanio no consume petróleo (no hay líquidos todavía); por lo mismo faltan la Wave y
-  la Tsunami. Meltdown, Spectre y Foreshadow necesitan aleación de surge, que tampoco existe aún.
+- Los líquidos van en unidades de 1/32 y no se mezclan en el mismo depósito (como en el original, se
+  rechaza otro líquido mientras quede uno). No hay charcos ni fuego al derramarse. Meltdown, Spectre y Foreshadow necesitan aleación de surge, que tampoco existe aún.
 - Las balas incendiarias (pirotita) no prenden fuego, y no hay efectos de estado.
 - Los requisitos de sector del árbol (p. ej. la fundidora de silicio pide completar Frozen Forest, y la Hail, Craters) no
   están, porque no hay sectores.
@@ -330,8 +339,8 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 ## Próximos pasos
 
 1. Probar la ROM en hardware real (DSi con TWiLight Menu++) y en melonDS.
-2. Más unidades de las oleadas (mace, horizon) y más bloques (mender, muros de titanio, contenedor,
-   líquidos para la Wave y el petróleo del plastanio...).
+2. Fase 3: fábricas de unidades y más unidades de las oleadas (mace, horizon...); después Spectre,
+   Meltdown, Foreshadow y el resto de bloques de Serpulo.
 3. Música.
 
 ## Licencia y créditos

@@ -46,9 +46,9 @@ typedef struct {
                                   [2] target unit + 1 */
     uint8_t slot_time[4]; /* junction: ticks spent by that item;
                              duo: [0] retarget timer, [1] next barrel */
-    uint8_t liquid;       /* LiquidId held (reserved for liquids) */
+    uint8_t liquid;       /* LiquidId held (blocks with a second liquid: in part 1) */
     uint8_t flags;        /* reserved */
-    uint16_t liquid_amount;
+    uint16_t liquid_amount; /* in 1/LIQ_UNIT of a unit */
 } Tile;
 /* Duo: `rot` is the turret head angle (binary degrees, 64 = up). */
 
@@ -119,7 +119,9 @@ typedef enum {
     BUILD_NO_RESOURCES,
     BUILD_NO_ORE,
     BUILD_PROTECTED,
-    BUILD_LIMIT           /* no free bridge buffer */
+    BUILD_LIMIT,          /* no free bridge buffer */
+    BUILD_NO_LIQUID,      /* a pump with no liquid under it */
+    BUILD_DEEP            /* deep water */
 } BuildResult;
 
 typedef struct {
@@ -160,8 +162,10 @@ typedef struct {
      * tree) */
     uint8_t items_unlocked[ITEM_SLOTS];
     StorageBuffer storages[MAX_STORAGE];
+    /* liquids made so far (their nodes in the tree; water always is) */
+    uint8_t liquids_unlocked[8];
     /* zero in old saves: room for later additions without a new layout */
-    uint8_t reserved[2048];
+    uint8_t reserved[2040];
 } World;
 
 void world_generate(World *w, uint32_t seed);
@@ -234,6 +238,20 @@ int world_crafter_working(const World *w, int x, int y);
  * not connected to any power graph. Also how much the graph makes and
  * needs, in hundredths of power per tick. */
 int world_power_status(World *w, int x, int y, int *produced, int *needed);
+
+/* Liquids: what the block covering (x,y) holds (its first or only tank),
+ * the amount in 1/LIQ_UNIT and its capacity (whole units); returns the
+ * LiquidId, 0 if empty or no tank. world_liquid_out: the second tank of
+ * blocks with an input and an output liquid. */
+int world_liquid(const World *w, int x, int y, int *amount, int *capacity);
+int world_liquid_out(const World *w, int x, int y, int *amount, int *capacity);
+/* LiquidId pumps would give at (x,y) for a block of `size` there, and on
+ * how many of its tiles */
+int world_pump_liquid(const World *w, int x, int y, int size, int *count);
+/* thorium reactor heat 0..100 */
+int world_reactor_heat(const World *w, int x, int y);
+/* units walking on (x,y) go at this % of their speed (shallow water...) */
+int world_floor_speed(const World *w, int x, int y);
 
 /* Bridge covering (x,y): the tile it sends to, or 0 when it has no link. */
 int world_bridge_link(const World *w, int x, int y, int *lx, int *ly);

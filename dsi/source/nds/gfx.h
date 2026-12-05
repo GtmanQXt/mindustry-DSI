@@ -45,7 +45,8 @@ enum {
 
     GFX_FLOOR_SET = GFX_LASER_DRILL_SPIN + 9,   /* transparent */
     GFX_FLOOR,                         /* + (floor * variants + variant) * ORE_COUNT + ore */
-    GFX_FLOOR_DARK = GFX_FLOOR + FLOOR_COUNT * SPR_FLOOR_VARIANTS * ORE_COUNT,
+    GFX_FLOOR_LIQUID = GFX_FLOOR + FLOOR_ORE_COUNT * SPR_FLOOR_VARIANTS * ORE_COUNT,   /* + floor - FLOOR_ORE_COUNT */
+    GFX_FLOOR_DARK = GFX_FLOOR_LIQUID + FLOOR_COUNT - FLOOR_ORE_COUNT,
     GFX_RUBBLE1,                       /* 2x2 pieces of 16 px (32x32 decal) */
     GFX_RUBBLE2 = GFX_RUBBLE1 + 4,     /* 2x2 */
     GFX_RUBBLE3 = GFX_RUBBLE2 + 4,     /* 3x3 */
@@ -173,7 +174,14 @@ const uint8_t *gfx_item_sprite(ItemId item);
 
 /* Piece drawn (as a 16x16 sprite) on the tiles between two linked bridges:
  * vertical = 0 for left/right links, 1 for up/down. */
-const uint8_t *gfx_bridge_segment(int vertical);
+/* the piece between two linked bridges: kind 0 bridge conveyor, 1 bridge
+ * conduit, 2 phase conduit (gfx_bridge_kind(block), -1 for other blocks) */
+#define GFX_BRIDGE_KINDS 3
+int gfx_bridge_kind(int block);
+const uint8_t *gfx_bridge_segment(int kind, int vertical);
+/* liquid icons: 16x16 in 8x8 tiles, and 8x8 */
+const uint8_t *gfx_liquid_icon(int liquid);
+const uint8_t *gfx_liquid_small(int liquid);
 
 /* Rotated sprites (art faces up): SPR_UNIT_PX square for units and turret
  * heads, SPR_BULLET_PX square for bullets. */

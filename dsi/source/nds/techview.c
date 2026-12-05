@@ -111,7 +111,7 @@ int techview_node_at(const TechView *v, int px, int py, int *part) {
 int techview_node_kind(const World *w, TechContent c) {
     if (world_tech_unlocked(w, c)) return FRAME_ACCENT;   /* Tex.buttonOver */
     /* Tex.button if it can be paid, else buttonRed (also when not selectable) */
-    return !TECH_IS_ITEM(c) && world_research_can_spend(w, (BlockId)c) ? FRAME_GRAY : FRAME_RED;
+    return !TECH_IS_PRODUCE(c) && world_research_can_spend(w, (BlockId)c) ? FRAME_GRAY : FRAME_RED;
 }
 
 int techview_node_icon(const World *w, TechContent c) {
@@ -121,8 +121,7 @@ int techview_node_icon(const World *w, TechContent c) {
 
 const char *techview_name(TechContent c) {
     if (c == BLOCK_CORE) return "Nucleo: Shard";
-    if (TECH_IS_ITEM(c)) return item_defs[c - TECH_ITEM].label;
-    return block_defs[c].label;
+    return tech_label(c);
 }
 
 int techview_next(const TechView *v, int from, int dir) {
@@ -173,7 +172,7 @@ void techview_info(const World *w, TechContent c, TechInfo *info) {
         snprintf(l->name, sizeof(l->name), "Requiere:");
         l->name_color = TEXT_LIGHT;
         l = add_line(info);
-        if (TECH_IS_ITEM(c)) snprintf(l->name, sizeof(l->name), "> Producir %s", techview_name(c));
+        if (TECH_IS_PRODUCE(c)) snprintf(l->name, sizeof(l->name), "> Producir %s", techview_name(c));
         else snprintf(l->name, sizeof(l->name), "> Investigar %s", techview_name(tech_tree[c].requires));
         snprintf(l->amount, sizeof(l->amount), " %s", "\x85");
         l->name_color = TEXT_LIGHT;

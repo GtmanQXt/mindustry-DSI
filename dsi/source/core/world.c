@@ -88,7 +88,7 @@ static void ore_blob(World *w, int cx, int cy, int r, OreId ore) {
         for (int x = cx - r; x <= cx + r; x++) {
             Tile *t = world_tile(w, x, y);
             int dx = x - cx, dy = y - cy;
-            if (!t || dx * dx + dy * dy > r * r + 1) continue;
+            if (!t || dx * dx + dy * dy > r * r + 1 || t->floor >= FLOOR_ORE_COUNT) continue;
             t->ore = (uint8_t)ore;
             if (t->block == BLOCK_ROCK) t->block = BLOCK_AIR;
         }
@@ -97,6 +97,42 @@ static void ore_blob(World *w, int cx, int cy, int r, OreId ore) {
 /* ------------------------------------------------------------------ */
 /* Map generation                                                      */
 /* ------------------------------------------------------------------ */
+
+/* Lakes (deep water ringed by shallow water, sandy water on sand) and tar
+ * pits, away from the core and leaving the ores dry. They use their own
+ * random numbers, so the rest of a seed's map is the same as before. */
+static void make_lakes(World *w, uint32_t seed) {
+    uint32_t r = seed * 2654435761u + 0x1234567u;
+    if (!r) r = 1;
+#define LAKE_RND(n) (r ^= r << 13, r ^= r >> 17, r ^= r << 5, (int)(r % (uint32_t)(n)))
+    for (int i = 0; i < 5; i++) {
+        int tar = i >= 3;
+        int rad = tar ? 1 + LAKE_RND(2) : 2 + LAKE_RND(3);
+        int cx = 0, cy = 0, ok = 0;
+        for (int tries = 0; tries < 30 && !ok; tries++) {
+            cx = 5 + LAKE_RND(WORLD_W - 10);
+            cy = 5 + LAKE_RND(WORLD_H - 10);
+            int dx = cx - w->core_x, dy = cy - w->core_y;
+            ok = dx * dx + dy * dy >= (rad + 11) * (rad + 11);
+        }
+        if (!ok) continue;
+        for (int y = cy - rad - 1; y <= cy + rad + 1; y++)
+            for (int x = cx - rad - 1; x <= cx + rad + 1; x++) {
+                Tile *t = world_tile(w, x, y);
+                int dx = x - cx, dy = y - cy, d2 = dx * dx + dy * dy;
+                if (!t || t->ore != ORE_NONE || t->block == BLOCK_CORE || x < 2 || y < 2 ||
+                    x >= WORLD_W - 2 || y >= WORLD_H - 2 || d2 > rad * rad + rad)
+                    continue;
+                if (tar) t->floor = FLOOR_TAR;
+                else if (rad >= 3 && d2 <= (rad - 2) * (rad - 2) + 1) t->floor = FLOOR_DEEP_WATER;
+                else if (d2 >= rad * rad - rad && t->floor == FLOOR_SAND) t->floor = FLOOR_SAND_WATER;
+                else if (d2 >= rad * rad - rad && t->floor == FLOOR_DARKSAND) t->floor = FLOOR_DARKSAND_WATER;
+                else t->floor = FLOOR_SHALLOW_WATER;
+                if (t->block == BLOCK_ROCK) t->block = BLOCK_AIR;
+            }
+    }
+#undef LAKE_RND
+}
 
 void world_generate(World *w, uint32_t seed) {
     memset(w, 0, sizeof(*w));
@@ -160,6 +196,7 @@ void world_generate(World *w, uint32_t seed) {
 
     world_tile(w, w->core_x - 1, w->core_y - 1)->health = block_defs[BLOCK_CORE].health;
     w->core_items[ITEM_COPPER] = 200;
+    make_lakes(w, seed);
     world_sync_unlocks(w);
     combat_init(w, rng_next());
 }
@@ -220,7 +257,8 @@ static int is_power_block(int block) {
     const DrillDef *dd = drill_def(block);
     return block == BLOCK_COMBUSTION_GENERATOR || block == BLOCK_RTG_GENERATOR || node_def(block) ||
            block == BLOCK_SILICON_SMELTER || crafter_def(block) || (td && td->power) || (dd && dd->power) ||
-           power_production(block) || battery_capacity(block) || block_power_use(block) || mend_def(block);
+           power_production(block) || battery_capacity(block) || block_power_use(block) || mend_def(block) ||
+           pump_power(block) || liquid_generator_def(block) || separator_def(block) || block == BLOCK_THORIUM_REACTOR;
 }
 
 static int storage_slot_free(const World *w) {
@@ -251,10 +289,10 @@ uint32_t world_core_capacity(const World *w) {
     return cap;
 }
 
-/* the bridge `k` tiles away from (x,y) in direction d, or NULL */
-static Tile *bridge_at(World *w, int x, int y, int d, int k) {
+/* the bridge of kind `block` `k` tiles away from (x,y) in direction d, or NULL */
+static Tile *bridge_at(World *w, int x, int y, int d, int k, int block) {
     Tile *t = world_tile(w, x + dir_dx[d] * k, y + dir_dy[d] * k);
-    return t && t->block == BLOCK_BRIDGE ? t : 0;
+    return t && t->block == block ? t : 0;
 }
 
 /* ItemBridge linking, done when a bridge is placed (the original links the
@@ -262,19 +300,62 @@ static Tile *bridge_at(World *w, int x, int y, int d, int k) {
  * (against `rot`) links to it, and the new one links to a bridge ahead. */
 static void bridge_link_new(World *w, int x, int y, int rot) {
     Tile *t = world_tile(w, x, y);
-    int back = DIR_OPPOSITE(rot);
-    for (int k = 1; k <= BRIDGE_RANGE; k++) {
-        Tile *b = bridge_at(w, x, y, back, k);
+    int back = DIR_OPPOSITE(rot), range = bridge_range(t->block);
+    for (int k = 1; k <= range; k++) {
+        Tile *b = bridge_at(w, x, y, back, k, t->block);
         if (!b) continue;
         if (b->aux == 0) { b->rot = (uint8_t)rot; b->aux = (uint8_t)k; }
         break;
     }
-    for (int k = 1; k <= BRIDGE_RANGE; k++) {
-        Tile *b = bridge_at(w, x, y, rot, k);
+    for (int k = 1; k <= range; k++) {
+        Tile *b = bridge_at(w, x, y, rot, k, t->block);
         if (!b) continue;
         if (!(b->aux == k && b->rot == back)) { t->rot = (uint8_t)rot; t->aux = (uint8_t)k; }
         break;
     }
+}
+
+/* Block.floating: these can be built on deep water */
+static int block_is_pump(int block) {
+    return block == BLOCK_MECHANICAL_PUMP || block == BLOCK_ROTARY_PUMP || block == BLOCK_IMPULSE_PUMP;
+}
+static int block_floats(int block) {
+    return block_is_pump(block) || block_is_conduit(block) || block == BLOCK_LIQUID_ROUTER ||
+           block == BLOCK_LIQUID_CONTAINER || block == BLOCK_LIQUID_TANK || block == BLOCK_LIQUID_JUNCTION;
+}
+
+/* over the tiles of a block: 0 = liquidMultiplier of the tiles with a
+ * liquid (x100), 1 = Attribute.oil (x100), 2 = tiles without a liquid */
+static int floor_sum(const World *w, int x, int y, int size, int kind) {
+    int sum = 0;
+    for (int dy = 0; dy < size; dy++)
+        for (int dx = 0; dx < size; dx++) {
+            const Tile *t = world_tile_c(w, x + dx, y + dy);
+            if (!t) continue;
+            const FloorDef *f = &floor_defs[t->floor];
+            sum += kind == 0 ? (f->liquid ? f->liquid_mul : 0) : kind == 1 ? f->oil : !f->liquid;
+        }
+    return sum;
+}
+
+/* Pump.canPump: every tile with a liquid has the same one */
+int world_pump_liquid(const World *w, int x, int y, int size, int *count) {
+    int liquid = 0;
+    *count = 0;
+    for (int dy = 0; dy < size; dy++)
+        for (int dx = 0; dx < size; dx++) {
+            const Tile *t = world_tile_c(w, x + dx, y + dy);
+            if (!t || !floor_defs[t->floor].liquid) continue;
+            if (liquid && floor_defs[t->floor].liquid != liquid) { *count = 0; return 0; }
+            liquid = floor_defs[t->floor].liquid;
+            (*count)++;
+        }
+    return liquid;
+}
+
+int world_floor_speed(const World *w, int x, int y) {
+    const Tile *t = world_tile_c(w, x, y);
+    return t ? floor_defs[t->floor].speed : 100;
 }
 
 BuildResult world_can_place(const World *w, BlockId block, int x, int y) {
@@ -285,7 +366,13 @@ BuildResult world_can_place(const World *w, BlockId block, int x, int y) {
             const Tile *t = world_tile_c(w, x + dx, y + dy);
             if (!t) return BUILD_OUT_OF_BOUNDS;
             if (t->block != BLOCK_AIR) return BUILD_OCCUPIED;
+            if (floor_defs[t->floor].deep && !block_floats(block)) return BUILD_DEEP;
         }
+    if (block_is_pump(block)) {
+        int count;
+        if (!world_pump_liquid(w, x, y, size, &count)) return BUILD_NO_LIQUID;
+    }
+    if (crafter_def(block) && crafter_def(block)->oil_floor && !floor_sum(w, x, y, size, 1)) return BUILD_NO_LIQUID;
     if (drill_def(block)) {
         int count;
         if (world_drill_ore_tier(w, x, y, size, drill_def(block)->tier, &count) == ITEM_NONE) return BUILD_NO_ORE;
@@ -299,6 +386,8 @@ BuildResult world_can_place(const World *w, BlockId block, int x, int y) {
 
 static void clear_state(Tile *t) {
     t->rot = t->item = t->progress = t->aux = 0;
+    t->liquid = 0;
+    t->liquid_amount = 0;
     t->timer = 0;
     memset(t->slot_item, 0, sizeof(t->slot_item));
     memset(t->slot_time, 0, sizeof(t->slot_time));
@@ -330,6 +419,17 @@ BuildResult world_place(World *w, BlockId block, int x, int y, int rot) {
         o->rot = 0;
         bridge_link_new(w, x, y, rot & 3);
     }
+    if (block_is_liquid_bridge(block)) {
+        o->rot = 0;
+        bridge_link_new(w, x, y, rot & 3);
+    }
+    if (block_is_pump(block)) {
+        int count;
+        o->item = (uint8_t)world_pump_liquid(w, x, y, size, &count);
+        o->aux = (uint8_t)(floor_sum(w, x, y, size, 0) / 10);
+    }
+    if (block == BLOCK_WATER_EXTRACTOR) o->aux = (uint8_t)floor_sum(w, x, y, size, 2);
+    if (crafter_def(block) && crafter_def(block)->oil_floor) o->aux = (uint8_t)(floor_sum(w, x, y, size, 1) / (size * size));
     if (drill_def(block)) {
         int count;
         o->item = (uint8_t)world_drill_ore_tier(w, x, y, size, drill_def(block)->tier, &count);
@@ -427,7 +527,14 @@ void world_destroy_block(World *w, int x, int y) {
         return;
     }
     world_emit(EV_BLOCK_DESTROYED, cx, cy, size, t->block);
+    Tile *o = world_tile(w, ox, oy);
+    /* NuclearReactor.shouldExplode(): with some fuel or heat in it */
+    int boom = t->block == BLOCK_THORIUM_REACTOR && (o->progress >= 5 || o->timer >= 5000);
     clear_block(w, x, y);
+    if (boom) {
+        world_emit(EV_EXPLOSION, cx, cy, size, BLOCK_THORIUM_REACTOR);
+        world_explosion(w, cx, cy, REACTOR_EXPLOSION_RADIUS * SUB_PER_TILE, REACTOR_EXPLOSION_DAMAGE);
+    }
 }
 
 void world_rotate(World *w, int x, int y, int rot) {
@@ -472,7 +579,7 @@ static int outputs_items(int block) {
         case BLOCK_CONVEYOR: case BLOCK_TITANIUM_CONVEYOR: case BLOCK_JUNCTION: case BLOCK_ROUTER:
         case BLOCK_SORTER: case BLOCK_INVERTED_SORTER: case BLOCK_DRILL: case BLOCK_GRAPHITE_PRESS:
         case BLOCK_BRIDGE: case BLOCK_OVERFLOW_GATE: case BLOCK_UNDERFLOW_GATE:
-        case BLOCK_SILICON_SMELTER: case BLOCK_UNLOADER:
+        case BLOCK_SILICON_SMELTER: case BLOCK_UNLOADER: case BLOCK_SEPARATOR: case BLOCK_DISASSEMBLER:
             return 1;
         default:
             return 0;
@@ -549,13 +656,17 @@ int world_research_percent(const World *w, BlockId b) {
 }
 
 int world_tech_unlocked(const World *w, TechContent c) {
+    if (TECH_IS_LIQUID(c)) {
+        int l = c - TECH_LIQUID;
+        return l == LIQUID_WATER || (l > 0 && l < LIQUID_COUNT && w->liquids_unlocked[l]);
+    }
     if (TECH_IS_ITEM(c)) return c - TECH_ITEM < ITEM_COUNT && w->items_unlocked[c - TECH_ITEM];
     return c == BLOCK_CORE || (c < BLOCK_COUNT && w->unlocked[c]);
 }
 
 int world_tech_selectable(const World *w, TechContent c) {
     if (world_tech_unlocked(w, c)) return 1;
-    if (TECH_IS_ITEM(c)) return 0;   /* Produce objective: get the item */
+    if (TECH_IS_PRODUCE(c)) return 0;   /* Produce objective: get the item or liquid */
     return c < BLOCK_COUNT && (!tech_tree[c].requires || world_tech_unlocked(w, tech_tree[c].requires));
 }
 
@@ -616,6 +727,8 @@ const char *build_result_text(BuildResult r) {
         case BUILD_NO_ORE:        return "No hay mineral";
         case BUILD_PROTECTED:     return "No se puede quitar";
         case BUILD_LIMIT:         return "Demasiados puentes";
+        case BUILD_NO_LIQUID:     return "Suelo no valido";
+        case BUILD_DEEP:          return "Agua profunda";
     }
     return "?";
 }
@@ -703,9 +816,9 @@ static BridgeBuffer *bridge_buf(World *w, Tile *t) {
 }
 
 /* does a bridge in direction d (1..range away) send to (x,y)? */
-static int bridge_incoming(World *w, int x, int y, int d) {
-    for (int k = 1; k <= BRIDGE_RANGE; k++) {
-        Tile *b = bridge_at(w, x, y, d, k);
+static int bridge_incoming(World *w, int x, int y, int d, int block) {
+    for (int k = 1; k <= bridge_range(block); k++) {
+        Tile *b = bridge_at(w, x, y, d, k, block);
         if (b && b->aux == k && b->rot == DIR_OPPOSITE(d)) return 1;
     }
     return 0;
@@ -713,7 +826,7 @@ static int bridge_incoming(World *w, int x, int y, int d) {
 
 static int bridge_link_valid(World *w, Tile *t, int x, int y) {
     if (t->aux == 0) return 0;
-    if (!bridge_at(w, x, y, t->rot, t->aux)) { t->aux = 0; return 0; }   /* removed */
+    if (!bridge_at(w, x, y, t->rot, t->aux, t->block)) { t->aux = 0; return 0; }   /* removed */
     return 1;
 }
 
@@ -723,7 +836,7 @@ static int bridge_accept(World *w, Tile *t, int x, int y, int dir, ItemId item, 
     BridgeBuffer *b = bridge_buf(w, t);
     if (!b) return 0;
     int from = DIR_OPPOSITE(dir);
-    int from_bridge = bridge_incoming(w, x, y, from);
+    int from_bridge = bridge_incoming(w, x, y, from, t->block);
     if (bridge_link_valid(w, t, x, y)) {
         if (!from_bridge && from == t->rot) return 0;
         if (b->count >= BRIDGE_BUFFER) return 0;
@@ -816,6 +929,29 @@ static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit,
             if (item_defs[item].flammability < 20 || t->progress >= GENERATOR_CAPACITY) return 0;
             if (commit) { t->progress++; t->item = (uint8_t)item; }
             return 1;
+        case BLOCK_DISASSEMBLER:
+        case BLOCK_STEAM_GENERATOR:
+        case BLOCK_DIFFERENTIAL_GENERATOR:
+        case BLOCK_THORIUM_REACTOR: {
+            int ox, oy;
+            world_origin(w, x, y, &ox, &oy);
+            Tile *o = world_tile(w, ox, oy);
+            int cap = GENERATOR_CAPACITY;
+            if (t->block == BLOCK_DISASSEMBLER) {
+                if (item != ITEM_SCRAP) return 0;
+                cap = separator_def(t->block)->capacity;
+            } else if (t->block == BLOCK_THORIUM_REACTOR) {
+                if (item != ITEM_THORIUM) return 0;
+                cap = REACTOR_CAPACITY;
+            } else if (t->block == BLOCK_STEAM_GENERATOR) {
+                if (item_defs[item].flammability < 20) return 0;
+            } else if (item != ITEM_PYRATITE) {
+                return 0;
+            }
+            if (o->progress >= cap) return 0;
+            if (commit) { o->progress++; if (t->block == BLOCK_STEAM_GENERATOR) o->item = (uint8_t)item; }
+            return 1;
+        }
         case BLOCK_SILICON_SMELTER: {
             int ox, oy;
             world_origin(w, x, y, &ox, &oy);
@@ -886,6 +1022,163 @@ static int dump_around(World *w, int x, int y, int size, uint8_t *rr, ItemId ite
         }
     }
     return 0;
+}
+
+
+/* ---- liquids ----
+ * Building.liquids: one tank per block, in the origin tile (blocks with an
+ * input and an output liquid keep the output in the tile of part 1).
+ * Amounts are in 1/LIQ_UNIT; capacities in the same units. */
+
+static int tank_cap(int block) { return liquid_capacity(block) * LIQ_UNIT; }
+
+static int two_tanks(int block) {
+    const CrafterDef *c = crafter_def(block);
+    return c && c->in_liquid && c->out_liquid;
+}
+
+/* the tank a block (origin ox,oy) gives its liquid from */
+static Tile *out_tank(World *w, Tile *o, int ox, int oy) {
+    return two_tanks(o->block) ? world_tile(w, ox + 1, oy) : o;
+}
+
+static void tank_add(Tile *t, int liquid, int amount) {
+    if (t->liquid != liquid) { t->liquid = (uint8_t)liquid; t->liquid_amount = 0; }
+    t->liquid_amount = (uint16_t)(t->liquid_amount + amount);
+}
+
+static void tank_take(Tile *t, int amount) {
+    t->liquid_amount = (uint16_t)(amount >= t->liquid_amount ? 0 : t->liquid_amount - amount);
+    if (!t->liquid_amount) t->liquid = LIQUID_NONE;
+}
+
+/* how much of `liquid` a tank holds (none if it holds another one) */
+static int tank_has(const Tile *t, int liquid) { return t->liquid == liquid ? t->liquid_amount : 0; }
+
+/* LiquidBridge.acceptLiquid / checkAccept, like the item bridge */
+static int liquid_bridge_accepts(World *w, Tile *t, int x, int y, int dir) {
+    int from = DIR_OPPOSITE(dir);
+    if (bridge_incoming(w, x, y, from, t->block)) return 1;
+    return bridge_link_valid(w, t, x, y) && from != t->rot;
+}
+
+/* Building.acceptLiquid (after getLiquidDestination: liquid junctions pass
+ * it straight on): can the block at (x,y) take `liquid` travelling in
+ * direction dir? Gives its tank and capacity (0 = no). A tank holding
+ * another liquid only takes a new one when almost empty. */
+static int liquid_target(World *w, int x, int y, int dir, int liquid, Tile **tank) {
+    for (int hops = 0; hops < 8; hops++) {
+        Tile *t = world_tile(w, x, y);
+        if (!t || liquid == LIQUID_NONE) return 0;
+        int b = t->block;
+        if (b == BLOCK_LIQUID_JUNCTION) {
+            x += dir_dx[dir];
+            y += dir_dy[dir];
+            continue;
+        }
+        int cap = tank_cap(b);
+        if (!cap) return 0;
+        int ox, oy;
+        world_origin(w, x, y, &ox, &oy);
+        Tile *o = world_tile(w, ox, oy);
+        int limit = LIQUID_MIX_LIMIT;
+        if (block_is_conduit(b)) {
+            if (t->rot == DIR_OPPOSITE(dir)) return 0;   /* not from the tile it points at */
+            if (b == BLOCK_PLATED_CONDUIT && t->rot != dir) {
+                /* ArmoredConduit: from the sides only out of other conduits */
+                Tile *src = world_tile(w, x - dir_dx[dir], y - dir_dy[dir]);
+                if (!src || !block_is_conduit(src->block)) return 0;
+            }
+        } else if (block_is_liquid_bridge(b)) {
+            if (!liquid_bridge_accepts(w, t, x, y, dir)) return 0;
+        } else {
+            switch (b) {
+                case BLOCK_LIQUID_ROUTER:
+                case BLOCK_LIQUID_CONTAINER:
+                case BLOCK_LIQUID_TANK:
+                    break;
+                case BLOCK_SEPARATOR:
+                case BLOCK_DISASSEMBLER:
+                    if (liquid != LIQUID_SLAG) return 0;
+                    break;
+                case BLOCK_THORIUM_REACTOR:
+                    if (liquid != LIQUID_CRYOFLUID) return 0;
+                    break;
+                case BLOCK_WAVE:
+                case BLOCK_TSUNAMI:
+                    /* LiquidTurret: another liquid once less than a shot is left */
+                    limit = turret_def(b)->ammo_cost;
+                    break;
+                default: {
+                    const CrafterDef *c = crafter_def(b);
+                    const LiquidGeneratorDef *g = liquid_generator_def(b);
+                    const TurretDef *td = turret_def(b);
+                    if (c) { if (c->in_liquid != liquid) return 0; }
+                    else if (g) { if (g->liquid != liquid) return 0; }
+                    else if (td && td->coolant) { if (!liquid_defs[liquid].coolant) return 0; }
+                    else return 0;   /* pumps and blocks that only give liquids */
+                }
+            }
+        }
+        if (o->liquid != liquid && o->liquid_amount >= limit) return 0;
+        *tank = o;
+        return cap;
+    }
+    return 0;
+}
+
+/* Building.moveLiquid(): the flow evens out how full the two tanks are,
+ * the source's fullness scaled by its pressure */
+static int move_liquid(World *w, Tile *src, int src_cap, int pressure, int x, int y, int dir) {
+    int liquid = src->liquid, amount = src->liquid_amount;
+    if (!liquid || !amount) return 0;
+    Tile *dst;
+    int dcap = liquid_target(w, x, y, dir, liquid, &dst);
+    if (!dcap || dst == src) return 0;
+    int have = tank_has(dst, liquid);
+    int64_t flow = (int64_t)amount * pressure / 1000 - (int64_t)have * src_cap / dcap;
+    if (flow > src_cap) flow = src_cap;
+    if (flow > amount) flow = amount;
+    if (flow > dcap - have) flow = dcap - have;
+    if (flow <= 0) return 0;
+    tank_add(dst, liquid, (int)flow);
+    tank_take(src, (int)flow);
+    return (int)flow;
+}
+
+/* Building.dumpLiquid(liquid, 2): to every block around that is less full,
+ * half the difference. out_dir >= 0: only that side. */
+static void dump_liquid(World *w, int x, int y, int size, Tile *src, int src_cap, int out_dir) {
+    int liquid = src->liquid;
+    if (!liquid || !src->liquid_amount) return;
+    w->liquids_unlocked[liquid] = 1;
+    Tile *seen[4 * MAX_BLOCK_SIZE];
+    int nseen = 0, sides = 4 * size, start = (int)(w->tick % (uint32_t)sides);
+    for (int i = 0; i < sides && src->liquid_amount; i++) {
+        int k = (start + i) % sides;
+        int d = k / size, j = k % size, nx, ny;
+        if (out_dir >= 0 && d != out_dir) continue;
+        switch (d) {
+            case 0:  nx = x + size; ny = y + j;    break;
+            case 1:  nx = x + j;    ny = y - 1;    break;
+            case 2:  nx = x - 1;    ny = y + j;    break;
+            default: nx = x + j;    ny = y + size; break;
+        }
+        Tile *dst;
+        int dcap = liquid_target(w, nx, ny, d, liquid, &dst);
+        if (!dcap || dst == src) continue;
+        int dup = 0;
+        for (int s = 0; s < nseen; s++) dup |= seen[s] == dst;
+        if (dup) continue;
+        seen[nseen++] = dst;
+        int64_t have = tank_has(dst, liquid), amount = src->liquid_amount;
+        if (have * src_cap >= amount * dcap) continue;    /* ofract >= fract */
+        int64_t flow = (amount - have * src_cap / dcap) / 2;
+        if (flow > dcap - have) flow = dcap - have;
+        if (flow <= 0) continue;
+        tank_add(dst, liquid, (int)flow);
+        tank_take(src, (int)flow);
+    }
 }
 
 static void conveyor_update(World *w, Tile *t, int x, int y) {
@@ -967,27 +1260,50 @@ static void drill_update(World *w, Tile *t, int x, int y) {
 }
 
 /* GenericCrafter: inputs in slot_item[0..3], output in `item`, timer =
- * progress x100 */
-static int crafter_can_craft(const Tile *t) {
+ * progress x100. A liquid input must be there, a liquid output must not
+ * be full (shouldConsume). The oil extractor (Fracker) keeps the oil of
+ * the floor under it (x100) in aux. */
+static int crafter_can_craft(const World *w, int x, int y) {
+    const Tile *t = world_tile_c(w, x, y);
     const CrafterDef *c = crafter_def(t->block);
     for (int i = 0; i < CRAFTER_INPUTS; i++)
         if (t->slot_item[i] < c->in_amount[i]) return 0;
+    if (c->in_liquid && !tank_has(t, c->in_liquid)) return 0;
+    if (c->out_liquid) {
+        const Tile *out = two_tanks(t->block) ? world_tile_c(w, x + 1, y) : t;
+        if (tank_has(out, c->out_liquid) >= tank_cap(t->block)) return 0;
+    }
+    if (c->oil_floor && !t->aux) return 0;
     return t->item + c->out_amount <= c->capacity;
 }
 
 static void crafter_update(World *w, Tile *t, int x, int y) {
     const CrafterDef *c = crafter_def(t->block);
-    if (crafter_can_craft(t)) {
-        int sat = power_use(w, x, y, c->power);
-        t->timer = (uint16_t)(t->timer + sat * world_boost(w, x, y) / 100);
+    int size = block_defs[t->block].size;
+    Tile *out = out_tank(w, t, x, y);
+    if (crafter_can_craft(w, x, y)) {
+        int sat = power_use(w, x, y, c->power) * world_boost(w, x, y) / 100;
+        if (c->oil_floor) sat = sat * t->aux / 100;
+        if (c->in_liquid) {
+            /* not enough liquid this tick: it works as much as it can */
+            int need = liquid_per_tick(c->in_rate, w->tick) * sat / 100, have = tank_has(t, c->in_liquid);
+            if (need > have) { sat = need ? sat * have / need : sat; need = have; }
+            tank_take(t, need);
+        }
+        if (c->out_liquid) {
+            int made = liquid_per_tick(c->out_rate, w->tick) * sat / 100, room = tank_cap(t->block) - tank_has(out, c->out_liquid);
+            tank_add(out, c->out_liquid, made < room ? made : room);
+        }
+        t->timer = (uint16_t)(t->timer + sat);
         if (t->timer >= c->craft_time * 100) {
             t->timer = 0;
             for (int i = 0; i < CRAFTER_INPUTS; i++) t->slot_item[i] = (uint8_t)(t->slot_item[i] - c->in_amount[i]);
             t->item = (uint8_t)(t->item + c->out_amount);
         }
     }
-    if (t->item > 0 && dump_around(w, x, y, block_defs[t->block].size, &t->rot, (ItemId)c->out_item))
+    if (t->item > 0 && dump_around(w, x, y, size, &t->rot, (ItemId)c->out_item))
         t->item--;
+    if (c->out_liquid) dump_liquid(w, x, y, size, out, tank_cap(t->block), -1);
 }
 
 /* GenericCrafter (graphite press): 2 coal -> 1 graphite every 90 ticks. */
@@ -1021,7 +1337,7 @@ static void bridge_update(World *w, Tile *t, int x, int y) {
     } else {
         for (int i = 0; i < 4 && !sent; i++) {
             int d = (t->slot_item[0] + i) & 3;
-            if (bridge_incoming(w, x, y, d)) continue;
+            if (bridge_incoming(w, x, y, d, t->block)) continue;
             if (give(w, x + dir_dx[d], y + dir_dy[d], d, item)) {
                 sent = 1;
                 t->slot_item[0] = (uint8_t)((d + 1) & 3);
@@ -1036,11 +1352,11 @@ static void bridge_update(World *w, Tile *t, int x, int y) {
 
 int world_bridge_link(const World *w, int x, int y, int *lx, int *ly) {
     const Tile *t = world_tile_c(w, x, y);
-    if (!t || t->block != BLOCK_BRIDGE || t->aux == 0) return 0;
+    if (!t || (t->block != BLOCK_BRIDGE && !block_is_liquid_bridge(t->block)) || t->aux == 0) return 0;
     *lx = x + dir_dx[t->rot] * t->aux;
     *ly = y + dir_dy[t->rot] * t->aux;
     const Tile *o = world_tile_c(w, *lx, *ly);
-    return o && o->block == BLOCK_BRIDGE;
+    return o && o->block == t->block;
 }
 
 int world_bridge_items(const World *w, int x, int y) {
@@ -1180,7 +1496,7 @@ static void smelter_update(World *w, Tile *t, int x, int y) {
 
 int world_crafter_working(const World *w, int x, int y) {
     const Tile *t = world_tile_c(w, x, y);
-    if (!t || !crafter_def(t->block) || !crafter_can_craft(t)) return 0;
+    if (!t || !crafter_def(t->block) || t->part != 0 || !crafter_can_craft(w, x, y)) return 0;
     int g = w->power_graph[y * WORLD_W + x];
     return g && w->power_sat[g] > 0;
 }
@@ -1467,6 +1783,178 @@ int world_press_working(const World *w, int x, int y) {
     return t && t->progress >= PRESS_COAL_USE && t->aux < PRESS_CAPACITY;
 }
 
+
+/* ---- liquid blocks ---- */
+
+/* Conduit: moves its liquid to the tile it points at */
+static void conduit_update(World *w, Tile *t, int x, int y) {
+    move_liquid(w, t, tank_cap(t->block), liquid_pressure(t->block), x + dir_dx[t->rot], y + dir_dy[t->rot], t->rot);
+}
+
+/* LiquidRouter (and the container and tank): to every side */
+static void liquid_router_update(World *w, Tile *t, int x, int y) {
+    dump_liquid(w, x, y, block_defs[t->block].size, t, tank_cap(t->block), -1);
+}
+
+/* LiquidBridge: linked, it moves the liquid to the other end (the phase
+ * conduit needs power); the end of a chain dumps it around */
+static void liquid_bridge_update(World *w, Tile *t, int x, int y) {
+    if (!t->liquid_amount) {
+        if (t->block == BLOCK_PHASE_CONDUIT) power_use(w, x, y, 0);
+        return;
+    }
+    if (bridge_link_valid(w, t, x, y)) {
+        if (t->block == BLOCK_PHASE_CONDUIT && !power_use(w, x, y, pump_power(t->block))) return;
+        move_liquid(w, t, tank_cap(t->block), 1000, x + dir_dx[t->rot] * t->aux, y + dir_dy[t->rot] * t->aux, t->rot);
+    } else {
+        dump_liquid(w, x, y, 1, t, tank_cap(t->block), -1);
+    }
+}
+
+/* Pump: pumpAmount for each tile with the liquid (times its
+ * liquidMultiplier: item = liquid, aux = the multipliers / 10); the water
+ * extractor (SolidPump) makes water on the tiles without a liquid (aux) */
+static void pump_update(World *w, Tile *t, int x, int y) {
+    int size = block_defs[t->block].size, cap = tank_cap(t->block);
+    int liquid = t->block == BLOCK_WATER_EXTRACTOR ? LIQUID_WATER : t->item;
+    int sat = pump_power(t->block) ? power_use(w, x, y, pump_power(t->block)) : 100;
+    sat = sat * world_boost(w, x, y) / 100;
+    int rate = t->block == BLOCK_WATER_EXTRACTOR ? pump_rate(t->block) * t->aux / (size * size)
+                                                 : pump_rate(t->block) * t->aux / 10;
+    int made = liquid_per_tick(rate, w->tick) * sat / 100, room = cap - tank_has(t, liquid);
+    if (liquid && (t->liquid == liquid || !t->liquid_amount) && made > 0)
+        tank_add(t, liquid, made < room ? made : room);
+    dump_liquid(w, x, y, size, t, cap, -1);
+}
+
+static uint32_t wrand(World *w, uint32_t n) {
+    w->rng = w->rng * 1664525u + 1013904223u;
+    return (w->rng >> 8) % n;
+}
+
+/* Separator: slag and power give one item at random (by weight) every
+ * craftTime; the disassembler also uses scrap (in progress). The results
+ * wait in slot_item[0..3]. */
+static void separator_update(World *w, Tile *t, int x, int y) {
+    const SeparatorDef *s = separator_def(t->block);
+    int size = block_defs[t->block].size;
+    int total = t->slot_item[0] + t->slot_item[1] + t->slot_item[2] + t->slot_item[3];
+    if (total < s->capacity && tank_has(t, LIQUID_SLAG) && (!s->in_item || t->progress)) {
+        int sat = power_use(w, x, y, s->power) * world_boost(w, x, y) / 100;
+        int need = liquid_per_tick(s->slag_rate, w->tick) * sat / 100, have = tank_has(t, LIQUID_SLAG);
+        if (need > have) { sat = sat * have / need; need = have; }
+        tank_take(t, need);
+        t->timer = (uint16_t)(t->timer + sat);
+        if (t->timer >= s->craft_time * 100) {
+            t->timer = 0;
+            if (s->in_item) t->progress--;
+            int sum = s->weight[0] + s->weight[1] + s->weight[2] + s->weight[3];
+            int r = (int)wrand(w, (uint32_t)sum), i = 0;
+            while (r >= s->weight[i]) r -= s->weight[i++];
+            t->slot_item[i]++;
+        }
+    } else if (s->power) {
+        power_use(w, x, y, 0);
+    }
+    for (int k = 0; k < 4; k++) {
+        int i = (t->aux + k) & 3;
+        if (!t->slot_item[i]) continue;
+        if (dump_around(w, x, y, size, &t->rot, (ItemId)s->item[i])) {
+            t->slot_item[i]--;
+            t->aux = (uint8_t)((i + 1) & 3);
+            break;
+        }
+    }
+}
+
+/* ConsumeGenerator with a liquid (steam, differential): an item burns for
+ * its duration while the liquid lasts. progress = items, item = the kind
+ * (steam), timer = ticks left, slot_item[0] = efficiency % */
+static void liquid_generator_update(World *w, Tile *t, int x, int y) {
+    const LiquidGeneratorDef *g = liquid_generator_def(t->block);
+    int need = liquid_per_tick(g->rate, w->tick);
+    if (!tank_has(t, g->liquid) || tank_has(t, g->liquid) < need) return;   /* ConsumeLiquid: no power without it */
+    if (t->timer == 0 && t->progress > 0) {
+        t->progress--;
+        if (g->item) {
+            t->slot_item[0] = 100;
+            t->timer = g->duration;
+        } else {
+            t->slot_item[0] = (uint8_t)item_defs[t->item].flammability;
+            t->timer = (uint16_t)(g->duration * (t->item == ITEM_PYRATITE ? 3 : 1));
+        }
+    }
+    if (t->timer > 0) {
+        t->timer--;
+        tank_take(t, need);
+        power_made[graph_of(w, x, y)] += (uint32_t)g->power * t->slot_item[0] / 100;
+    }
+}
+
+/* NuclearReactor: heat (timer, x10000) grows with the thorium in it
+ * (progress); cryofluid takes it away; full heat and it blows up. Fuel is
+ * used every itemDuration / (1 + 10 heat) ticks (slot_item[0..1]: the
+ * count, x100). */
+static void reactor_update(World *w, Tile *t, int x, int y) {
+    int fuel = t->progress, heat = t->timer;
+    if (fuel > 0) {
+        int last = REACTOR_HEATING * fuel / REACTOR_CAPACITY;
+        heat += last;
+        int acc = t->slot_item[0] | t->slot_item[1] << 8;
+        acc += 100 + (heat > last ? heat / 10 : 0);
+        if (acc >= REACTOR_ITEM_DURATION * 100) { acc = 0; t->progress--; }
+        t->slot_item[0] = (uint8_t)acc;
+        t->slot_item[1] = (uint8_t)(acc >> 8);
+        power_made[graph_of(w, x, y)] += (uint32_t)(REACTOR_POWER * fuel / REACTOR_CAPACITY);
+    } else {
+        /* ambientCooldownTime: 20 s from full heat to none */
+        heat -= 8 + (w->tick % 3 == 0);
+        if (heat < 0) heat = 0;
+    }
+    if (heat > 0 && tank_has(t, LIQUID_CRYOFLUID)) {
+        int used = heat * LIQ_UNIT / REACTOR_COOLANT_POWER + 1;
+        if (used > t->liquid_amount) used = t->liquid_amount;
+        heat -= used * REACTOR_COOLANT_POWER / LIQ_UNIT;
+        if (heat < 0) heat = 0;
+        tank_take(t, used);
+    }
+    if (heat > 10000) heat = 10000;
+    t->timer = (uint16_t)heat;
+    if (heat >= 9990) world_destroy_block(w, x, y);
+}
+
+int world_reactor_heat(const World *w, int x, int y) {
+    const Tile *t = world_tile_c(w, x, y);
+    if (!t || t->block != BLOCK_THORIUM_REACTOR) return 0;
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    return w->tiles[oy * WORLD_W + ox].timer / 100;
+}
+
+int world_liquid(const World *w, int x, int y, int *amount, int *capacity) {
+    const Tile *t = world_tile_c(w, x, y);
+    *amount = *capacity = 0;
+    if (!t || !liquid_capacity(t->block)) return 0;
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    const Tile *o = &w->tiles[oy * WORLD_W + ox];
+    *amount = o->liquid_amount;
+    *capacity = liquid_capacity(t->block);
+    return o->liquid;
+}
+
+int world_liquid_out(const World *w, int x, int y, int *amount, int *capacity) {
+    const Tile *t = world_tile_c(w, x, y);
+    *amount = *capacity = 0;
+    if (!t || !two_tanks(t->block)) return 0;
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    const Tile *o = &w->tiles[oy * WORLD_W + ox + 1];
+    *amount = o->liquid_amount;
+    *capacity = liquid_capacity(t->block);
+    return o->liquid;
+}
+
 void world_update(World *w) {
     if (w->game_over) return;
     world_sync_unlocks(w);   /* items given by other ways (refunds, the ship) */
@@ -1509,7 +1997,30 @@ void world_update(World *w) {
                 case BLOCK_PULVERIZER:
                 case BLOCK_SURGE_SMELTER:
                 case BLOCK_BLAST_MIXER:
-                case BLOCK_SILICON_CRUCIBLE: if (t->part == 0) crafter_update(w, t, x, y); break;
+                case BLOCK_SILICON_CRUCIBLE:
+                case BLOCK_CULTIVATOR:
+                case BLOCK_OIL_EXTRACTOR:
+                case BLOCK_SPORE_PRESS:
+                case BLOCK_MELTER:
+                case BLOCK_CRYOFLUID_MIXER:
+                case BLOCK_COAL_CENTRIFUGE: if (t->part == 0) crafter_update(w, t, x, y); break;
+                case BLOCK_CONDUIT:
+                case BLOCK_PULSE_CONDUIT:
+                case BLOCK_PLATED_CONDUIT: conduit_update(w, t, x, y); break;
+                case BLOCK_LIQUID_ROUTER:
+                case BLOCK_LIQUID_CONTAINER:
+                case BLOCK_LIQUID_TANK: if (t->part == 0) liquid_router_update(w, t, x, y); break;
+                case BLOCK_BRIDGE_CONDUIT:
+                case BLOCK_PHASE_CONDUIT: liquid_bridge_update(w, t, x, y); break;
+                case BLOCK_MECHANICAL_PUMP:
+                case BLOCK_ROTARY_PUMP:
+                case BLOCK_IMPULSE_PUMP:
+                case BLOCK_WATER_EXTRACTOR: if (t->part == 0) pump_update(w, t, x, y); break;
+                case BLOCK_SEPARATOR:
+                case BLOCK_DISASSEMBLER: if (t->part == 0) separator_update(w, t, x, y); break;
+                case BLOCK_STEAM_GENERATOR:
+                case BLOCK_DIFFERENTIAL_GENERATOR: if (t->part == 0) liquid_generator_update(w, t, x, y); break;
+                case BLOCK_THORIUM_REACTOR: if (t->part == 0) reactor_update(w, t, x, y); break;
                 case BLOCK_GRAPHITE_PRESS: if (t->part == 0) press_update(w, t, x, y); break;
                 case BLOCK_BRIDGE:   bridge_update(w, t, x, y); break;
                 case BLOCK_COMBUSTION_GENERATOR: generator_update(w, t, x, y); break;

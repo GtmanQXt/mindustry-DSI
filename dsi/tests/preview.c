@@ -147,13 +147,14 @@ static void render(int ox, int oy, const char *path) {
         }
 
     /* bridges between linked bridge conveyors, as main.c draws them */
-    for (int ty = -BRIDGE_RANGE; ty < VIEW_H / 16; ty++)
-        for (int tx = -BRIDGE_RANGE; tx < VIEW_W / 16; tx++) {
+    for (int ty = -MAX_BRIDGE_RANGE; ty < VIEW_H / 16; ty++)
+        for (int tx = -MAX_BRIDGE_RANGE; tx < VIEW_W / 16; tx++) {
             int bx = ox / 16 + tx, by = oy / 16 + ty, lx, ly;
             if (!world_bridge_link(&w, bx, by, &lx, &ly)) continue;
+            int kind = gfx_bridge_kind(world_tile(&w, bx, by)->block);
             int sx = lx > bx ? 1 : lx < bx ? -1 : 0, sy = ly > by ? 1 : ly < by ? -1 : 0;
             for (int x = bx + sx, y = by + sy; x != lx || y != ly; x += sx, y += sy) {
-                const uint8_t *seg = gfx_bridge_segment(sx == 0);
+                const uint8_t *seg = gfx_bridge_segment(kind, sx == 0);
                 for (int py = 0; py < 16; py++)
                     for (int px = 0; px < 16; px++) {
                         uint8_t c = seg[((py / 8) * 2 + px / 8) * 64 + (py % 8) * 8 + px % 8];
@@ -831,6 +832,132 @@ static void serpulo_scene(void) {
     render(0, 0, "preview_serpulo.ppm");
 }
 
+/* liquids: pumps on a lake, conduits, a bridge, tanks, the crafters and
+ * generators that use liquids, the reactor and the liquid turrets */
+static void liquids_scene(void) {
+    memset(&w, 0, sizeof(w));
+    w.core_x = 30; w.core_y = 30;
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++) {
+            Tile *t = world_tile(&w, 30 + dx, 30 + dy);
+            t->block = BLOCK_CORE;
+            t->part = (uint8_t)((dy + 1) * 3 + dx + 1);
+        }
+    world_tile(&w, 29, 29)->health = block_defs[BLOCK_CORE].health;
+    for (int y = 0; y < WORLD_H; y++)
+        for (int x = 0; x < WORLD_W; x++) {
+            FloorId f = (x * 5 + y * 3) % 13 == 0 ? FLOOR_SAND : FLOOR_STONE;
+            if (y >= 12 && x <= 9) f = x <= 3 && y >= 14 ? FLOOR_DEEP_WATER : FLOOR_SHALLOW_WATER;
+            if (y >= 15 && x >= 10 && x <= 12) f = FLOOR_SAND_WATER;
+            if (y >= 16 && x >= 13 && x <= 15) f = FLOOR_DARKSAND_WATER;
+            if (y >= 15 && x >= 18) f = FLOOR_TAR;
+            if (y >= 12 && y <= 14 && x >= 15 && x <= 17) f = FLOOR_DARKSAND;
+            world_tile(&w, x, y)->floor = (uint8_t)f;
+        }
+    w.wave_timer = 1 << 30;
+    w.flow_dirty = 1;
+    w.mine_x = w.mine_y = -1;
+    w.respawn_timer = 0xffff;
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 3000;
+    /* pumps on the lake, conduits, a junction, a bridge over a tank */
+    for (int x = 3; x <= 5; x++) world_place(&w, BLOCK_MECHANICAL_PUMP, x, 12, 0);
+    world_place(&w, BLOCK_ROTARY_PUMP, 0, 14, 0);
+    world_place(&w, BLOCK_IMPULSE_PUMP, 5, 14, 0);
+    for (int x = 3; x <= 7; x++) world_place(&w, BLOCK_CONDUIT, x, 11, 0);
+    world_place(&w, BLOCK_LIQUID_JUNCTION, 8, 11, 0);
+    world_place(&w, BLOCK_CONDUIT, 9, 11, 0);
+    world_place(&w, BLOCK_BRIDGE_CONDUIT, 10, 11, 0);
+    world_place(&w, BLOCK_LIQUID_CONTAINER, 11, 12, 0);
+    world_place(&w, BLOCK_BRIDGE_CONDUIT, 13, 11, 0);
+    world_place(&w, BLOCK_LIQUID_TANK, 14, 9, 0);
+    world_place(&w, BLOCK_PULSE_CONDUIT, 8, 14, 1);
+    world_place(&w, BLOCK_PULSE_CONDUIT, 8, 13, 1);
+    world_place(&w, BLOCK_PULSE_CONDUIT, 8, 12, 1);
+    world_place(&w, BLOCK_PLATED_CONDUIT, 8, 10, 1);
+    world_place(&w, BLOCK_LIQUID_ROUTER, 8, 9, 0);
+    world_place(&w, BLOCK_STEAM_GENERATOR, 9, 8, 0);
+    world_place(&w, BLOCK_CRYOFLUID_MIXER, 6, 8, 0);
+    world_place(&w, BLOCK_CONDUIT, 6, 7, 1);
+    world_place(&w, BLOCK_CONDUIT, 6, 6, 1);
+    world_place(&w, BLOCK_DIFFERENTIAL_GENERATOR, 5, 3, 0);
+    world_place(&w, BLOCK_THORIUM_REACTOR, 11, 4, 0);
+    /* scrap: melter, separator, disassembler */
+    world_place(&w, BLOCK_MELTER, 2, 1, 0);
+    world_place(&w, BLOCK_SEPARATOR, 3, 0, 0);
+    world_place(&w, BLOCK_DISASSEMBLER, 0, 2, 0);
+    /* spores and oil */
+    world_place(&w, BLOCK_CULTIVATOR, 14, 0, 0);
+    world_place(&w, BLOCK_SPORE_PRESS, 16, 0, 0);
+    world_place(&w, BLOCK_COAL_CENTRIFUGE, 18, 0, 0);
+    world_place(&w, BLOCK_WATER_EXTRACTOR, 20, 0, 0);
+    world_place(&w, BLOCK_OIL_EXTRACTOR, 15, 12, 0);
+    world_place(&w, BLOCK_PHASE_CONDUIT, 14, 7, 0);
+    world_place(&w, BLOCK_PHASE_CONDUIT, 20, 7, 0);
+    /* power */
+    for (int y = 0; y < 6; y++)
+        for (int x = 22; x < 24; x++) world_place(&w, BLOCK_COMBUSTION_GENERATOR, x, y, 0);
+    world_place(&w, BLOCK_POWER_NODE_LARGE, 20, 3, 0);
+    world_place(&w, BLOCK_POWER_NODE_LARGE, 9, 1, 0);
+    world_place(&w, BLOCK_POWER_NODE_LARGE, 13, 13, 0);
+    world_place(&w, BLOCK_POWER_NODE, 2, 13, 0);
+    for (int y = 15; y < 18; y++)
+        for (int x = 12; x < 14; x++) world_place(&w, BLOCK_COMBUSTION_GENERATOR, x, y, 0);
+    /* liquid turrets and their targets on the tar */
+    world_place(&w, BLOCK_WAVE, 18, 9, 0);
+    world_place(&w, BLOCK_TSUNAMI, 20, 11, 0);
+    static const int8_t pos[][3] = { {22, 16, UNIT_DAGGER}, {19, 16, UNIT_DAGGER}, {23, 8, UNIT_DAGGER} };
+    for (int i = 0; i < 3; i++) {
+        Unit *u = &w.units[PLAYER_UNIT + 1 + i];
+        memset(u, 0, sizeof(*u));
+        u->alive = 1; u->team = TEAM_CRUX; u->health = 30000;
+        u->type = (uint8_t)pos[i][2];
+        u->x = pos[i][0] * SUB_PER_TILE + 128;
+        u->y = pos[i][1] * SUB_PER_TILE + 128;
+        u->angle = 128;
+        u->target_x = u->target_y = u->target_unit = -1;
+    }
+    nrubble = 0;
+    memset(pfx, 0, sizeof(pfx));
+    memset(pbeam, 0, sizeof(pbeam));
+    for (int i = 0; i < 240; i++) {
+        for (int y = 0; y < 18; y++)
+            for (int x = 0; x < 24; x++) {
+                Tile *t = world_tile(&w, x, y);
+                if (t->part) continue;
+                const CrafterDef *c = crafter_def(t->block);
+                if (c)
+                    for (int k = 0; k < CRAFTER_INPUTS; k++)
+                        if (c->in_item[k]) t->slot_item[k] = (uint8_t)(c->in_amount[k] * 2);
+                if (t->block == BLOCK_COMBUSTION_GENERATOR) { t->progress = 5; t->item = ITEM_COAL; }
+                if (t->block == BLOCK_STEAM_GENERATOR) { t->progress = 5; t->item = ITEM_COAL; }
+                if (t->block == BLOCK_DIFFERENTIAL_GENERATOR) t->progress = 5;
+                if (t->block == BLOCK_DISASSEMBLER) t->progress = 5;
+                if (t->block == BLOCK_THORIUM_REACTOR) {
+                    t->progress = 12;
+                    t->liquid = LIQUID_CRYOFLUID;
+                    t->liquid_amount = 20 * LIQ_UNIT;
+                }
+                if (t->block == BLOCK_CULTIVATOR || t->block == BLOCK_OIL_EXTRACTOR) {
+                    t->liquid = LIQUID_WATER;
+                    t->liquid_amount = 30 * LIQ_UNIT;
+                }
+                if (t->block == BLOCK_WAVE || t->block == BLOCK_TSUNAMI) {
+                    t->liquid = t->block == BLOCK_WAVE ? LIQUID_WATER : LIQUID_CRYOFLUID;
+                    t->liquid_amount = 9 * LIQ_UNIT;
+                }
+            }
+        /* the enemies stay where they are (they would walk to the core) */
+        for (int k = 0; k < 3; k++) {
+            Unit *u = &w.units[PLAYER_UNIT + 1 + k];
+            u->x = pos[k][0] * SUB_PER_TILE + 128;
+            u->y = pos[k][1] * SUB_PER_TILE + 128;
+        }
+        world_update(&w);
+        fx_step();
+    }
+    render(0, 0, "preview_liquids.ppm");
+}
+
 int main(void) {
     world_generate(&w, 0x4d494e44u);
     gfx_palette(pal);
@@ -953,6 +1080,7 @@ int main(void) {
     blocks_scene();
     turrets_scene();
     serpulo_scene();
+    liquids_scene();
     printf("preview.ppm y preview_blocks.ppm escritos; nucleo: cobre %u, plomo %u, grafito %u\n",
            (unsigned)w.core_items[ITEM_COPPER], (unsigned)w.core_items[ITEM_LEAD],
            (unsigned)w.core_items[ITEM_GRAPHITE]);

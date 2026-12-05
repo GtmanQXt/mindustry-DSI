@@ -35,12 +35,64 @@ typedef enum {
     ITEM_COUNT
 } ItemId;
 
+/* Liquids.java (Serpulo's four) */
+typedef enum {
+    LIQUID_NONE = 0,
+    LIQUID_WATER,
+    LIQUID_SLAG,
+    LIQUID_OIL,
+    LIQUID_CRYOFLUID,
+    LIQUID_COUNT
+} LiquidId;
+
+typedef struct {
+    const char *name;
+    const char *label;
+    uint32_t color;       /* 0xRRGGBB */
+    uint8_t heat_capacity;/* x100 */
+    uint8_t temperature;  /* x100 */
+    uint8_t flammability; /* x100 */
+    uint8_t coolant;      /* usable as turret coolant (ConsumeCoolant) */
+} LiquidDef;
+extern const LiquidDef liquid_defs[LIQUID_COUNT];
+
+/* Liquid amounts are kept in 1/32 of the original's units (a tank's 1800
+ * still fits in 16 bits); rates are per second, LIQ() of the original's
+ * per-tick amount times 60, and liquid_per_tick() spreads them over the
+ * ticks exactly. */
+#define LIQ_UNIT 32
+#define LIQ(x)   ((int)((x) * LIQ_UNIT + 0.5f))
+#define LIQ_RATE(per_tick) ((int)((per_tick) * 60 * LIQ_UNIT + 0.5f))
+static inline int liquid_per_tick(int per_second, uint32_t tick) {
+    uint32_t t = tick % 60;
+    return (int)((uint32_t)per_second * (t + 1) / 60 - (uint32_t)per_second * t / 60);
+}
+
+/* Floors: the first ones have variants and can hold ores; the liquid ones
+ * (Blocks.java water, deepwater, tar, sandWater, darksandWater) have one
+ * picture and no ores */
 typedef enum {
     FLOOR_STONE = 0,
     FLOOR_SAND,
     FLOOR_DARKSAND,
+    FLOOR_SHALLOW_WATER,
+    FLOOR_DEEP_WATER,
+    FLOOR_TAR,
+    FLOOR_SAND_WATER,
+    FLOOR_DARKSAND_WATER,
     FLOOR_COUNT
 } FloorId;
+#define FLOOR_ORE_COUNT 3   /* floors with variants and ores */
+
+typedef struct {
+    const char *name;
+    uint8_t liquid;       /* liquidDrop (pumps) */
+    uint8_t liquid_mul;   /* liquidMultiplier x100 */
+    uint8_t deep;         /* isDeep: nothing is built there, ground units go round */
+    uint8_t speed;        /* speedMultiplier x100 for ground units */
+    uint8_t oil;          /* Attribute.oil x100 (oil extractor) */
+} FloorDef;
+extern const FloorDef floor_defs[FLOOR_COUNT];
 
 typedef enum {
     ORE_NONE = 0,
@@ -131,6 +183,34 @@ typedef enum {
     BLOCK_POWER_NODE_LARGE,
     BLOCK_SURGE_TOWER,
     BLOCK_RTG_GENERATOR,
+    /* liquids: amounts in Tile.liquid / liquid_amount; blocks that take one
+     * liquid and give another keep the output in the tile of part 1 */
+    BLOCK_MECHANICAL_PUMP,
+    BLOCK_ROTARY_PUMP,
+    BLOCK_IMPULSE_PUMP,
+    BLOCK_CONDUIT,
+    BLOCK_PULSE_CONDUIT,
+    BLOCK_PLATED_CONDUIT,
+    BLOCK_LIQUID_ROUTER,
+    BLOCK_LIQUID_CONTAINER,
+    BLOCK_LIQUID_TANK,
+    BLOCK_LIQUID_JUNCTION,
+    BLOCK_BRIDGE_CONDUIT, /* rot = link direction, aux = link distance */
+    BLOCK_PHASE_CONDUIT,
+    BLOCK_WATER_EXTRACTOR,
+    BLOCK_CULTIVATOR,
+    BLOCK_OIL_EXTRACTOR,
+    BLOCK_SPORE_PRESS,
+    BLOCK_MELTER,
+    BLOCK_SEPARATOR,      /* slot_item[0..3]: the results made */
+    BLOCK_DISASSEMBLER,
+    BLOCK_CRYOFLUID_MIXER,
+    BLOCK_COAL_CENTRIFUGE,
+    BLOCK_STEAM_GENERATOR,
+    BLOCK_DIFFERENTIAL_GENERATOR,
+    BLOCK_THORIUM_REACTOR,/* timer: heat x10000, progress: thorium */
+    BLOCK_WAVE,           /* liquid turrets: the liquid is the ammo */
+    BLOCK_TSUNAMI,
     BLOCK_COUNT
 } BlockId;
 
@@ -194,13 +274,20 @@ extern const TechNode tech_tree[BLOCK_COUNT];
  * item first reaches the core. */
 typedef uint16_t TechContent;
 #define TECH_ITEM 256
-#define TECH_IS_ITEM(c) ((c) >= TECH_ITEM)
+#define TECH_LIQUID (TECH_ITEM + 32)   /* + LiquidId: nodeProduce(Liquids.*) */
+#define TECH_END (TECH_LIQUID + LIQUID_COUNT)
+#define TECH_IS_ITEM(c) ((c) >= TECH_ITEM && (c) < TECH_LIQUID)
+#define TECH_IS_LIQUID(c) ((c) >= TECH_LIQUID)
+#define TECH_IS_PRODUCE(c) ((c) >= TECH_ITEM)   /* an item or a liquid: unlocked by getting it */
+_Static_assert(ITEM_COUNT <= 32, "items overlap liquids in TechContent");
+extern const TechContent liquid_tech_parent[LIQUID_COUNT];
+const char *tech_label(TechContent c);
 extern const TechContent item_tech_parent[ITEM_COUNT];   /* TechContent; 0 = not in the tree */
 /* parent node of a block or item (BLOCK_CORE under the root), 0 if none */
 TechContent tech_parent(TechContent c);
 /* The tree's nodes in the original's order (the core first): children are
  * laid out in this order. */
-#define TECH_NODE_COUNT 84
+#define TECH_NODE_COUNT 114
 extern const TechContent tech_order[TECH_NODE_COUNT];
 /* Item.cost x10 (copper 0.5, lead 0.7...): weighs each item in the
  * research progress percentage */
@@ -221,7 +308,9 @@ const DrillDef *drill_def(int block);    /* NULL if not a drill */
 /* GenericCrafter: inputs (up to 4 items), power, craft time, output item.
  * The origin tile keeps the inputs in slot_item[0..3] and slot_time[0..3]
  * (crafters with 4 inputs), the output in `item` and the craft progress in
- * timer. */
+ * timer. A liquid input is used while it works (per second, LIQ_RATE), in
+ * the origin tile; a liquid output is made while it works, in the origin
+ * tile, or in part 1 when there is also a liquid input. */
 #define CRAFTER_INPUTS 4
 typedef struct {
     uint8_t in_item[CRAFTER_INPUTS], in_amount[CRAFTER_INPUTS];
@@ -229,6 +318,9 @@ typedef struct {
     uint16_t craft_time;
     uint8_t out_item, out_amount;
     uint8_t capacity;     /* itemCapacity */
+    uint8_t in_liquid, out_liquid;
+    uint16_t in_rate, out_rate;   /* LIQ_RATE */
+    uint8_t oil_floor;    /* Fracker: speed from Attribute.oil of the floor under it */
 } CrafterDef;
 const CrafterDef *crafter_def(int block);  /* NULL for other blocks */
 
@@ -242,6 +334,37 @@ int power_production(int block);            /* constant producers (solar), hundr
 int battery_capacity(int block);            /* power units, 0 if not a battery */
 int storage_capacity(int block);            /* items of each kind, 0 if not storage */
 int block_power_use(int block);             /* constant consumers, hundredths per tick */
+
+/* Liquid blocks. Capacity in whole units (liquidCapacity), pressure x1000
+ * (liquidPressure). */
+int liquid_capacity(int block);             /* 0 = no liquids */
+int liquid_pressure(int block);
+int block_is_conduit(int block);            /* Conduit: moves its liquid forward */
+int block_is_liquid_bridge(int block);
+int bridge_range(int block);                /* item and liquid bridges */
+/* Pump (per tile with the liquid) and SolidPump/Fracker output, LIQ_RATE;
+ * pump power use */
+int pump_rate(int block);
+int pump_power(int block);
+/* Separator: results with their weights */
+typedef struct {
+    uint8_t item[4], weight[4];
+    uint8_t in_item;      /* scrap for the disassembler */
+    uint16_t slag_rate;   /* LIQ_RATE */
+    uint16_t power, craft_time;
+    uint8_t capacity;
+} SeparatorDef;
+const SeparatorDef *separator_def(int block);
+/* ConsumeGenerator with a liquid: item (0 = flammable ones), its duration,
+ * power, liquid used */
+typedef struct {
+    uint8_t item;
+    uint16_t duration;
+    uint16_t power;       /* hundredths per tick */
+    uint8_t liquid;
+    uint16_t rate;        /* LIQ_RATE */
+} LiquidGeneratorDef;
+const LiquidGeneratorDef *liquid_generator_def(int block);
 
 /* MendProjector: every reload ticks, heals the blocks in range by
  * heal_percent of their health; the boost item adds boost_percent and
@@ -279,6 +402,7 @@ int block_is_sorter(int block);
 
 /* Bridge conveyor (BufferedItemBridge "bridge-conveyor") */
 #define BRIDGE_RANGE         4   /* range: tiles to the linked bridge */
+#define MAX_BRIDGE_RANGE    12   /* the phase conduit's */
 #define BRIDGE_TIME         74   /* speed: ticks an item spends in the buffer */
 #define BRIDGE_BUFFER       14   /* bufferCapacity */
 #define BRIDGE_CAPACITY     10   /* itemCapacity: items waiting to enter the buffer */
@@ -324,6 +448,16 @@ int block_is_sorter(int block);
 #define RTG_THORIUM_TIME      840
 #define RTG_PHASE_TIME      12600
 #define UNLOADER_DELAY          5   /* speed 60 / 11 ticks */
+/* NuclearReactor (thorium reactor) */
+#define REACTOR_POWER        1500   /* powerProduction 15 x fullness */
+#define REACTOR_CAPACITY       30   /* itemCapacity */
+#define REACTOR_ITEM_DURATION 360
+#define REACTOR_HEATING        50   /* 0.005 per tick x fullness, heat x10000 */
+#define REACTOR_COOLANT_POWER  1250 /* 0.125 heat per unit of coolant, x10000 */
+#define REACTOR_EXPLOSION_RADIUS 19 /* tiles */
+#define REACTOR_EXPLOSION_DAMAGE 5000
+/* LiquidTurret / LiquidBulletType: knockback pushes units away */
+#define LIQUID_MIX_LIMIT  LIQ(0.2f) /* another liquid is only taken over less than this */
 
 /* ------------------------------------------------------------------ */
 /* Combat (UnitTypes.java, Blocks.java duo, Waves.java)                */
@@ -362,6 +496,14 @@ typedef enum {
     BULLET_MISSILE_PYRATITE, /* swarmer */
     BULLET_FLAK_PLASTANIUM,  /* cyclone */
     BULLET_FRAG_CYCLONE,
+    BULLET_WAVE_WATER,    /* LiquidBulletType: wave, then tsunami, by LiquidId order */
+    BULLET_WAVE_SLAG,
+    BULLET_WAVE_OIL,
+    BULLET_WAVE_CRYOFLUID,
+    BULLET_TSUNAMI_WATER,
+    BULLET_TSUNAMI_SLAG,
+    BULLET_TSUNAMI_OIL,
+    BULLET_TSUNAMI_CRYOFLUID,
     BULLET_TYPE_COUNT
 } BulletTypeId;
 
@@ -389,6 +531,8 @@ typedef struct {
     int explode_range;    /* flak, sub (0 = FLAK_EXPLODE_RANGE) */
     uint8_t frag;         /* BulletTypeId of fragments (0 = none) */
     uint8_t frag_count;
+    uint8_t knockback;    /* x100: pushes the units it hits */
+    uint8_t liquid;       /* LiquidBulletType: its LiquidId */
 } BulletType;
 
 extern const BulletType bullet_types[BULLET_TYPE_COUNT];
@@ -409,7 +553,8 @@ typedef enum {
     TURRET_LASER,         /* lancer: LaserBulletType, after a charge */
     TURRET_TRACTOR,       /* parallax: TractorBeamTurret */
     TURRET_POINT,         /* segment: PointDefenseTurret */
-    TURRET_SHRAPNEL       /* fuse: item turret whose ammo is ShrapnelBulletType */
+    TURRET_SHRAPNEL,      /* fuse: item turret whose ammo is ShrapnelBulletType */
+    TURRET_LIQUID         /* wave, tsunami: liquid ammo, bullet = first + LiquidId - 1 */
 } TurretKind;
 
 typedef struct {
@@ -444,6 +589,10 @@ typedef struct {
     int damage;           /* lightning, laser, point defense (per shot); tractor: x100 per tick */
     int length;           /* lightning segments; laser length (sub) */
     int force, scaled_force; /* tractor beam, x100 */
+    uint16_t coolant;     /* consumeCoolant, LIQ_RATE (0 = none) */
+    uint8_t coolant_mul;  /* coolantMultiplier x10 */
+    uint8_t liquid_bullet;/* TURRET_LIQUID: bullet of water (then slag, oil, cryofluid) */
+    uint8_t ammo_cost;    /* TURRET_LIQUID: liquid per shot, LIQ (1 / ammoMultiplier) */
     TurretAmmo ammo[TURRET_AMMO_KINDS];
 } TurretDef;
 

@@ -14,6 +14,8 @@
 #define SPR_CONVEYOR_FRAMES 4
 #define SPR_DRILL_FRAMES 8
 #define SPR_ITEMS 16
+#define SPR_LIQUIDS 4
+#define SPR_LIQUID_FLOORS 5
 #define SPR_CONVEYOR_SHAPES 7
 #define SPR_UNIT_PX 32
 #define SPR_BULLET_PX 16
@@ -36,9 +38,11 @@
 #define SPR_HEAD32_SEGMENT 7
 #define SPR_HEAD32_SALVO 8
 #define SPR_HEAD32_SWARMER 9
+#define SPR_HEAD32_WAVE 10
 #define SPR_HEAD64_RIPPLE 0
 #define SPR_HEAD64_FUSE 1
 #define SPR_HEAD64_CYCLONE 2
+#define SPR_HEAD64_TSUNAMI 3
 /* spr_generic: blocks drawn straight from their sprites; first part of
  * each block, number of variants (each size*size parts) */
 #define SPR_GEN_TITANIUM_WALL 0
@@ -109,7 +113,55 @@
 #define SPR_GEN_SURGE_TOWER_VARIANTS 1
 #define SPR_GEN_RTG_GENERATOR 207
 #define SPR_GEN_RTG_GENERATOR_VARIANTS 2
-#define SPR_GENERIC 215
+#define SPR_GEN_MECHANICAL_PUMP 215
+#define SPR_GEN_MECHANICAL_PUMP_VARIANTS 5
+#define SPR_GEN_ROTARY_PUMP 220
+#define SPR_GEN_ROTARY_PUMP_VARIANTS 5
+#define SPR_GEN_IMPULSE_PUMP 240
+#define SPR_GEN_IMPULSE_PUMP_VARIANTS 5
+#define SPR_GEN_CONDUIT 285
+#define SPR_GEN_CONDUIT_VARIANTS 20
+#define SPR_GEN_PULSE_CONDUIT 305
+#define SPR_GEN_PULSE_CONDUIT_VARIANTS 20
+#define SPR_GEN_PLATED_CONDUIT 325
+#define SPR_GEN_PLATED_CONDUIT_VARIANTS 20
+#define SPR_GEN_LIQUID_ROUTER 345
+#define SPR_GEN_LIQUID_ROUTER_VARIANTS 5
+#define SPR_GEN_LIQUID_CONTAINER 350
+#define SPR_GEN_LIQUID_CONTAINER_VARIANTS 5
+#define SPR_GEN_LIQUID_TANK 370
+#define SPR_GEN_LIQUID_TANK_VARIANTS 5
+#define SPR_GEN_LIQUID_JUNCTION 415
+#define SPR_GEN_LIQUID_JUNCTION_VARIANTS 1
+#define SPR_GEN_BRIDGE_CONDUIT 416
+#define SPR_GEN_BRIDGE_CONDUIT_VARIANTS 5
+#define SPR_GEN_PHASE_CONDUIT 421
+#define SPR_GEN_PHASE_CONDUIT_VARIANTS 5
+#define SPR_GEN_WATER_EXTRACTOR 426
+#define SPR_GEN_WATER_EXTRACTOR_VARIANTS 2
+#define SPR_GEN_CULTIVATOR 434
+#define SPR_GEN_CULTIVATOR_VARIANTS 2
+#define SPR_GEN_OIL_EXTRACTOR 442
+#define SPR_GEN_OIL_EXTRACTOR_VARIANTS 2
+#define SPR_GEN_SPORE_PRESS 460
+#define SPR_GEN_SPORE_PRESS_VARIANTS 2
+#define SPR_GEN_MELTER 468
+#define SPR_GEN_MELTER_VARIANTS 2
+#define SPR_GEN_SEPARATOR 470
+#define SPR_GEN_SEPARATOR_VARIANTS 2
+#define SPR_GEN_DISASSEMBLER 478
+#define SPR_GEN_DISASSEMBLER_VARIANTS 2
+#define SPR_GEN_CRYOFLUID_MIXER 496
+#define SPR_GEN_CRYOFLUID_MIXER_VARIANTS 2
+#define SPR_GEN_COAL_CENTRIFUGE 504
+#define SPR_GEN_COAL_CENTRIFUGE_VARIANTS 1
+#define SPR_GEN_STEAM_GENERATOR 508
+#define SPR_GEN_STEAM_GENERATOR_VARIANTS 2
+#define SPR_GEN_DIFFERENTIAL_GENERATOR 516
+#define SPR_GEN_DIFFERENTIAL_GENERATOR_VARIANTS 2
+#define SPR_GEN_THORIUM_REACTOR 534
+#define SPR_GEN_THORIUM_REACTOR_VARIANTS 4
+#define SPR_GENERIC 570
 /* spr_ui_icons: 16x16 masks (1 = icon) */
 #define SPR_UI_TURRET 0
 #define SPR_UI_PRODUCTION 1
@@ -134,10 +186,11 @@
 
 extern const uint16_t spr_palette[256];
 extern const uint8_t spr_floor[3][3][7][256];
+extern const uint8_t spr_liquid_floor[5][256];
 extern const uint8_t spr_rock[2][256];
 extern const uint8_t spr_conveyor[4][7][4][256];
 extern const uint8_t spr_ticonveyor[4][7][4][256];
-extern const uint8_t spr_generic[215][256];
+extern const uint8_t spr_generic[570][256];
 extern const uint8_t spr_router[256];
 extern const uint8_t spr_junction[256];
 extern const uint8_t spr_sorter[17][256];
@@ -146,6 +199,7 @@ extern const uint8_t spr_wall_copper[256];
 extern const uint8_t spr_wall_copper_large[4][256];
 extern const uint8_t spr_bridge[5][256];
 extern const uint8_t spr_bridge_seg[2][256];
+extern const uint8_t spr_lbridge_seg[2][2][256];
 extern const uint8_t spr_overflow[256];
 extern const uint8_t spr_underflow[256];
 extern const uint8_t spr_power_node[256];
@@ -162,14 +216,14 @@ extern const uint8_t spr_turret_base1[256];
 extern const uint8_t spr_turret_base2[4][256];
 extern const uint8_t spr_turret_base3[9][256];
 extern const uint8_t spr_spawn[256];
-extern const uint8_t spr_heads32[10][1024];
-extern const uint8_t spr_heads64[3][4096];
+extern const uint8_t spr_heads32[11][1024];
+extern const uint8_t spr_heads64[4][4096];
 extern const uint8_t spr_beams[5][1024];
 extern const uint8_t spr_dagger[1024];
 extern const uint8_t spr_crawler[1024];
 extern const uint8_t spr_flare[1024];
 extern const uint8_t spr_alpha[1024];
-extern const uint8_t spr_bullets[25][256];
+extern const uint8_t spr_bullets[33][256];
 extern const uint8_t spr_fx_explosion[8][4096];
 extern const uint8_t spr_fx_hit[4][256];
 extern const uint8_t spr_rubble1[4][256];
@@ -179,5 +233,7 @@ extern const uint8_t spr_ui_icons[20][256];
 extern const uint8_t spr_logo[4][2048];
 extern const uint8_t spr_frames[4][576];
 extern const uint8_t spr_item_icons[16][256];
+extern const uint8_t spr_liquid_icons[4][256];
+extern const uint8_t spr_liquid_small[4][64];
 
 #endif

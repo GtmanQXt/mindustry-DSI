@@ -19,14 +19,17 @@ import math
 import os
 import sys
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SPRITES = os.path.join(ROOT, "core", "assets-raw", "sprites")
 OUT_DIR = os.path.join(ROOT, "dsi", "source", "nds")
 
 # Must match the enums in dsi/source/core/content.h
-FLOORS = ["stone", "sand-floor", "darksand"]          # FloorId
+FLOORS = ["stone", "sand-floor", "darksand"]          # FloorId (with variants and ores)
+LIQUID_FLOORS = ["shallow-water", "deep-water", "tar", "sand-water", "darksand-water"]   # the FloorIds after them
+LIQUIDS = ["water", "slag", "oil", "cryofluid"]       # LiquidId 1..4
+LIQUID_COLORS = ["596ab8", "ffa166", "313131", "6ecdec"]   # Liquids.java
 ORES = [None, "ore-copper", "ore-lead", "ore-coal", "ore-titanium", "ore-thorium", "ore-scrap"]   # OreId
 ITEMS = ["copper", "lead", "sand", "coal", "graphite", "silicon",
          "titanium", "thorium", "plastanium", "phase-fabric", "pyratite",
@@ -81,6 +84,53 @@ GENERIC = [
     ("POWER_NODE_LARGE", 2, [["power-node-large"]]),
     ("SURGE_TOWER", 2, [["surge-tower"]]),
     ("RTG_GENERATOR", 2, [["rtg-generator"], ["rtg-generator", "rtg-generator-top"]]),
+    # liquids: variant = LiquidId held (0 empty) unless said otherwise
+    ("MECHANICAL_PUMP", 1, "liquid:mechanical-pump"),
+    ("ROTARY_PUMP", 2, "liquid:rotary-pump"),
+    ("IMPULSE_PUMP", 3, "liquid:impulse-pump"),
+    ("CONDUIT", 1, "conduit:conduit-top-0"),            # variant = liquid * 4 + rotation
+    ("PULSE_CONDUIT", 1, "conduit:pulse-conduit-top-0"),
+    ("PLATED_CONDUIT", 1, "conduit:plated-conduit-top-0"),
+    ("LIQUID_ROUTER", 1, "tank:liquid-router"),
+    ("LIQUID_CONTAINER", 2, "tank:liquid-container"),
+    ("LIQUID_TANK", 3, "tank:liquid-tank"),
+    ("LIQUID_JUNCTION", 1, [["liquid-junction"]]),
+    ("BRIDGE_CONDUIT", 1, "bridge:bridge-conduit"),     # variant: 0 alone, 1 + dir of the end piece
+    ("PHASE_CONDUIT", 1, "bridge:phase-conduit"),
+    # the others: 0 idle, 1 working (with their liquid)
+    ("WATER_EXTRACTOR", 2, [["water-extractor", "water-extractor-rotator", "water-extractor-top"],
+                            ["water-extractor", ("water-extractor-liquid", LIQUID_COLORS[0]), "water-extractor-rotator",
+                             "water-extractor-top"]]),
+    ("CULTIVATOR", 2, [["cultivator-bottom", "cultivator", "cultivator-top"],
+                       ["cultivator-bottom", ("#fill", LIQUID_COLORS[0], 6), ("cultivator-middle", "7457ce"), "cultivator",
+                        "cultivator-top"]]),
+    ("OIL_EXTRACTOR", 3, [["oil-extractor", "oil-extractor-rotator", "oil-extractor-top"],
+                          ["oil-extractor", ("oil-extractor-liquid", LIQUID_COLORS[2]), "oil-extractor-rotator",
+                           "oil-extractor-top"]]),
+    ("SPORE_PRESS", 2, [["spore-press-bottom", "spore-press-piston-icon", "spore-press", "spore-press-top"],
+                        ["spore-press-bottom", "spore-press-piston0", ("spore-press-liquid", LIQUID_COLORS[2]), "spore-press",
+                         "spore-press-top"]]),
+    ("MELTER", 1, [["melter-bottom", "melter"], ["melter-bottom", ("#fill", LIQUID_COLORS[1], 4), "melter"]]),
+    ("SEPARATOR", 2, [["separator-bottom", "separator-spinner", "separator"],
+                      ["separator-bottom", ("#fill", LIQUID_COLORS[1], 6), "separator-spinner", "separator"]]),
+    ("DISASSEMBLER", 3, [["disassembler-bottom", "disassembler-spinner", "disassembler"],
+                         ["disassembler-bottom", ("#fill", LIQUID_COLORS[1], 8), "disassembler-spinner", "disassembler"]]),
+    ("CRYOFLUID_MIXER", 2, [["cryofluid-mixer-bottom", "cryofluid-mixer"],
+                            ["cryofluid-mixer-bottom", ("#fill", LIQUID_COLORS[3], 6), "cryofluid-mixer"]]),
+    ("COAL_CENTRIFUGE", 2, [["coal-centrifuge"]]),
+    ("STEAM_GENERATOR", 2, [["steam-generator", "steam-generator-turbine", "steam-generator-cap"],
+                            ["steam-generator", ("steam-generator-liquid", LIQUID_COLORS[0]), "steam-generator-turbine",
+                             "steam-generator-cap"]]),
+    ("DIFFERENTIAL_GENERATOR", 3, [["differential-generator"],
+                                   ["differential-generator", ("differential-generator-liquid", LIQUID_COLORS[3]),
+                                    ("differential-generator-top", LIQUID_COLORS[3])]]),
+    # NuclearReactor.draw(): heat turns it red, the top shows the coolant;
+    # variant = coolant + 2 * hot
+    ("THORIUM_REACTOR", 3, [["thorium-reactor"],
+                            ["thorium-reactor", ("thorium-reactor-top", LIQUID_COLORS[3])],
+                            ["thorium-reactor", ("#fill", "ff1a1a", 0, 110), ("thorium-reactor-lights", "ff1a1a")],
+                            ["thorium-reactor", ("#fill", "ff1a1a", 0, 110), ("thorium-reactor-top", LIQUID_COLORS[3]),
+                             ("thorium-reactor-lights", "ff1a1a")]]),
 ]
 # Drills (sprite, size, item region): the item region is drawn in the marker
 # colour (palette entry SPR_PAL_MARKER), which an extended palette per item
@@ -125,14 +175,16 @@ BULLETS = [("basic", "eac1a8", "d39169", 7, 9),     # duo copper: copperAmmoFron
            ("basic", "fffac6", "d8d97f", 6, 6),     # its fragments
            ("missile", "f8ad42", "f68021", 8, 8),   # swarmer pyratite missile
            ("shell", "fffac6", "d8d97f", 8, 10),    # cyclone plastanium flak
-           ("basic", "fffac6", "d8d97f", 6, 6)]     # its fragments
+           ("basic", "fffac6", "d8d97f", 6, 6)] + \
+          [("liquid", c, None, 5, 5) for c in LIQUID_COLORS] + \
+          [("liquid", c, None, 7, 7) for c in LIQUID_COLORS]   # wave, tsunami: LiquidBulletType
 # the alpha's LaserBoltBulletType is drawn separately (see build_combat)
 BOLT_COLOR = "ffd27e"   # Pal.yellowBoltFront
 TEAM_CRUX = "f25555"
 UNIT_PX = 32       # sprite canvas for units / turret heads (rotated by the DS hardware)
 # rotating turret heads: 32x32 sprites (1x1 and 2x2 turrets), 64x64 (3x3)
-HEADS32 = ["duo", "scatter", "hail", "scorch", "arc", "lancer", "parallax", "segment", "salvo", "swarmer"]
-HEADS64 = ["ripple", "fuse", "cyclone"]
+HEADS32 = ["duo", "scatter", "hail", "scorch", "arc", "lancer", "parallax", "segment", "salvo", "swarmer", "wave"]
+HEADS64 = ["ripple", "fuse", "cyclone", "tsunami"]
 # beams (BeamKind in world.h), drawn as 32 px pieces of a vertical line:
 # (core colour, edge colour, core width, edge width) in pixels
 BEAMS = [("ffffff", "a9d8ff", 1, 3),   # arc: LightningBulletType, Pal.lancerLaser
@@ -211,8 +263,38 @@ def split16(img):
 # Compose every picture (RGBA, 16x16 or 8x8)
 # --------------------------------------------------------------------------
 
-def generic_variants(spec):
+def liquid_fill(size, color, pad, alpha=217):
+    """DrawLiquidTile / drawTiledFrames: the liquid over the inside of the
+    block (pad pixels in from the edge)"""
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    img.paste(hex_rgb(color) + (alpha,), (pad, pad, size - pad, size - pad))
+    return img
+
+
+def generic_variants(spec, size=1):
     """The pictures (full size, RGBA) of each variant of a GENERIC entry."""
+    px = 32 * size
+    if isinstance(spec, str) and spec.split(":")[0] in ("liquid", "conduit", "tank", "bridge"):
+        kind, name = spec.split(":")
+        if kind == "liquid":     # Pump.draw(): the base, then "-liquid" in the liquid's colour
+            return [load(find(name))] + [over(load(find(name)), tint(load(find(name + "-liquid")), c))
+                                         for c in LIQUID_COLORS]
+        if kind == "tank":       # LiquidRouter.draw(): bottom, the liquid, the block
+            bottom, top = load(find(name + "-bottom")), load(find(name))
+            return [over(bottom, top)] + [over(over(bottom, liquid_fill(px, c, 0)), top) for c in LIQUID_COLORS]
+        if kind == "bridge":     # ItemBridge.draw(): the end piece towards the link
+            base, end = load(find(name)), load(find(name + "-end"))
+            return [base] + [over(base, end.rotate(90 * d)) for d in range(4)]
+        # Conduit.draw(): bottom, the liquid (the bottom in its colour), top;
+        # only the straight piece, rotated
+        bottom, top = load(find("conduit-bottom-0")), load(find(name))
+        dark = tint(bottom, "4a4b53")
+        out = []
+        for c in [None] + LIQUID_COLORS:
+            for r in range(4):
+                img = dark if c is None else over(dark, tint(bottom, c))
+                out.append(over(img, top).rotate(90 * r))
+        return out
     if isinstance(spec, str):
         _, base_name, layer = spec.split(":")
         base = load(find(base_name))
@@ -229,7 +311,11 @@ def generic_variants(spec):
     for layers in spec:
         img = None
         for layer in layers:
-            name, col = (layer, None) if isinstance(layer, str) else layer
+            name, col = (layer, None) if isinstance(layer, str) else layer[:2]
+            if name == "#fill":
+                im = liquid_fill(px, col, layer[2], *layer[3:])
+                img = im if img is None else over(img, im)
+                continue
             im = load(find(name))
             if col:
                 im = tint(im, col)
@@ -244,7 +330,7 @@ def build_generic():
     out = []
     for name, size, spec in GENERIC:
         variants = []
-        for img in generic_variants(spec):
+        for img in generic_variants(spec, size):
             assert img.size == (32 * size, 32 * size), (name, img.size)
             variants.append(split16(half(img)))
         out.append(variants)
@@ -266,6 +352,7 @@ def build_images():
             per_variant.append(per_ore)
         floors.append(per_variant)
     imgs["floor"] = floors
+    imgs["liquid_floor"] = [half(load(find(f))) for f in LIQUID_FLOORS]
 
     imgs["rock"] = [half(load(find(f"stone-wall{v}"))) for v in (1, 2)]
 
@@ -314,6 +401,9 @@ def build_images():
     imgs["bridge"] = [half(bridge)] + [half(over(bridge, end.rotate(90 * d))) for d in range(4)]
     seg = load(find("bridge-conveyor-bridge"))   # horizontal piece between two bridges
     imgs["bridge_seg"] = [half(seg), half(seg.rotate(90))]
+    # the liquid bridges' pieces: bridge conduit, phase conduit
+    imgs["lbridge_seg"] = [[half(s), half(s.rotate(90))]
+                           for s in (load(find("bridge-conduit-bridge")), load(find("phase-conduit-bridge")))]
     imgs["overflow"] = half(load(find("overflow-gate")))
     imgs["underflow"] = half(load(find("underflow-gate")))
     imgs["power_node"] = half(load(find("power-node")))
@@ -393,6 +483,9 @@ def build_combat(imgs):
     duo = over(over(load(find("duo-barrel-l")), load(find("duo-barrel-r"))), load(find("duo")))
     heads = {"duo": duo, "scatter": over(load(find("scatter")), load(find("scatter-mid"))),
              "salvo": load(find("salvo-preview")), "cyclone": load(find("cyclone-preview"))}
+    # LiquidTurret: the head, its liquid (water here) and the top
+    for n in ("wave", "tsunami"):
+        heads[n] = over(over(load(find(n)), tint(load(find(n + "-liquid")), LIQUID_COLORS[0])), load(find(n + "-top")))
     for name in HEADS32 + HEADS64:
         if name not in heads:
             heads[name] = load(find(name))
@@ -449,6 +542,12 @@ def build_combat(imgs):
             bullets.append(bolt_sprite())
         elif kind == "flame":
             bullets.append(flame_sprite(fc, bc, wu))
+        elif kind == "liquid":
+            # LiquidBulletType.draw(): a circle of the liquid's colour
+            canvas = Image.new("RGBA", (BULLET_PX, BULLET_PX), (0, 0, 0, 0))
+            ImageDraw.Draw(canvas).ellipse((8 - wu / 2, 8 - wu / 2, 8 + wu / 2 - 1, 8 + wu / 2 - 1),
+                                           fill=hex_rgb(fc) + (255,))
+            bullets.append(canvas)
         else:
             back, front = sprites[kind]
             w, h = round(wu * 1.3), round(hu * 1.3)
@@ -801,6 +900,7 @@ def main():
     ngeneric = len(flatten(imgs["generic"]))
     arrays = [
         ("spr_floor", [len(FLOORS), FLOOR_VARIANTS, len(ORES), 256], conv(imgs["floor"])),
+        ("spr_liquid_floor", [len(LIQUID_FLOORS), 256], conv(imgs["liquid_floor"])),
         ("spr_rock", [2, 256], conv(imgs["rock"])),
         ("spr_conveyor", [CONVEYOR_FRAMES, len(CONVEYOR_SHAPES), 4, 256], conv(imgs["conveyor"])),
         ("spr_ticonveyor", [CONVEYOR_FRAMES, len(CONVEYOR_SHAPES), 4, 256], conv(imgs["ticonveyor"])),
@@ -813,6 +913,7 @@ def main():
         ("spr_wall_copper_large", [4, 256], conv(imgs["wall_copper_large"])),
         ("spr_bridge", [5, 256], conv(imgs["bridge"])),
         ("spr_bridge_seg", [2, 256], conv(imgs["bridge_seg"])),
+        ("spr_lbridge_seg", [2, 2, 256], conv(imgs["lbridge_seg"])),
         ("spr_overflow", [256], conv(imgs["overflow"])),
         ("spr_underflow", [256], conv(imgs["underflow"])),
         ("spr_power_node", [256], conv(imgs["power_node"])),
@@ -848,6 +949,11 @@ def main():
         # item.uiIcon at the port's half scale, for the tech tree's item nodes
         ("spr_item_icons", [nitems, 256],
          conv([load(find(f"item-{i}")).resize((16, 16), Image.BOX) for i in ITEMS])),
+        # liquid.uiIcon: the liquid nodes of the tree, and 8x8 for the HUD
+        ("spr_liquid_icons", [len(LIQUIDS), 256],
+         conv([load(find(f"liquid-{l}")).resize((16, 16), Image.BOX) for l in LIQUIDS])),
+        ("spr_liquid_small", [len(LIQUIDS), 64],
+         conv([load(find(f"liquid-{l}")).resize((8, 8), Image.BOX) for l in LIQUIDS])),
     ]
 
     h = [HEADER, "#ifndef MDSI_SPRITES_H\n#define MDSI_SPRITES_H\n\n#include <stdint.h>\n\n"]
@@ -855,6 +961,7 @@ def main():
     h.append(f"#define SPR_CONVEYOR_FRAMES {CONVEYOR_FRAMES}\n")
     h.append(f"#define SPR_DRILL_FRAMES {DRILL_FRAMES}\n")
     h.append(f"#define SPR_ITEMS {nitems}\n")
+    h.append(f"#define SPR_LIQUIDS {len(LIQUIDS)}\n#define SPR_LIQUID_FLOORS {len(LIQUID_FLOORS)}\n")
     h.append(f"#define SPR_CONVEYOR_SHAPES {len(CONVEYOR_SHAPES)}\n")
     h.append(f"#define SPR_UNIT_PX {UNIT_PX}\n#define SPR_BULLET_PX {BULLET_PX}\n")
     h.append(f"#define SPR_FX_EXPLOSION_FRAMES {FX_EXPLOSION_FRAMES}\n#define SPR_FX_HIT_FRAMES {FX_HIT_FRAMES}\n")

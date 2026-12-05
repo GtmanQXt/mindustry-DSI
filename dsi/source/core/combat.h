@@ -28,4 +28,8 @@ void shock_mine_update(World *w, Tile *t, int x, int y);
 /* Remove the block covering (x,y) without refund (it was destroyed). */
 void world_destroy_block(World *w, int x, int y);
 
+/* Damage.damage(): everything within radius (sub) takes
+ * damage * (1 - 0.6 * dist / radius), units and buildings of both teams */
+void world_explosion(World *w, int32_t x, int32_t y, int32_t radius, int damage);
+
 #endif

@@ -922,6 +922,10 @@ static void test_drills_and_crafters(void) {
         const CrafterDef *cd = crafter_def(crafters[c].block);
         for (int k = 0; k < 3; k++)
             if (cd->in_amount[k]) t->slot_item[k] = (uint8_t)crafters[c].amount_in;
+        if (cd->in_liquid) {   /* the compressor's oil */
+            t->liquid = cd->in_liquid;
+            t->liquid_amount = (uint16_t)(liquid_capacity(crafters[c].block) * LIQ_UNIT);
+        }
         uint32_t before = w.core_items[crafters[c].out];
         run(10);
         CHECK(!world_crafter_working(&w, 12, 9) && w.core_items[crafters[c].out] == before);  /* no power */
@@ -1318,7 +1322,7 @@ static void test_tech_layout(void) {
     int pitch = TECH_NODE_CELLS + TECH_GAP_CELLS;
     for (int i = 0; i < TECH_NODE_COUNT; i++) {
         TechContent c = n[i].content;
-        printf("  %-16s x %3d y %3d\n", TECH_IS_ITEM(c) ? item_defs[c - TECH_ITEM].label : block_defs[c].label,
+        printf("  %-16s x %3d y %3d\n", tech_label(c),
                n[i].x, n[i].y);
         if (i) {
             CHECK(n[i].parent >= 0 && n[n[i].parent].content == tech_parent(c));
@@ -1334,6 +1338,183 @@ static void test_tech_layout(void) {
         if (c == BLOCK_CONVEYOR || c == BLOCK_DRILL) CHECK(n[i].y < 0);
         if (c == BLOCK_DUO || c == TECH_ITEM + ITEM_COPPER) CHECK(n[i].y > 0);
     }
+}
+
+static void set_floor(int x, int y, int wdt, int hgt, FloorId f) {
+    for (int dy = 0; dy < hgt; dy++)
+        for (int dx = 0; dx < wdt; dx++) world_tile(&w, x + dx, y + dy)->floor = (uint8_t)f;
+}
+
+static int liquid_at(int x, int y, int *amount) {
+    int cap;
+    return world_liquid(&w, x, y, amount, &cap);
+}
+
+static void test_liquids(void) {
+    printf("liquidos: bombas, tuberias, tanques y puentes\n");
+    flat_world();
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 5000;
+    set_floor(20, 20, 3, 3, FLOOR_SHALLOW_WATER);
+    set_floor(30, 20, 3, 3, FLOOR_DEEP_WATER);
+    CHECK(world_place(&w, BLOCK_MECHANICAL_PUMP, 24, 20, 0) == BUILD_NO_LIQUID);
+    CHECK(world_place(&w, BLOCK_WALL_COPPER, 31, 21, 0) == BUILD_DEEP);
+    CHECK(world_place(&w, BLOCK_MECHANICAL_PUMP, 31, 21, 0) == BUILD_OK);
+    CHECK(world_tile(&w, 31, 21)->aux == 15);   /* deep water: x1.5 */
+    int count;
+    CHECK(world_pump_liquid(&w, 20, 20, 2, &count) == LIQUID_WATER && count == 4);
+
+    /* pump -> conduits -> junction -> conduit -> tank */
+    CHECK(world_place(&w, BLOCK_MECHANICAL_PUMP, 20, 20, 0) == BUILD_OK);
+    for (int x = 21; x <= 24; x++) CHECK(world_place(&w, BLOCK_CONDUIT, x, 20, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_LIQUID_JUNCTION, 25, 20, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_CONDUIT, 26, 20, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_LIQUID_TANK, 27, 19, 0) == BUILD_OK);
+    /* a conduit pointing at the pump gets nothing from it */
+    CHECK(world_place(&w, BLOCK_CONDUIT, 20, 21, 1) == BUILD_OK);
+    run(60 * 10);
+    int amount;
+    CHECK(liquid_at(28, 20, &amount) == LIQUID_WATER);
+    printf("  en 10 s: %d.%02d de agua en el tanque (bomba: 7/s)\n", amount / LIQ_UNIT, amount % LIQ_UNIT * 100 / LIQ_UNIT);
+    CHECK(amount >= 55 * LIQ_UNIT && amount <= 71 * LIQ_UNIT);
+    CHECK(liquid_at(20, 21, &amount) == 0);
+    CHECK(world_tech_unlocked(&w, TECH_LIQUID + LIQUID_WATER) && !world_tech_unlocked(&w, TECH_LIQUID + LIQUID_SLAG));
+
+    /* no mixing: a router with oil cannot give it to the tank with water */
+    CHECK(world_place(&w, BLOCK_LIQUID_ROUTER, 30, 19, 0) == BUILD_OK);
+    Tile *r = world_tile(&w, 30, 19);
+    r->liquid = LIQUID_OIL;
+    r->liquid_amount = 50 * LIQ_UNIT;
+    run(30);
+    CHECK(r->liquid == LIQUID_OIL && r->liquid_amount == 50 * LIQ_UNIT && liquid_at(28, 20, &amount) == LIQUID_WATER);
+
+    /* a bridge conduit across 3 tiles of anything */
+    flat_world();
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 5000;
+    set_floor(20, 20, 1, 1, FLOOR_SHALLOW_WATER);
+    CHECK(world_place(&w, BLOCK_MECHANICAL_PUMP, 20, 20, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_BRIDGE_CONDUIT, 21, 20, 0) == BUILD_OK);
+    for (int x = 22; x <= 24; x++) world_place(&w, BLOCK_WALL_COPPER, x, 20, 0);
+    CHECK(world_place(&w, BLOCK_BRIDGE_CONDUIT, 25, 20, 0) == BUILD_OK);
+    int lx, ly;
+    CHECK(world_bridge_link(&w, 21, 20, &lx, &ly) && lx == 25 && ly == 20);
+    CHECK(world_place(&w, BLOCK_LIQUID_CONTAINER, 26, 20, 0) == BUILD_OK);
+    run(60 * 5);
+    CHECK(liquid_at(26, 20, &amount) == LIQUID_WATER && amount > 10 * LIQ_UNIT);
+    printf("  por el puente en 5 s: %d de agua\n", amount / LIQ_UNIT);
+}
+
+static void test_liquid_crafting(void) {
+    printf("liquidos: fundidor -> separador, mezcladora de criofluido, generador de vapor\n");
+    flat_world();
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 1000;
+    /* scrap -> melter -> slag -> separator -> core */
+    CHECK(world_place(&w, BLOCK_MELTER, 14, 10, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_SEPARATOR, 15, 10, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_CONVEYOR, 12, 11, 2) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_CONVEYOR, 13, 11, 2) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_CONVEYOR, 15, 12, 2) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_CONVEYOR, 14, 12, 1) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_CONVEYOR, 14, 11, 2) == BUILD_OK);
+    power_column(17, 8);
+    world_tile(&w, 14, 10)->slot_item[0] = 10;
+    uint32_t before[ITEM_COUNT];
+    memcpy(before, w.core_items, sizeof(before));
+    for (int s = 0; s < 30; s++) {
+        Tile *m = world_tile(&w, 14, 10);
+        if (m->slot_item[0] < 5) m->slot_item[0] = 10;
+        run(60);
+    }
+    int got = 0;
+    for (int i = 1; i < ITEM_COUNT; i++) if (w.core_items[i] > before[i]) got += (int)(w.core_items[i] - before[i]);
+    printf("  separador en 30 s: %d items (cobre %u, plomo %u, grafito %u, titanio %u)\n", got,
+           (unsigned)(w.core_items[ITEM_COPPER] - before[ITEM_COPPER]), (unsigned)(w.core_items[ITEM_LEAD] - before[ITEM_LEAD]),
+           (unsigned)(w.core_items[ITEM_GRAPHITE] - before[ITEM_GRAPHITE]), (unsigned)(w.core_items[ITEM_TITANIUM] - before[ITEM_TITANIUM]));
+    CHECK(got >= 30 && got <= 55);   /* 35 ticks each: ~51 at most */
+    CHECK(world_tech_unlocked(&w, TECH_LIQUID + LIQUID_SLAG));
+
+    /* cryofluid mixer: water + titanium + power -> cryofluid */
+    flat_world();
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 5000;
+    CHECK(world_place(&w, BLOCK_CRYOFLUID_MIXER, 14, 14, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_LIQUID_TANK, 16, 14, 0) == BUILD_OK);
+    power_column(12, 14);
+    Tile *mx = world_tile(&w, 14, 14);
+    mx->slot_item[0] = 10;
+    for (int s = 0; s < 10; s++) {
+        mx->liquid = LIQUID_WATER;
+        mx->liquid_amount = 36 * LIQ_UNIT;
+        run(60);
+    }
+    int amount;
+    CHECK(liquid_at(16, 14, &amount) == LIQUID_CRYOFLUID);
+    printf("  criofluido en 10 s: %d (12/s)\n", amount / LIQ_UNIT);
+    CHECK(amount >= 100 * LIQ_UNIT && amount <= 121 * LIQ_UNIT);
+    printf("  titanio restante %d\n", mx->slot_item[0]);
+    CHECK(mx->slot_item[0] >= 5 && mx->slot_item[0] <= 6);   /* one titanium every 2 s */
+
+    /* steam generator: power only with water */
+    flat_world();
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 5000;
+    CHECK(world_place(&w, BLOCK_STEAM_GENERATOR, 14, 14, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_BATTERY, 16, 14, 0) == BUILD_OK);
+    Tile *sg = world_tile(&w, 14, 14);
+    sg->progress = 5;
+    sg->item = ITEM_COAL;
+    run(60);
+    CHECK(!world_tile(&w, 16, 14)->timer);
+    sg->liquid = LIQUID_WATER;
+    sg->liquid_amount = 60 * LIQ_UNIT;
+    run(60);
+    CHECK(world_tile(&w, 16, 14)->timer > 0);
+    printf("  generador de vapor: bateria %d tras 1 s\n", world_tile(&w, 16, 14)->timer);
+}
+
+static void test_reactor_and_wave(void) {
+    printf("reactor de torio, torretas de liquido, agua profunda\n");
+    flat_world();
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 5000;
+    CHECK(world_place(&w, BLOCK_THORIUM_REACTOR, 50, 50, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_THORIUM_REACTOR, 25, 30, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_BATTERY, 28, 30, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_WALL_COPPER, 55, 50, 0) == BUILD_OK);
+    Tile *a = world_tile(&w, 50, 50), *b = world_tile(&w, 25, 30);
+    a->progress = 30;
+    b->progress = 30;
+    int boom = -1;
+    for (int s = 0; s < 20; s++) {
+        b->liquid = LIQUID_CRYOFLUID;
+        b->liquid_amount = 30 * LIQ_UNIT;
+        run(60);
+        if (boom < 0 && a->block != BLOCK_THORIUM_REACTOR) boom = s + 1;
+    }
+    printf("  sin criofluido explota a los %d s; con criofluido calor %d%%, torio %d\n", boom,
+           world_reactor_heat(&w, 25, 30), b->progress);
+    CHECK(boom >= 2 && boom <= 5);
+    CHECK(world_tile(&w, 55, 50)->block == BLOCK_AIR);   /* the wall went with it */
+    CHECK(b->block == BLOCK_THORIUM_REACTOR && world_reactor_heat(&w, 25, 30) < 10 && !w.game_over);
+    CHECK(b->progress >= 25 && b->progress < 30);
+    CHECK(world_tile(&w, 28, 30)->timer > 0);
+
+    /* wave: water pushes a dagger back */
+    flat_world();
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 5000;
+    CHECK(world_place(&w, BLOCK_WAVE, 30, 30, 0) == BUILD_OK);
+    Tile *wv = world_tile(&w, 30, 30);
+    wv->liquid = LIQUID_WATER;
+    wv->liquid_amount = 10 * LIQ_UNIT;
+    Unit *u = add_dagger(40, 31);
+    int32_t x0 = u->x;
+    for (int i = 0; i < 40; i++) { u->x = x0; u->y = 31 * SUB_PER_TILE + SUB_PER_TILE / 2; world_update(&w); }
+    CHECK(wv->liquid_amount < 10 * LIQ_UNIT);
+    printf("  wave: %d de agua usada en 40 ticks\n", 10 - wv->liquid_amount / LIQ_UNIT);
+
+    /* ground units go round deep water; nothing is built on it */
+    flat_world();
+    set_floor(20, 5, 3, 40, FLOOR_DEEP_WATER);
+    w.flow_dirty = 1;
+    run(1);
+    CHECK(w.flow[10 * WORLD_W + 21] == FLOW_IMPASSABLE);
+    CHECK(world_floor_speed(&w, 21, 10) == 20 && world_floor_speed(&w, 5, 5) == 100);
 }
 
 int main(void) {
@@ -1369,6 +1550,9 @@ int main(void) {
     test_events();
     test_tech_tree();
     test_tech_layout();
+    test_liquids();
+    test_liquid_crafting();
+    test_reactor_and_wave();
     test_save_load();
     if (failures) { printf("%d comprobaciones fallidas\n", failures); return 1; }
     printf("todas las pruebas pasaron\n");

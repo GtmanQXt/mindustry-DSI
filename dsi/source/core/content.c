@@ -27,6 +27,26 @@ const ItemDef item_defs[ITEM_COUNT] = {
     [ITEM_SURGE_ALLOY] = { "surge-alloy", "Aleacion sobrec.", 0xf3e979, 0, 0, 0 },
 };
 
+const LiquidDef liquid_defs[LIQUID_COUNT] = {
+    [LIQUID_NONE]      = { "none", "-", 0x000000, 0, 0, 0, 0 },
+    [LIQUID_WATER]     = { "water", "Agua", 0x596ab8, 40, 50, 0, 1 },
+    [LIQUID_SLAG]      = { "slag", "Escoria", 0xffa166, 50, 100, 0, 0 },
+    [LIQUID_OIL]       = { "oil", "Petroleo", 0x313131, 70, 50, 120, 0 },
+    [LIQUID_CRYOFLUID] = { "cryofluid", "Criofluido", 0x6ecdec, 90, 25, 0, 1 },
+};
+
+const FloorDef floor_defs[FLOOR_COUNT] = {
+    /*                         name              liquid        mul deep speed oil */
+    [FLOOR_STONE]          = { "stone",          LIQUID_NONE,    0, 0, 100,   0 },
+    [FLOOR_SAND]           = { "sand-floor",     LIQUID_NONE,    0, 0, 100,  70 },
+    [FLOOR_DARKSAND]       = { "darksand",       LIQUID_NONE,    0, 0, 100, 150 },
+    [FLOOR_SHALLOW_WATER]  = { "shallow-water",  LIQUID_WATER, 100, 0,  50,   0 },
+    [FLOOR_DEEP_WATER]     = { "deep-water",     LIQUID_WATER, 150, 1,  20,   0 },
+    [FLOOR_TAR]            = { "tar",            LIQUID_OIL,   100, 0,  19,   0 },
+    [FLOOR_SAND_WATER]     = { "sand-water",     LIQUID_WATER, 100, 0,  80,   0 },
+    [FLOOR_DARKSAND_WATER] = { "darksand-water", LIQUID_WATER, 100, 0,  80,   0 },
+};
+
 const BlockDef block_defs[BLOCK_COUNT] = {
     /*                     name               label            build rot size solid under health */
     [BLOCK_AIR]         = { "air",             "Vacio",         0, 0, 1, 0, 0,    0, {0} },
@@ -123,6 +143,50 @@ const BlockDef block_defs[BLOCK_COUNT] = {
     [BLOCK_RTG_GENERATOR]       = { "rtg-generator", "Generador RTG", 1, 0, 2, 1, 0, 160,
                                     { [ITEM_LEAD] = 100, [ITEM_SILICON] = 75, [ITEM_PHASE_FABRIC] = 25, [ITEM_PLASTANIUM] = 75,
                                       [ITEM_THORIUM] = 50 } },
+    /* liquids (health: size^2 * 40 unless set) */
+    [BLOCK_MECHANICAL_PUMP]     = { "mechanical-pump", "Bomba mecanica", 1, 0, 1, 1, 0, 40, { [ITEM_COPPER] = 15, [ITEM_METAGLASS] = 10 } },
+    [BLOCK_ROTARY_PUMP]         = { "rotary-pump", "Bomba rotatoria", 1, 0, 2, 1, 0, 160,
+                                    { [ITEM_COPPER] = 70, [ITEM_METAGLASS] = 50, [ITEM_SILICON] = 20, [ITEM_TITANIUM] = 35 } },
+    [BLOCK_IMPULSE_PUMP]        = { "impulse-pump", "Bomba de impulso", 1, 0, 3, 1, 0, 360,
+                                    { [ITEM_COPPER] = 80, [ITEM_METAGLASS] = 90, [ITEM_SILICON] = 30, [ITEM_TITANIUM] = 40,
+                                      [ITEM_THORIUM] = 35 } },
+    [BLOCK_CONDUIT]             = { "conduit", "Tuberia", 1, 1, 1, 0, 1, 45, { [ITEM_METAGLASS] = 1 } },
+    [BLOCK_PULSE_CONDUIT]       = { "pulse-conduit", "Tuberia pulso", 1, 1, 1, 0, 1, 90, { [ITEM_TITANIUM] = 2, [ITEM_METAGLASS] = 1 } },
+    [BLOCK_PLATED_CONDUIT]      = { "plated-conduit", "Tuberia blindada", 1, 1, 1, 0, 1, 220,
+                                    { [ITEM_THORIUM] = 2, [ITEM_METAGLASS] = 1, [ITEM_PLASTANIUM] = 1 } },
+    [BLOCK_LIQUID_ROUTER]       = { "liquid-router", "Enrutador liq.", 1, 0, 1, 0, 1, 40, { [ITEM_GRAPHITE] = 4, [ITEM_METAGLASS] = 2 } },
+    [BLOCK_LIQUID_CONTAINER]    = { "liquid-container", "Contenedor liq.", 1, 0, 2, 1, 0, 160, { [ITEM_TITANIUM] = 10, [ITEM_METAGLASS] = 15 } },
+    [BLOCK_LIQUID_TANK]         = { "liquid-tank", "Tanque", 1, 0, 3, 1, 0, 500, { [ITEM_TITANIUM] = 30, [ITEM_METAGLASS] = 40 } },
+    [BLOCK_LIQUID_JUNCTION]     = { "liquid-junction", "Cruce liquidos", 1, 0, 1, 0, 1, 40, { [ITEM_GRAPHITE] = 4, [ITEM_METAGLASS] = 8 } },
+    [BLOCK_BRIDGE_CONDUIT]      = { "bridge-conduit", "Puente tuberia", 1, 0, 1, 1, 1, 40, { [ITEM_GRAPHITE] = 4, [ITEM_METAGLASS] = 8 } },
+    [BLOCK_PHASE_CONDUIT]       = { "phase-conduit", "Tuberia de fase", 1, 0, 1, 1, 1, 40,
+                                    { [ITEM_PHASE_FABRIC] = 5, [ITEM_SILICON] = 7, [ITEM_METAGLASS] = 20, [ITEM_TITANIUM] = 10 } },
+    [BLOCK_WATER_EXTRACTOR]     = { "water-extractor", "Extractor agua", 1, 0, 2, 1, 0, 160,
+                                    { [ITEM_METAGLASS] = 30, [ITEM_GRAPHITE] = 30, [ITEM_LEAD] = 30, [ITEM_COPPER] = 30 } },
+    [BLOCK_CULTIVATOR]          = { "cultivator", "Cultivador", 1, 0, 2, 1, 0, 160, { [ITEM_COPPER] = 25, [ITEM_LEAD] = 25, [ITEM_SILICON] = 10 } },
+    [BLOCK_OIL_EXTRACTOR]       = { "oil-extractor", "Extractor petroleo", 1, 0, 3, 1, 0, 360,
+                                    { [ITEM_COPPER] = 150, [ITEM_GRAPHITE] = 175, [ITEM_LEAD] = 115, [ITEM_THORIUM] = 115,
+                                      [ITEM_SILICON] = 75 } },
+    [BLOCK_SPORE_PRESS]         = { "spore-press", "Prensa esporas", 1, 0, 2, 1, 0, 320, { [ITEM_LEAD] = 35, [ITEM_SILICON] = 30 } },
+    [BLOCK_MELTER]              = { "melter", "Fundidor", 1, 0, 1, 1, 0, 200, { [ITEM_COPPER] = 30, [ITEM_LEAD] = 35, [ITEM_GRAPHITE] = 45 } },
+    [BLOCK_SEPARATOR]           = { "separator", "Separador", 1, 0, 2, 1, 0, 160, { [ITEM_COPPER] = 30, [ITEM_TITANIUM] = 25 } },
+    [BLOCK_DISASSEMBLER]        = { "disassembler", "Desensamblador", 1, 0, 3, 1, 0, 360,
+                                    { [ITEM_PLASTANIUM] = 40, [ITEM_TITANIUM] = 100, [ITEM_SILICON] = 150, [ITEM_THORIUM] = 80 } },
+    [BLOCK_CRYOFLUID_MIXER]     = { "cryofluid-mixer", "Mezcl. criofluido", 1, 0, 2, 1, 0, 160,
+                                    { [ITEM_LEAD] = 65, [ITEM_SILICON] = 40, [ITEM_TITANIUM] = 60 } },
+    [BLOCK_COAL_CENTRIFUGE]     = { "coal-centrifuge", "Centrifuga carbon", 1, 0, 2, 1, 0, 160,
+                                    { [ITEM_TITANIUM] = 20, [ITEM_GRAPHITE] = 40, [ITEM_LEAD] = 30 } },
+    [BLOCK_STEAM_GENERATOR]     = { "steam-generator", "Generador vapor", 1, 0, 2, 1, 0, 160,
+                                    { [ITEM_COPPER] = 35, [ITEM_GRAPHITE] = 25, [ITEM_LEAD] = 40, [ITEM_SILICON] = 30 } },
+    [BLOCK_DIFFERENTIAL_GENERATOR] = { "differential-generator", "Gen. diferencial", 1, 0, 3, 1, 0, 360,
+                                    { [ITEM_COPPER] = 70, [ITEM_TITANIUM] = 50, [ITEM_LEAD] = 100, [ITEM_SILICON] = 65,
+                                      [ITEM_METAGLASS] = 50 } },
+    [BLOCK_THORIUM_REACTOR]     = { "thorium-reactor", "Reactor torio", 1, 0, 3, 1, 0, 1400,
+                                    { [ITEM_LEAD] = 300, [ITEM_SILICON] = 200, [ITEM_GRAPHITE] = 150, [ITEM_THORIUM] = 150,
+                                      [ITEM_METAGLASS] = 50 } },
+    [BLOCK_WAVE]                = { "wave", "Wave", 1, 0, 2, 1, 0, 1000, { [ITEM_METAGLASS] = 45, [ITEM_LEAD] = 75, [ITEM_COPPER] = 25 } },
+    [BLOCK_TSUNAMI]             = { "tsunami", "Tsunami", 1, 0, 3, 1, 0, 2250,
+                                    { [ITEM_METAGLASS] = 100, [ITEM_LEAD] = 400, [ITEM_TITANIUM] = 250, [ITEM_THORIUM] = 100 } },
 };
 
 const uint8_t block_category[BLOCK_COUNT] = {
@@ -156,6 +220,15 @@ const uint8_t block_category[BLOCK_COUNT] = {
     [BLOCK_SOLAR_PANEL] = CAT_POWER, [BLOCK_LARGE_SOLAR_PANEL] = CAT_POWER, [BLOCK_BATTERY] = CAT_POWER,
     [BLOCK_BATTERY_LARGE] = CAT_POWER, [BLOCK_POWER_NODE_LARGE] = CAT_POWER, [BLOCK_SURGE_TOWER] = CAT_POWER,
     [BLOCK_RTG_GENERATOR] = CAT_POWER,
+    [BLOCK_MECHANICAL_PUMP] = CAT_LIQUID, [BLOCK_ROTARY_PUMP] = CAT_LIQUID, [BLOCK_IMPULSE_PUMP] = CAT_LIQUID,
+    [BLOCK_CONDUIT] = CAT_LIQUID, [BLOCK_PULSE_CONDUIT] = CAT_LIQUID, [BLOCK_PLATED_CONDUIT] = CAT_LIQUID,
+    [BLOCK_LIQUID_ROUTER] = CAT_LIQUID, [BLOCK_LIQUID_CONTAINER] = CAT_LIQUID, [BLOCK_LIQUID_TANK] = CAT_LIQUID,
+    [BLOCK_LIQUID_JUNCTION] = CAT_LIQUID, [BLOCK_BRIDGE_CONDUIT] = CAT_LIQUID, [BLOCK_PHASE_CONDUIT] = CAT_LIQUID,
+    [BLOCK_WATER_EXTRACTOR] = CAT_PRODUCTION, [BLOCK_CULTIVATOR] = CAT_PRODUCTION, [BLOCK_OIL_EXTRACTOR] = CAT_PRODUCTION,
+    [BLOCK_SPORE_PRESS] = CAT_CRAFTING, [BLOCK_MELTER] = CAT_CRAFTING, [BLOCK_SEPARATOR] = CAT_CRAFTING,
+    [BLOCK_DISASSEMBLER] = CAT_CRAFTING, [BLOCK_CRYOFLUID_MIXER] = CAT_CRAFTING, [BLOCK_COAL_CENTRIFUGE] = CAT_CRAFTING,
+    [BLOCK_STEAM_GENERATOR] = CAT_POWER, [BLOCK_DIFFERENTIAL_GENERATOR] = CAT_POWER, [BLOCK_THORIUM_REACTOR] = CAT_POWER,
+    [BLOCK_WAVE] = CAT_TURRET, [BLOCK_TSUNAMI] = CAT_TURRET,
 };
 
 const char *const category_labels[CAT_COUNT] = {
@@ -192,14 +265,13 @@ const TechNode tech_tree[BLOCK_COUNT] = {
     [BLOCK_FUSE]          = { BLOCK_RIPPLE, { [ITEM_COPPER] = 8200, [ITEM_GRAPHITE] = 8200, [ITEM_THORIUM] = 3400 } },
     [BLOCK_ARC]           = { BLOCK_DUO, { [ITEM_COPPER] = 500, [ITEM_LEAD] = 500 } },   /* researchCostMultiplier 1/3 */
     [BLOCK_SCORCH]        = { BLOCK_ARC, { [ITEM_COPPER] = 800, [ITEM_GRAPHITE] = 700 } },
-    /* the original has the wave (liquids) between scorch and parallax */
-    [BLOCK_PARALLAX]      = { BLOCK_SCORCH, { [ITEM_SILICON] = 5700, [ITEM_TITANIUM] = 3800, [ITEM_GRAPHITE] = 1600 } },
+    [BLOCK_PARALLAX]      = { BLOCK_WAVE, { [ITEM_SILICON] = 5700, [ITEM_TITANIUM] = 3800, [ITEM_GRAPHITE] = 1600 } },
     [BLOCK_SEGMENT]       = { BLOCK_PARALLAX, { [ITEM_SILICON] = 4500, [ITEM_THORIUM] = 2700, [ITEM_PHASE_FABRIC] = 1300, [ITEM_TITANIUM] = 1300 } },
     [BLOCK_LANCER]        = { BLOCK_SCORCH, { [ITEM_COPPER] = 1900, [ITEM_LEAD] = 2300, [ITEM_SILICON] = 1900, [ITEM_TITANIUM] = 900 } },
     [BLOCK_PNEUMATIC_DRILL] = { BLOCK_GRAPHITE_PRESS, { [ITEM_COPPER] = 600, [ITEM_GRAPHITE] = 300 } },
     [BLOCK_LASER_DRILL]   = { BLOCK_PNEUMATIC_DRILL, { [ITEM_COPPER] = 1100, [ITEM_GRAPHITE] = 900, [ITEM_SILICON] = 900, [ITEM_TITANIUM] = 600 } },
     [BLOCK_PYRATITE_MIXER] = { BLOCK_GRAPHITE_PRESS, { [ITEM_COPPER] = 1600, [ITEM_LEAD] = 800 } },
-    [BLOCK_PLASTANIUM_COMPRESSOR] = { BLOCK_SILICON_SMELTER,
+    [BLOCK_PLASTANIUM_COMPRESSOR] = { BLOCK_SPORE_PRESS,
                               { [ITEM_SILICON] = 2700, [ITEM_LEAD] = 3900, [ITEM_GRAPHITE] = 1900, [ITEM_TITANIUM] = 2700 } },
     [BLOCK_PHASE_WEAVER]  = { BLOCK_PLASTANIUM_COMPRESSOR, { [ITEM_SILICON] = 4500, [ITEM_LEAD] = 4100, [ITEM_THORIUM] = 2500 } },
     /* SerpuloTechTree; the sector objectives are left out (no sectors) */
@@ -209,13 +281,13 @@ const TechNode tech_tree[BLOCK_COUNT] = {
     [BLOCK_VAULT]         = { BLOCK_CONTAINER, { [ITEM_TITANIUM] = 9200, [ITEM_THORIUM] = 4300 } },
     [BLOCK_TITANIUM_CONVEYOR] = { BLOCK_BRIDGE, { [ITEM_COPPER] = 80, [ITEM_LEAD] = 80, [ITEM_TITANIUM] = 80 } },
     [BLOCK_BLAST_MIXER]   = { BLOCK_PYRATITE_MIXER, { [ITEM_LEAD] = 900, [ITEM_TITANIUM] = 600 } },
-    [BLOCK_SILICON_CRUCIBLE] = { BLOCK_SILICON_SMELTER,
+    /* under the multi-press (not in this port) in the original */
+    [BLOCK_SILICON_CRUCIBLE] = { BLOCK_COAL_CENTRIFUGE,
                               { [ITEM_TITANIUM] = 4100, [ITEM_METAGLASS] = 2700, [ITEM_PLASTANIUM] = 1100, [ITEM_SILICON] = 1900 } },
     [BLOCK_KILN]          = { BLOCK_GRAPHITE_PRESS, { [ITEM_COPPER] = 1900, [ITEM_GRAPHITE] = 900, [ITEM_LEAD] = 900 } },
     [BLOCK_PULVERIZER]    = { BLOCK_KILN, { [ITEM_COPPER] = 900, [ITEM_LEAD] = 800 } },
     [BLOCK_INCINERATOR]   = { BLOCK_PULVERIZER, { [ITEM_GRAPHITE] = 200, [ITEM_LEAD] = 500 } },
-    /* under the melter in the original (liquids) */
-    [BLOCK_SURGE_SMELTER] = { BLOCK_INCINERATOR, { [ITEM_SILICON] = 2700, [ITEM_LEAD] = 2700, [ITEM_THORIUM] = 2300 } },
+    [BLOCK_SURGE_SMELTER] = { BLOCK_MELTER, { [ITEM_SILICON] = 2700, [ITEM_LEAD] = 2700, [ITEM_THORIUM] = 2300 } },
     [BLOCK_POWER_NODE_LARGE] = { BLOCK_POWER_NODE, { [ITEM_TITANIUM] = 200, [ITEM_LEAD] = 300, [ITEM_SILICON] = 100 } },
     /* under the diode in the original */
     [BLOCK_SURGE_TOWER]   = { BLOCK_POWER_NODE_LARGE,
@@ -228,8 +300,7 @@ const TechNode tech_tree[BLOCK_COUNT] = {
     [BLOCK_FORCE_PROJECTOR] = { BLOCK_MEND_PROJECTOR, { [ITEM_LEAD] = 3400, [ITEM_TITANIUM] = 2500, [ITEM_SILICON] = 4300 } },
     [BLOCK_OVERDRIVE_PROJECTOR] = { BLOCK_FORCE_PROJECTOR,
                               { [ITEM_LEAD] = 3400, [ITEM_TITANIUM] = 2500, [ITEM_SILICON] = 2500, [ITEM_PLASTANIUM] = 900 } },
-    /* under the differential generator (liquids) in the original */
-    [BLOCK_RTG_GENERATOR] = { BLOCK_COMBUSTION_GENERATOR,
+    [BLOCK_RTG_GENERATOR] = { BLOCK_THORIUM_REACTOR,
                               { [ITEM_LEAD] = 3400, [ITEM_SILICON] = 2500, [ITEM_PHASE_FABRIC] = 800, [ITEM_PLASTANIUM] = 2500,
                                 [ITEM_THORIUM] = 1600 } },
     [BLOCK_SOLAR_PANEL]   = { BLOCK_POWER_NODE, { [ITEM_LEAD] = 300, [ITEM_SILICON] = 300 } },
@@ -247,7 +318,63 @@ const TechNode tech_tree[BLOCK_COUNT] = {
     [BLOCK_PHASE_WALL]    = { BLOCK_SURGE_WALL, { [ITEM_PHASE_FABRIC] = 200 } },
     [BLOCK_PHASE_WALL_LARGE] = { BLOCK_PHASE_WALL, { [ITEM_PHASE_FABRIC] = 700 } },
     [BLOCK_SHOCK_MINE]    = { BLOCK_LANCER, { [ITEM_LEAD] = 800, [ITEM_SILICON] = 400 } },
+    [BLOCK_MECHANICAL_PUMP] = { BLOCK_DRILL, { [ITEM_COPPER] = 460, [ITEM_METAGLASS] = 320 } },
+    [BLOCK_CONDUIT]       = { BLOCK_MECHANICAL_PUMP, { [ITEM_METAGLASS] = 80 } },
+    [BLOCK_LIQUID_JUNCTION] = { BLOCK_CONDUIT, { [ITEM_GRAPHITE] = 150, [ITEM_METAGLASS] = 260 } },
+    [BLOCK_LIQUID_ROUTER] = { BLOCK_LIQUID_JUNCTION, { [ITEM_GRAPHITE] = 150, [ITEM_METAGLASS] = 100 } },
+    [BLOCK_LIQUID_CONTAINER] = { BLOCK_LIQUID_ROUTER, { [ITEM_TITANIUM] = 320, [ITEM_METAGLASS] = 460 } },
+    [BLOCK_LIQUID_TANK]   = { BLOCK_LIQUID_CONTAINER, { [ITEM_TITANIUM] = 930, [ITEM_METAGLASS] = 1300 } },
+    [BLOCK_BRIDGE_CONDUIT] = { BLOCK_LIQUID_ROUTER, { [ITEM_GRAPHITE] = 150, [ITEM_METAGLASS] = 260 } },
+    [BLOCK_PULSE_CONDUIT] = { BLOCK_LIQUID_ROUTER, { [ITEM_TITANIUM] = 100, [ITEM_METAGLASS] = 80 } },
+    [BLOCK_PHASE_CONDUIT] = { BLOCK_PULSE_CONDUIT,
+                              { [ITEM_PHASE_FABRIC] = 180, [ITEM_SILICON] = 230, [ITEM_METAGLASS] = 620, [ITEM_TITANIUM] = 320 } },
+    [BLOCK_PLATED_CONDUIT] = { BLOCK_PULSE_CONDUIT, { [ITEM_THORIUM] = 100, [ITEM_METAGLASS] = 80, [ITEM_PLASTANIUM] = 80 } },
+    [BLOCK_ROTARY_PUMP]   = { BLOCK_PULSE_CONDUIT,
+                              { [ITEM_COPPER] = 2300, [ITEM_METAGLASS] = 1600, [ITEM_SILICON] = 620, [ITEM_TITANIUM] = 1100 } },
+    [BLOCK_IMPULSE_PUMP]  = { BLOCK_ROTARY_PUMP,
+                              { [ITEM_COPPER] = 2700, [ITEM_METAGLASS] = 3000, [ITEM_SILICON] = 930, [ITEM_TITANIUM] = 1300,
+                                [ITEM_THORIUM] = 1100 } },
+    [BLOCK_CULTIVATOR]    = { BLOCK_PNEUMATIC_DRILL, { [ITEM_COPPER] = 770, [ITEM_LEAD] = 770, [ITEM_SILICON] = 320 } },
+    [BLOCK_WATER_EXTRACTOR] = { BLOCK_LASER_DRILL,
+                              { [ITEM_METAGLASS] = 930, [ITEM_GRAPHITE] = 930, [ITEM_LEAD] = 930, [ITEM_COPPER] = 930 } },
+    [BLOCK_OIL_EXTRACTOR] = { BLOCK_WATER_EXTRACTOR,
+                              { [ITEM_COPPER] = 5300, [ITEM_GRAPHITE] = 6200, [ITEM_LEAD] = 3900, [ITEM_THORIUM] = 3900,
+                                [ITEM_SILICON] = 2500 } },
+    [BLOCK_SPORE_PRESS]   = { BLOCK_SILICON_SMELTER, { [ITEM_LEAD] = 1100, [ITEM_SILICON] = 930 } },
+    [BLOCK_COAL_CENTRIFUGE] = { BLOCK_SPORE_PRESS, { [ITEM_TITANIUM] = 620, [ITEM_GRAPHITE] = 1300, [ITEM_LEAD] = 930 } },
+    [BLOCK_MELTER]        = { BLOCK_INCINERATOR, { [ITEM_COPPER] = 930, [ITEM_LEAD] = 1100, [ITEM_GRAPHITE] = 1400 } },
+    [BLOCK_SEPARATOR]     = { BLOCK_MELTER, { [ITEM_COPPER] = 930, [ITEM_TITANIUM] = 770 } },
+    [BLOCK_DISASSEMBLER]  = { BLOCK_SEPARATOR,
+                              { [ITEM_PLASTANIUM] = 1300, [ITEM_TITANIUM] = 3400, [ITEM_SILICON] = 5300, [ITEM_THORIUM] = 2700 } },
+    [BLOCK_CRYOFLUID_MIXER] = { BLOCK_MELTER, { [ITEM_LEAD] = 2100, [ITEM_SILICON] = 1300, [ITEM_TITANIUM] = 1900 } },
+    /* under the combustion generator; the thermal generator is not ported */
+    [BLOCK_STEAM_GENERATOR] = { BLOCK_COMBUSTION_GENERATOR,
+                              { [ITEM_COPPER] = 1100, [ITEM_GRAPHITE] = 770, [ITEM_LEAD] = 1300, [ITEM_SILICON] = 930 } },
+    [BLOCK_DIFFERENTIAL_GENERATOR] = { BLOCK_STEAM_GENERATOR,
+                              { [ITEM_COPPER] = 2300, [ITEM_TITANIUM] = 1600, [ITEM_LEAD] = 3400, [ITEM_SILICON] = 2100,
+                                [ITEM_METAGLASS] = 1600 } },
+    [BLOCK_THORIUM_REACTOR] = { BLOCK_DIFFERENTIAL_GENERATOR,
+                              { [ITEM_LEAD] = 11000, [ITEM_SILICON] = 7200, [ITEM_GRAPHITE] = 5300, [ITEM_THORIUM] = 5300,
+                                [ITEM_METAGLASS] = 1600 }, TECH_LIQUID + LIQUID_CRYOFLUID },
+    [BLOCK_WAVE]          = { BLOCK_SCORCH, { [ITEM_METAGLASS] = 1400, [ITEM_LEAD] = 2500, [ITEM_COPPER] = 770 } },
+    [BLOCK_TSUNAMI]       = { BLOCK_WAVE,
+                              { [ITEM_METAGLASS] = 3400, [ITEM_LEAD] = 16000, [ITEM_TITANIUM] = 9200, [ITEM_THORIUM] = 3400 } },
 };
+
+/* nodeProduce(Liquids.*): water under copper, slag under scrap, oil under
+ * coal (plastanium under it), cryofluid under titanium */
+const TechContent liquid_tech_parent[LIQUID_COUNT] = {
+    [LIQUID_WATER] = TECH_ITEM + ITEM_COPPER,
+    [LIQUID_SLAG] = TECH_ITEM + ITEM_SCRAP,
+    [LIQUID_OIL] = TECH_ITEM + ITEM_COAL,
+    [LIQUID_CRYOFLUID] = TECH_ITEM + ITEM_TITANIUM,
+};
+
+const char *tech_label(TechContent c) {
+    if (TECH_IS_LIQUID(c)) return c - TECH_LIQUID < LIQUID_COUNT ? liquid_defs[c - TECH_LIQUID].label : "";
+    if (TECH_IS_ITEM(c)) return c - TECH_ITEM < ITEM_COUNT ? item_defs[c - TECH_ITEM].label : "";
+    return c < BLOCK_COUNT ? block_defs[c].label : "";
+}
 
 /* nodeProduce(Items.copper, ...) at the end of SerpuloTechTree: copper ->
  * lead, sand -> coal -> graphite -> silicon */
@@ -262,7 +389,7 @@ const TechContent item_tech_parent[ITEM_COUNT] = {
     [ITEM_THORIUM] = TECH_ITEM + ITEM_TITANIUM,
     [ITEM_PHASE_FABRIC] = TECH_ITEM + ITEM_THORIUM,
     [ITEM_PYRATITE] = TECH_ITEM + ITEM_COAL,
-    [ITEM_PLASTANIUM] = TECH_ITEM + ITEM_COAL,   /* under oil in the original */
+    [ITEM_PLASTANIUM] = TECH_LIQUID + LIQUID_OIL,
     [ITEM_METAGLASS] = TECH_ITEM + ITEM_LEAD,
     [ITEM_SCRAP] = TECH_ITEM + ITEM_SAND,
     [ITEM_SURGE_ALLOY] = TECH_ITEM + ITEM_THORIUM,
@@ -271,6 +398,7 @@ const TechContent item_tech_parent[ITEM_COUNT] = {
 };
 
 TechContent tech_parent(TechContent c) {
+    if (TECH_IS_LIQUID(c)) return c - TECH_LIQUID < LIQUID_COUNT ? liquid_tech_parent[c - TECH_LIQUID] : 0;
     if (TECH_IS_ITEM(c)) return c - TECH_ITEM < ITEM_COUNT ? item_tech_parent[c - TECH_ITEM] : 0;
     return c < BLOCK_COUNT ? tech_tree[c].parent : 0;
 }
@@ -280,23 +408,31 @@ const TechContent tech_order[TECH_NODE_COUNT] = {
     BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_SORTER, BLOCK_OVERFLOW_GATE,
     BLOCK_INVERTED_SORTER, BLOCK_UNDERFLOW_GATE, BLOCK_CONTAINER, BLOCK_UNLOADER, BLOCK_VAULT,
     BLOCK_BRIDGE, BLOCK_TITANIUM_CONVEYOR,
-    BLOCK_DRILL, BLOCK_GRAPHITE_PRESS, BLOCK_PNEUMATIC_DRILL, BLOCK_LASER_DRILL, BLOCK_PYRATITE_MIXER,
-    BLOCK_BLAST_MIXER, BLOCK_SILICON_SMELTER, BLOCK_SILICON_CRUCIBLE, BLOCK_PLASTANIUM_COMPRESSOR, BLOCK_PHASE_WEAVER,
-    BLOCK_KILN, BLOCK_PULVERIZER, BLOCK_INCINERATOR, BLOCK_SURGE_SMELTER,
+    BLOCK_DRILL, BLOCK_MECHANICAL_PUMP, BLOCK_CONDUIT, BLOCK_LIQUID_JUNCTION, BLOCK_LIQUID_ROUTER,
+    BLOCK_LIQUID_CONTAINER, BLOCK_LIQUID_TANK, BLOCK_BRIDGE_CONDUIT, BLOCK_PULSE_CONDUIT, BLOCK_PHASE_CONDUIT,
+    BLOCK_PLATED_CONDUIT, BLOCK_ROTARY_PUMP, BLOCK_IMPULSE_PUMP,
+    BLOCK_GRAPHITE_PRESS, BLOCK_PNEUMATIC_DRILL, BLOCK_CULTIVATOR, BLOCK_LASER_DRILL, BLOCK_WATER_EXTRACTOR,
+    BLOCK_OIL_EXTRACTOR, BLOCK_PYRATITE_MIXER,
+    BLOCK_BLAST_MIXER, BLOCK_SILICON_SMELTER, BLOCK_SPORE_PRESS, BLOCK_COAL_CENTRIFUGE, BLOCK_SILICON_CRUCIBLE,
+    BLOCK_PLASTANIUM_COMPRESSOR, BLOCK_PHASE_WEAVER,
+    BLOCK_KILN, BLOCK_PULVERIZER, BLOCK_INCINERATOR, BLOCK_MELTER, BLOCK_SURGE_SMELTER, BLOCK_SEPARATOR,
+    BLOCK_DISASSEMBLER, BLOCK_CRYOFLUID_MIXER,
     BLOCK_COMBUSTION_GENERATOR, BLOCK_POWER_NODE, BLOCK_POWER_NODE_LARGE, BLOCK_SURGE_TOWER,
     BLOCK_BATTERY, BLOCK_BATTERY_LARGE, BLOCK_MENDER, BLOCK_MEND_PROJECTOR, BLOCK_FORCE_PROJECTOR,
-    BLOCK_OVERDRIVE_PROJECTOR, BLOCK_RTG_GENERATOR, BLOCK_SOLAR_PANEL, BLOCK_LARGE_SOLAR_PANEL,
+    BLOCK_OVERDRIVE_PROJECTOR, BLOCK_STEAM_GENERATOR, BLOCK_DIFFERENTIAL_GENERATOR, BLOCK_THORIUM_REACTOR,
+    BLOCK_RTG_GENERATOR, BLOCK_SOLAR_PANEL, BLOCK_LARGE_SOLAR_PANEL,
     BLOCK_DUO, BLOCK_WALL_COPPER, BLOCK_WALL_COPPER_LARGE, BLOCK_TITANIUM_WALL, BLOCK_TITANIUM_WALL_LARGE,
     BLOCK_DOOR, BLOCK_DOOR_LARGE, BLOCK_PLASTANIUM_WALL, BLOCK_PLASTANIUM_WALL_LARGE, BLOCK_THORIUM_WALL,
     BLOCK_THORIUM_WALL_LARGE, BLOCK_SURGE_WALL, BLOCK_SURGE_WALL_LARGE, BLOCK_PHASE_WALL, BLOCK_PHASE_WALL_LARGE,
     BLOCK_SCATTER, BLOCK_HAIL,
     BLOCK_SALVO, BLOCK_SWARMER, BLOCK_CYCLONE, BLOCK_RIPPLE, BLOCK_FUSE,
-    BLOCK_ARC, BLOCK_SCORCH, BLOCK_PARALLAX, BLOCK_SEGMENT, BLOCK_LANCER, BLOCK_SHOCK_MINE,
-    TECH_ITEM + ITEM_COPPER, TECH_ITEM + ITEM_LEAD, TECH_ITEM + ITEM_TITANIUM, TECH_ITEM + ITEM_THORIUM,
+    BLOCK_ARC, BLOCK_SCORCH, BLOCK_WAVE, BLOCK_PARALLAX, BLOCK_SEGMENT, BLOCK_TSUNAMI, BLOCK_LANCER, BLOCK_SHOCK_MINE,
+    TECH_ITEM + ITEM_COPPER, TECH_LIQUID + LIQUID_WATER, TECH_ITEM + ITEM_LEAD, TECH_ITEM + ITEM_TITANIUM,
+    TECH_LIQUID + LIQUID_CRYOFLUID, TECH_ITEM + ITEM_THORIUM,
     TECH_ITEM + ITEM_SURGE_ALLOY, TECH_ITEM + ITEM_PHASE_FABRIC, TECH_ITEM + ITEM_METAGLASS,
-    TECH_ITEM + ITEM_SAND, TECH_ITEM + ITEM_SCRAP, TECH_ITEM + ITEM_COAL,
+    TECH_ITEM + ITEM_SAND, TECH_ITEM + ITEM_SCRAP, TECH_LIQUID + LIQUID_SLAG, TECH_ITEM + ITEM_COAL,
     TECH_ITEM + ITEM_GRAPHITE, TECH_ITEM + ITEM_SILICON, TECH_ITEM + ITEM_PYRATITE, TECH_ITEM + ITEM_BLAST_COMPOUND,
-    TECH_ITEM + ITEM_SPORE_POD, TECH_ITEM + ITEM_PLASTANIUM,
+    TECH_ITEM + ITEM_SPORE_POD, TECH_LIQUID + LIQUID_OIL, TECH_ITEM + ITEM_PLASTANIUM,
 };
 
 const uint8_t item_research_weight[ITEM_COUNT] = {
@@ -373,6 +509,25 @@ const BulletType bullet_types[BULLET_TYPE_COUNT] = {
                                  .flak = 1, .explode_range = WU(20), .frag = BULLET_FRAG_CYCLONE, .frag_count = 6 },
     [BULLET_FRAG_CYCLONE]   = { .speed = WU(2.5f), .damage = 12, .lifetime = 15, .ammo_multiplier = 1, .reload_percent = 100,
                                 .hits = BOTH },
+    /* LiquidBulletType(3.5, 0), lifetime 34, knockback 0.55 (wave water 0.7);
+     * the status effects (wet, melting, tarred, freezing) are not ported */
+    [BULLET_WAVE_WATER]     = { .speed = WU(3.5f), .damage = 0, .lifetime = 34, .ammo_multiplier = 1, .reload_percent = 100,
+                                .hits = BOTH, .knockback = 70, .liquid = LIQUID_WATER },
+    [BULLET_WAVE_SLAG]      = { .speed = WU(3.5f), .damage = 4, .lifetime = 34, .ammo_multiplier = 1, .reload_percent = 100,
+                                .hits = BOTH, .knockback = 55, .liquid = LIQUID_SLAG },
+    [BULLET_WAVE_OIL]       = { .speed = WU(3.5f), .damage = 0, .lifetime = 34, .ammo_multiplier = 1, .reload_percent = 100,
+                                .hits = BOTH, .knockback = 55, .liquid = LIQUID_OIL },
+    [BULLET_WAVE_CRYOFLUID] = { .speed = WU(3.5f), .damage = 0, .lifetime = 34, .ammo_multiplier = 1, .reload_percent = 100,
+                                .hits = BOTH, .knockback = 55, .liquid = LIQUID_CRYOFLUID },
+    /* tsunami: speed 4, lifetime 49, knockback 1.7 (water) or 1.3 */
+    [BULLET_TSUNAMI_WATER]  = { .speed = WU(4), .damage = 0, .lifetime = 49, .ammo_multiplier = 1, .reload_percent = 100,
+                                .hits = BOTH, .knockback = 170, .liquid = LIQUID_WATER },
+    [BULLET_TSUNAMI_SLAG]   = { .speed = WU(4), .damage = 5, .lifetime = 49, .ammo_multiplier = 1, .reload_percent = 100,
+                                .hits = BOTH, .knockback = 130, .liquid = LIQUID_SLAG },
+    [BULLET_TSUNAMI_OIL]    = { .speed = WU(4), .damage = 0, .lifetime = 49, .ammo_multiplier = 1, .reload_percent = 100,
+                                .hits = BOTH, .knockback = 130, .liquid = LIQUID_OIL },
+    [BULLET_TSUNAMI_CRYOFLUID] = { .speed = WU(4), .damage = 0, .lifetime = 49, .ammo_multiplier = 1, .reload_percent = 100,
+                                .hits = BOTH, .knockback = 130, .liquid = LIQUID_CRYOFLUID },
 };
 
 /* fuse: ShrapnelBulletType, length = range + 10 */
@@ -386,31 +541,37 @@ const ShrapnelType shrapnel_types[2] = {
 
 /* Blocks.java. shootY defaults to size * 4 world units. */
 static const TurretDef duo_def = {
+    .coolant = LIQ_RATE(0.1f), .coolant_mul = 50,
     .range = WU(160), .reload = 20, .max_ammo = 30, .rotate_speed = 4, .shoot_cone = 11, .inaccuracy = 0,
     .shots = 1, .targets = BOTH, .shoot_y = WU(3), .barrels = 2, .barrel_x = { -WU(1.75f), WU(1.75f) },
     .ammo = { { ITEM_GRAPHITE, BULLET_GRAPHITE, 1 }, { ITEM_SILICON, BULLET_SILICON, 3 }, { ITEM_COPPER, BULLET_COPPER, 0 } },
 };
 static const TurretDef scatter_def = {
+    .coolant = LIQ_RATE(0.2f), .coolant_mul = 50,
     .range = WU(220), .reload = 18, .max_ammo = 30, .rotate_speed = BDEG(15), .shoot_cone = BDEG(35),
     .inaccuracy = BDEG(17), .shots = 2, .shot_delay = 5, .targets = HITS_AIR, .shoot_y = WU(8),
     .ammo = { { ITEM_LEAD, BULLET_FLAK_LEAD, 0 } },
 };
 static const TurretDef hail_def = {
+    .coolant = LIQ_RATE(0.1f), .coolant_mul = 50,
     .range = WU(235), .reload = 60, .max_ammo = 30, .rotate_speed = BDEG(5), .shoot_cone = BDEG(10),
     .inaccuracy = BDEG(1), .shots = 1, .targets = HITS_GROUND, .shoot_y = WU(4),
     .ammo = { { ITEM_PYRATITE, BULLET_SHELL_PYRATITE, 2 }, { ITEM_GRAPHITE, BULLET_SHELL_GRAPHITE, 1 },
               { ITEM_SILICON, BULLET_SHELL_SILICON, 3 } },
 };
 static const TurretDef scorch_def = {
+    .coolant = LIQ_RATE(0.1f), .coolant_mul = 50,
     .range = WU(60), .reload = 6, .max_ammo = 30, .rotate_speed = BDEG(5), .shoot_cone = BDEG(50),
     .shots = 1, .targets = HITS_GROUND, .shoot_y = WU(3),
     .ammo = { { ITEM_PYRATITE, BULLET_FLAME_PYRATITE, 1 }, { ITEM_COAL, BULLET_FLAME_COAL, 0 } },
 };
 static const TurretDef arc_def = {
+    .coolant = LIQ_RATE(0.1f), .coolant_mul = 50,
     .kind = TURRET_LIGHTNING, .range = WU(90), .reload = 35, .rotate_speed = BDEG(8), .shoot_cone = BDEG(40),
     .shots = 1, .targets = HITS_GROUND, .shoot_y = WU(4), .power = 330, .damage = 12, .length = 25,
 };
 static const TurretDef lancer_def = {
+    .coolant = LIQ_RATE(0.2f), .coolant_mul = 50,
     .kind = TURRET_LASER, .range = WU(165), .reload = 80, .rotate_speed = BDEG(5), .shoot_cone = BDEG(8),
     .shots = 1, .first_delay = 40, .targets = HITS_GROUND, .shoot_y = WU(8), .power = 600,
     .damage = 140, .length = WU(173),
@@ -424,6 +585,7 @@ static const TurretDef segment_def = {
     .shoot_y = WU(5), .power = 800, .damage = 30,
 };
 static const TurretDef salvo_def = {
+    .coolant = LIQ_RATE(0.2f), .coolant_mul = 50,
     .range = WU(190), .reload = 29, .max_ammo = 30, .rotate_speed = BDEG(5), .shoot_cone = BDEG(8),
     .shots = 4, .shot_delay = 3, .ammo_each = 1, .targets = BOTH, .shoot_y = WU(8),
     .ammo = { { ITEM_GRAPHITE, BULLET_SALVO_GRAPHITE, 1 }, { ITEM_THORIUM, BULLET_SALVO_THORIUM, 4 },
@@ -431,6 +593,7 @@ static const TurretDef salvo_def = {
               { ITEM_COPPER, BULLET_SALVO_COPPER, 0 } },
 };
 static const TurretDef ripple_def = {
+    .coolant = LIQ_RATE(0.3f), .coolant_mul = 50,
     .range = WU(290), .min_range = WU(50), .reload = 120, .max_ammo = 30, .rotate_speed = BDEG(5),
     .shoot_cone = BDEG(8), .inaccuracy = BDEG(11), .shots = 4, .targets = HITS_GROUND, .shoot_y = WU(12),
     .velocity_rnd = 20, .ammo_per_shot = 2,
@@ -438,21 +601,37 @@ static const TurretDef ripple_def = {
               { ITEM_GRAPHITE, BULLET_RIPPLE_GRAPHITE, 1 }, { ITEM_SILICON, BULLET_RIPPLE_SILICON, 3 } },
 };
 static const TurretDef fuse_def = {
+    .coolant = LIQ_RATE(0.3f), .coolant_mul = 50,
     .kind = TURRET_SHRAPNEL, .range = WU(90), .reload = 35, .max_ammo = 30, .rotate_speed = BDEG(5),
     .shoot_cone = BDEG(30), .shots = 3, .spread = BDEG(20), .targets = BOTH, .shoot_y = WU(12),
     .ammo = { { ITEM_THORIUM, 1, 1 }, { ITEM_TITANIUM, 0, 0 } },
 };
 static const TurretDef swarmer_def = {
+    .coolant = LIQ_RATE(0.3f), .coolant_mul = 50,
     .range = WU(240), .reload = 34, .max_ammo = 30, .rotate_speed = BDEG(4), .shoot_cone = BDEG(8),
     .inaccuracy = BDEG(10), .shots = 4, .shot_delay = 5, .ammo_each = 1, .targets = BOTH, .shoot_y = WU(4.5f),
     .barrels = 3, .barrel_x = { -WU(4), 0, WU(4) },
     .ammo = { { ITEM_PYRATITE, BULLET_MISSILE_PYRATITE, 0 } },
 };
 static const TurretDef cyclone_def = {
+    .coolant = LIQ_RATE(0.3f), .coolant_mul = 50,
     .range = WU(200), .reload = 8, .max_ammo = 30, .rotate_speed = BDEG(7), .shoot_cone = BDEG(30),
     .inaccuracy = BDEG(10), .shots = 1, .targets = BOTH, .shoot_y = WU(10),
     .barrels = 3, .barrel_x = { 0, WU(3), -WU(3) },
     .ammo = { { ITEM_PLASTANIUM, BULLET_FLAK_PLASTANIUM, 0 } },
+};
+
+/* LiquidTurret: the liquid is the ammo (1 / ammoMultiplier per shot) */
+static const TurretDef wave_def = {
+    .kind = TURRET_LIQUID, .range = WU(110), .reload = 3, .rotate_speed = BDEG(5), .shoot_cone = BDEG(50),
+    .inaccuracy = BDEG(5), .shots = 1, .targets = BOTH, .shoot_y = WU(8),
+    .liquid_bullet = BULLET_WAVE_WATER, .ammo_cost = LIQ(1),
+};
+static const TurretDef tsunami_def = {
+    .kind = TURRET_LIQUID, .range = WU(190), .reload = 3, .rotate_speed = BDEG(5), .shoot_cone = BDEG(45),
+    .inaccuracy = BDEG(3), .shots = 2, .targets = BOTH, .shoot_y = WU(12), .velocity_rnd = 10,
+    .barrels = 2, .barrel_x = { -WU(2), WU(2) },
+    .liquid_bullet = BULLET_TSUNAMI_WATER, .ammo_cost = LIQ(2.5f),
 };
 
 const TurretDef *turret_def(int block) {
@@ -470,6 +649,8 @@ const TurretDef *turret_def(int block) {
         case BLOCK_FUSE:    return &fuse_def;
         case BLOCK_SWARMER: return &swarmer_def;
         case BLOCK_CYCLONE: return &cyclone_def;
+        case BLOCK_WAVE:    return &wave_def;
+        case BLOCK_TSUNAMI: return &tsunami_def;
         default:            return 0;
     }
 }
@@ -490,10 +671,12 @@ const DrillDef *drill_def(int block) {
 
 /* GenericCrafter: craftTime 80 when not set */
 #define CRAFTER(i0, a0, i1, a1, i2, a2, i3, a3, pw, t, out, n, cap) \
-    { { i0, i1, i2, i3 }, { a0, a1, a2, a3 }, pw, t, out, n, cap }
+    { { i0, i1, i2, i3 }, { a0, a1, a2, a3 }, pw, t, out, n, cap, 0, 0, 0, 0, 0 }
+#define LIQUID_CRAFTER(i0, a0, pw, t, out, n, cap, lin, rin, lout, rout) \
+    { { i0, 0, 0, 0 }, { a0, 0, 0, 0 }, pw, t, out, n, cap, lin, lout, rin, rout, 0 }
 static const CrafterDef mixer_def = CRAFTER(ITEM_COAL, 1, ITEM_LEAD, 2, ITEM_SAND, 2, 0, 0, 20, 80, ITEM_PYRATITE, 1, 10);
-/* the original also uses 0.25 oil per tick: there are no liquids here yet */
-static const CrafterDef compressor_def = CRAFTER(ITEM_TITANIUM, 2, 0, 0, 0, 0, 0, 0, 300, 60, ITEM_PLASTANIUM, 1, 10);
+static const CrafterDef compressor_def = LIQUID_CRAFTER(ITEM_TITANIUM, 2, 300, 60, ITEM_PLASTANIUM, 1, 10,
+                                                        LIQUID_OIL, LIQ_RATE(0.25f), 0, 0);
 static const CrafterDef weaver_def = CRAFTER(ITEM_THORIUM, 4, ITEM_SAND, 10, 0, 0, 0, 0, 500, 120, ITEM_PHASE_FABRIC, 1, 30);
 static const CrafterDef kiln_def = CRAFTER(ITEM_LEAD, 1, ITEM_SAND, 1, 0, 0, 0, 0, 60, 30, ITEM_METAGLASS, 1, 10);
 static const CrafterDef pulverizer_def = CRAFTER(ITEM_SCRAP, 1, 0, 0, 0, 0, 0, 0, 50, 40, ITEM_SAND, 1, 10);
@@ -503,6 +686,19 @@ static const CrafterDef blast_def = CRAFTER(ITEM_PYRATITE, 1, ITEM_SPORE_POD, 1,
 /* AttributeCrafter: the heat floors that speed it up are not in this port */
 static const CrafterDef crucible_def = CRAFTER(ITEM_COAL, 4, ITEM_SAND, 6, ITEM_PYRATITE, 1, 0, 0,
                                                400, 90, ITEM_SILICON, 8, 30);
+/* AttributeCrafter (the spore attribute is not ported) */
+static const CrafterDef cultivator_def = LIQUID_CRAFTER(0, 0, 133, 100, ITEM_SPORE_POD, 1, 10,
+                                                        LIQUID_WATER, LIQ_RATE(18.0f / 60), 0, 0);
+/* Fracker: 1 sand every 60 ticks, water, power; oil from the floor */
+static const CrafterDef oil_extractor_def = { { ITEM_SAND }, { 1 }, 300, 60, 0, 0, 10,
+                                              LIQUID_WATER, LIQUID_OIL, LIQ_RATE(0.15f), LIQ_RATE(0.25f), 1 };
+static const CrafterDef spore_press_def = LIQUID_CRAFTER(ITEM_SPORE_POD, 1, 70, 20, 0, 0, 10,
+                                                         0, 0, LIQUID_OIL, LIQ_RATE(18.0f / 60));
+static const CrafterDef melter_def = LIQUID_CRAFTER(ITEM_SCRAP, 1, 100, 10, 0, 0, 10, 0, 0, LIQUID_SLAG, LIQ_RATE(12.0f / 60));
+static const CrafterDef cryo_mixer_def = LIQUID_CRAFTER(ITEM_TITANIUM, 1, 100, 120, 0, 0, 10,
+                                                        LIQUID_WATER, LIQ_RATE(12.0f / 60), LIQUID_CRYOFLUID, LIQ_RATE(12.0f / 60));
+static const CrafterDef centrifuge_def = LIQUID_CRAFTER(0, 0, 70, 30, ITEM_COAL, 1, 10, LIQUID_OIL, LIQ_RATE(0.1f), 0, 0);
+
 const CrafterDef *crafter_def(int block) {
     switch (block) {
         case BLOCK_PYRATITE_MIXER:        return &mixer_def;
@@ -513,6 +709,12 @@ const CrafterDef *crafter_def(int block) {
         case BLOCK_SURGE_SMELTER:         return &surge_def;
         case BLOCK_BLAST_MIXER:           return &blast_def;
         case BLOCK_SILICON_CRUCIBLE:      return &crucible_def;
+        case BLOCK_CULTIVATOR:            return &cultivator_def;
+        case BLOCK_OIL_EXTRACTOR:         return &oil_extractor_def;
+        case BLOCK_SPORE_PRESS:           return &spore_press_def;
+        case BLOCK_MELTER:                return &melter_def;
+        case BLOCK_CRYOFLUID_MIXER:       return &cryo_mixer_def;
+        case BLOCK_COAL_CENTRIFUGE:       return &centrifuge_def;
         default:                          return 0;
     }
 }
@@ -576,6 +778,97 @@ const MendDef *mend_def(int block) {
         case BLOCK_MENDER:         return &menders[0];
         case BLOCK_MEND_PROJECTOR: return &menders[1];
         default:                   return 0;
+    }
+}
+
+/* liquidCapacity (Block.init(): 10 x the largest use per second when not set) */
+int liquid_capacity(int block) {
+    switch (block) {
+        case BLOCK_MECHANICAL_PUMP:  return 20;
+        case BLOCK_ROTARY_PUMP:      return 80;
+        case BLOCK_IMPULSE_PUMP:     return 200;
+        case BLOCK_CONDUIT:          return 20;
+        case BLOCK_PULSE_CONDUIT:    return 40;
+        case BLOCK_PLATED_CONDUIT:   return 50;
+        case BLOCK_LIQUID_ROUTER:    return 120;
+        case BLOCK_LIQUID_CONTAINER: return 700;
+        case BLOCK_LIQUID_TANK:      return 1800;
+        case BLOCK_BRIDGE_CONDUIT:
+        case BLOCK_PHASE_CONDUIT:    return 100;
+        case BLOCK_WATER_EXTRACTOR:  return 40;
+        case BLOCK_CULTIVATOR:       return 80;
+        case BLOCK_OIL_EXTRACTOR:    return 40;
+        case BLOCK_SPORE_PRESS:      return 60;
+        case BLOCK_MELTER:           return 10;
+        case BLOCK_SEPARATOR:        return 40;
+        case BLOCK_DISASSEMBLER:     return 72;
+        case BLOCK_CRYOFLUID_MIXER:  return 36;
+        case BLOCK_COAL_CENTRIFUGE:  return 60;
+        case BLOCK_STEAM_GENERATOR:
+        case BLOCK_DIFFERENTIAL_GENERATOR: return 60;
+        case BLOCK_THORIUM_REACTOR:  return 30;
+        case BLOCK_PLASTANIUM_COMPRESSOR: return 60;
+        case BLOCK_WAVE:             return 10;
+        case BLOCK_TSUNAMI:          return 40;
+        default:
+            /* turrets with coolant: Turret.liquidCapacity = 20 */
+            return turret_def(block) && turret_def(block)->coolant ? 20 : 0;
+    }
+}
+
+int liquid_pressure(int block) {
+    return block == BLOCK_PULSE_CONDUIT || block == BLOCK_PLATED_CONDUIT ? 1025 : 1000;
+}
+
+int block_is_conduit(int block) {
+    return block == BLOCK_CONDUIT || block == BLOCK_PULSE_CONDUIT || block == BLOCK_PLATED_CONDUIT;
+}
+int block_is_liquid_bridge(int block) { return block == BLOCK_BRIDGE_CONDUIT || block == BLOCK_PHASE_CONDUIT; }
+int bridge_range(int block) { return block == BLOCK_PHASE_CONDUIT ? 12 : BRIDGE_RANGE; }
+
+/* Pump.pumpAmount per tile with the liquid; SolidPump: for the whole block */
+int pump_rate(int block) {
+    switch (block) {
+        case BLOCK_MECHANICAL_PUMP: return LIQ_RATE(7.0f / 60);
+        case BLOCK_ROTARY_PUMP:     return LIQ_RATE(0.2f);
+        case BLOCK_IMPULSE_PUMP:    return LIQ_RATE(0.22f);
+        case BLOCK_WATER_EXTRACTOR: return LIQ_RATE(0.11f);
+        default:                    return 0;
+    }
+}
+int pump_power(int block) {
+    switch (block) {
+        case BLOCK_ROTARY_PUMP:     return 30;
+        case BLOCK_IMPULSE_PUMP:    return 130;
+        case BLOCK_WATER_EXTRACTOR: return 150;
+        case BLOCK_PHASE_CONDUIT:   return 30;
+        default:                    return 0;
+    }
+}
+
+static const SeparatorDef separators[2] = {
+    { { ITEM_COPPER, ITEM_LEAD, ITEM_GRAPHITE, ITEM_TITANIUM }, { 5, 3, 2, 2 }, 0, LIQ_RATE(4.0f / 60), 110, 35, 10 },
+    { { ITEM_SAND, ITEM_GRAPHITE, ITEM_TITANIUM, ITEM_THORIUM }, { 2, 1, 1, 1 }, ITEM_SCRAP, LIQ_RATE(0.12f), 400, 15, 20 },
+};
+const SeparatorDef *separator_def(int block) {
+    switch (block) {
+        case BLOCK_SEPARATOR:    return &separators[0];
+        case BLOCK_DISASSEMBLER: return &separators[1];
+        default:                 return 0;
+    }
+}
+
+/* ConsumeGenerator: the steam generator burns flammable items (pyratite
+ * lasts 3 times longer), the differential generator pyratite */
+static const LiquidGeneratorDef liquid_generators[2] = {
+    { 0, 90, 550, LIQUID_WATER, LIQ_RATE(0.1f) },
+    { ITEM_PYRATITE, 220, 1800, LIQUID_CRYOFLUID, LIQ_RATE(0.1f) },
+};
+const LiquidGeneratorDef *liquid_generator_def(int block) {
+    switch (block) {
+        case BLOCK_STEAM_GENERATOR:        return &liquid_generators[0];
+        case BLOCK_DIFFERENTIAL_GENERATOR: return &liquid_generators[1];
+        default:                           return 0;
     }
 }
 

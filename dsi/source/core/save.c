@@ -320,6 +320,9 @@ int save_validate(const World *w) {
             (t->timer >= MAX_BRIDGES || t->rot > 3 || t->aux > BRIDGE_RANGE))
             return 0;
         if (t->block == BLOCK_COMBUSTION_GENERATOR && t->item >= ITEM_COUNT) return 0;
+        if (t->liquid >= LIQUID_COUNT) return 0;
+        if (block_is_liquid_bridge(t->block) && (t->rot > 3 || t->aux > bridge_range(t->block))) return 0;
+        if (t->block == BLOCK_THORIUM_REACTOR && t->part == 0 && t->timer > 10000) return 0;
     }
     if (!in_map(w->core_x, w->core_y) || !in_map(w->spawn_x, w->spawn_y)) return 0;
     for (int i = 0; i < MAX_UNITS; i++) {

@@ -69,8 +69,9 @@ static int angle_diff(int a, int b) {
 
 static int tile_cost(World *w, int x, int y) {
     Tile *t = world_tile(w, x, y);
-    if (!t || t->block == BLOCK_ROCK) return -1;
+    if (!t || t->block == BLOCK_ROCK || floor_defs[t->floor].deep) return -1;
     int cost = 1;
+    if (floor_defs[t->floor].liquid) cost += 2;   /* Pathfinder: wet floors cost more */
     if (world_solid(w, x, y)) {
         /* enemy buildings can be walked "through" by destroying them */
         int ox, oy;
@@ -238,7 +239,7 @@ void combat_init(World *w, uint32_t seed) {
     for (int tries = 0; tries < 500; tries++) {
         int x = 4 + rnd(w, WORLD_W - 8), y = 4 + rnd(w, WORLD_H - 8);
         int dx = x - w->core_x, dy = y - w->core_y;
-        if (dx * dx + dy * dy < 24 * 24) continue;
+        if (dx * dx + dy * dy < 24 * 24 || floor_defs[world_tile(w, x, y)->floor].deep) continue;
         sx = x; sy = y;
         if (world_tile(w, x, y)->block == BLOCK_AIR) break;
     }
@@ -464,6 +465,24 @@ static void explode(World *w, Unit *u) {
                     CRAWLER_SPLASH_DAMAGE * CRAWLER_BUILDING_DAMAGE_X100);
 }
 
+void world_explosion(World *w, int32_t x, int32_t y, int32_t radius, int damage) {
+    for (int i = 0; i < MAX_UNITS; i++) {
+        Unit *o = &w->units[i];
+        if (!o->alive) continue;
+        int32_t d = isqrt((uint32_t)dist2(x, y, o->x, o->y));
+        if (d < radius) damage_unit(w, o, (int)(damage * (1000 - 600 * (int64_t)d / radius) / 1000));
+    }
+    int r = radius / SUB_PER_TILE + MAX_BLOCK_SIZE, tx = x / SUB_PER_TILE, ty = y / SUB_PER_TILE;
+    for (int by = ty - r; by <= ty + r; by++)
+        for (int bx = tx - r; bx <= tx + r; bx++) {
+            Tile *t = world_tile(w, bx, by);
+            if (!is_building(t) || t->part != 0) continue;
+            int32_t half = block_defs[t->block].size * HALF_TILE;
+            int32_t d = isqrt((uint32_t)dist2(x, y, bx * SUB_PER_TILE + half, by * SUB_PER_TILE + half));
+            if (d < radius) world_damage_building(w, bx, by, (int)(damage * (1000 - 600 * (int64_t)d / radius) / 1000));
+        }
+}
+
 static int hit_radius(const Unit *u) { return unit_defs[u->type].hit_size / 2 + WU(2); }
 
 /* Damage.damage(): splash on the units of other teams within the radius,
@@ -527,6 +546,24 @@ static void bullet_home(World *w, Bullet *b, const BulletType *bt) {
     b->vy = -trig_sin(a) * speed / TRIG_ONE;
 }
 
+static int tile_walkable(World *w, int x, int y);
+
+/* BulletType.knockback: impulse(knockback * 80) on a unit of mass
+ * hitSize^2 * pi, which its drag (about 0.3) stops: a shove of
+ * knockback * 80 / mass / 0.3 world units along the bullet's path */
+static void knock_back(World *w, Unit *u, const Bullet *b, const BulletType *bt) {
+    if (!u->alive) return;
+    int32_t speed = bt->speed ? bt->speed : 1;
+    int32_t hs = unit_defs[u->type].hit_size / 32;
+    if (hs < 4) hs = 4;
+    int32_t dist = WU(1) * bt->knockback * 800 / (hs * hs * 314 * 3);
+    int32_t nx = u->x + b->vx * dist / speed, ny = u->y + b->vy * dist / speed;
+    if (nx < 0 || ny < 0 || nx >= MAP_W_SUB || ny >= MAP_H_SUB) return;
+    if (!unit_defs[u->type].flying && !tile_walkable(w, nx / SUB_PER_TILE, ny / SUB_PER_TILE)) return;
+    u->x = nx;
+    u->y = ny;
+}
+
 static void bullet_update(World *w, Bullet *b) {
     const BulletType *bt = &bullet_types[b->type];
     if (bt->homing && bt->homing_range) bullet_home(w, b, bt);
@@ -570,6 +607,7 @@ static void bullet_update(World *w, Bullet *b) {
         }
         b->alive = 0;
         damage_unit(w, u, bt->damage);
+        if (bt->knockback) knock_back(w, u, b, bt);
         bullet_hit(w, b);
         return;
     }
@@ -609,7 +647,7 @@ static void bullet_update(World *w, Bullet *b) {
 
 static int tile_walkable(World *w, int x, int y) {
     Tile *t = world_tile(w, x, y);
-    return t && t->block != BLOCK_ROCK && !world_solid(w, x, y);
+    return t && t->block != BLOCK_ROCK && !floor_defs[t->floor].deep && !world_solid(w, x, y);
 }
 
 static int32_t core_cx(World *w) { return w->core_x * SUB_PER_TILE + HALF_TILE; }
@@ -620,6 +658,9 @@ static int step_towards(World *w, Unit *u, int32_t gx, int32_t gy, int speed, in
     int32_t dx = gx - u->x, dy = gy - u->y;
     int32_t len = isqrt((uint32_t)(dx * dx + dy * dy));
     if (len == 0) return -1;
+    /* Floor.speedMultiplier: shallow water, tar... slow ground units */
+    if (ground) speed = speed * world_floor_speed(w, u->x / SUB_PER_TILE, u->y / SUB_PER_TILE) / 100;
+    if (speed < 1) speed = 1;
     int32_t step = len < speed ? len : speed;
     int32_t nx = u->x + dx * step / len, ny = u->y + dy * step / len;
     if (ground && !tile_walkable(w, nx / SUB_PER_TILE, ny / SUB_PER_TILE)) return -1;
@@ -1346,14 +1387,21 @@ void turret_update(World *w, Tile *t, int x, int y) {
 
     int power = def->power != 0;
     int ai = -1;
-    if (!power) {
+    TurretAmmo liquid_ammo = { 0, 0, 0 };
+    const TurretAmmo *ammo = 0;
+    if (def->kind == TURRET_LIQUID) {
+        /* LiquidTurret: the liquid in its tank is the ammo */
+        if (!t->liquid || (t->liquid_amount < def->ammo_cost && !t->slot_time[3])) { t->slot_time[3] = 0; return; }
+        liquid_ammo.bullet = (uint8_t)(def->liquid_bullet + t->liquid - 1);
+        ammo = &liquid_ammo;
+    } else if (!power) {
         ai = t->slot_time[3] ? t->item : peek_ammo(def, t);
         if (ai < 0) { t->slot_time[3] = 0; return; }
+        ammo = &def->ammo[ai];
     }
-    const TurretAmmo *ammo = ai >= 0 ? &def->ammo[ai] : 0;
     int lead_speed = 0;
     int32_t range = def->range;
-    if (ammo && def->kind == TURRET_ITEM) {
+    if (ammo && (def->kind == TURRET_ITEM || def->kind == TURRET_LIQUID)) {
         lead_speed = bullet_types[ammo->bullet].speed;
         range += bullet_types[ammo->bullet].range_change;
     }
@@ -1386,6 +1434,15 @@ void turret_update(World *w, Tile *t, int x, int y) {
         eff = world_power_use(w, x, y, def->power);
     }
     int step = ammo_reload(def, ammo) * eff / 100 * world_boost(w, x, y) / 100;
+    if (def->coolant && t->timer < full && t->liquid && liquid_defs[t->liquid].coolant) {
+        /* Turret.updateCooling(): coolant per tick speeds the reload up by
+         * amount * heatCapacity * coolantMultiplier */
+        int used = liquid_per_tick(def->coolant, w->tick);
+        if (used > t->liquid_amount) used = t->liquid_amount;
+        step += used * liquid_defs[t->liquid].heat_capacity * def->coolant_mul / (LIQ_UNIT * 10);
+        t->liquid_amount = (uint16_t)(t->liquid_amount - used);
+        if (!t->liquid_amount) t->liquid = LIQUID_NONE;
+    }
     t->timer = (uint16_t)(t->timer + step > full ? full : t->timer + step);
 
     int32_t ax = cx, ay = cy;
@@ -1413,7 +1470,12 @@ void turret_update(World *w, Tile *t, int x, int y) {
 
     t->timer = 0;
     t->item = (uint8_t)(ai < 0 ? 0 : ai);
-    if (ammo && !def->ammo_each) use_ammo(def, t, ammo);
+    if (def->kind == TURRET_LIQUID) {
+        t->liquid_amount = (uint16_t)(t->liquid_amount - def->ammo_cost);
+        if (!t->liquid_amount) t->liquid = LIQUID_NONE;
+    } else if (ammo && !def->ammo_each) {
+        use_ammo(def, t, ammo);
+    }
     int shots = def->shots ? def->shots : 1;
     if (def->first_delay) {
         t->slot_time[3] = (uint8_t)shots;

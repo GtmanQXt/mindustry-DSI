@@ -66,8 +66,12 @@ static u16 *map_sub, *map_over, *sub_tiles;
 #define SUB_FRAME(kind, k) ((u16)(SUB_FRAME_TILE0 + (kind) * 9 + (k)))
 #define SUB_CLEAR_TILE   ((u16)(SUB_FRAME_TILE0 + FRAME_KINDS * 9))
 #define SUB_ITEM_TILE0   (SUB_CLEAR_TILE + 1)
-#define SUB_NODE_TILE0   (SUB_ITEM_TILE0 + ITEM_COUNT)   /* + node * 4: the icon in its middle */
-#define SUB_LINE_TILE0   (SUB_NODE_TILE0 + TECH_NODE_COUNT * 4)
+/* node icons (4 tiles each): the first ones in the minimap's tiles (the
+ * minimap is not drawn while the tree is open), the rest after the items */
+#define SUB_MINI_NODES   (MINI_CELLS * MINI_CELLS / 4)
+#define SUB_NODE_TILE1   (SUB_ITEM_TILE0 + ITEM_COUNT)
+#define SUB_NODE_TILE(i) ((i) < SUB_MINI_NODES ? SUB_MINI_TILE0 + (i) * 4 : SUB_NODE_TILE1 + ((i) - SUB_MINI_NODES) * 4)
+#define SUB_LINE_TILE0   (SUB_NODE_TILE1 + (TECH_NODE_COUNT - SUB_MINI_NODES) * 4)
 #define SUB_BLACK        SUB_FRAME(FRAME_GRAY, 4)       /* inside of a frame */
 #define SUB_LINE_TILES   64
 _Static_assert(SUB_LINE_TILE0 + SUB_LINE_TILES <= 1024, "bottom screen tiles do not fit");
@@ -80,7 +84,7 @@ static int minimap_row;               /* next world row to refresh */
 static u16 *spr_item[ITEM_COUNT];
 static u16 *spr_cursor[2][2];     /* [size 1 or 2 tiles][valid] */
 static u16 *vram_unit[UNIT_TYPE_COUNT], *vram_head[BLOCK_COUNT], *vram_bullet[BULLET_TYPE_COUNT];
-static u16 *vram_bridge_seg[2];
+static u16 *vram_bridge_seg[GFX_BRIDGE_KINDS][2];
 static u16 *vram_shield;           /* a dot of the force projector's ring */
 static uint32_t seed = 0x4d494e44u;  /* "MIND" */
 static uint32_t frame;
@@ -380,10 +384,11 @@ static void video_init(void) {
         vram_head[b] = oamAllocateGfx(&oamMain, px == 64 ? SpriteSize_64x64 : SpriteSize_32x32, SpriteColorFormat_256Color);
         vram_copy(vram_head[b], head, px * px);
     }
-    for (int i = 0; i < 2; i++) {
-        vram_bridge_seg[i] = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
-        vram_copy(vram_bridge_seg[i], gfx_bridge_segment(i), 16 * 16);
-    }
+    for (int k = 0; k < GFX_BRIDGE_KINDS; k++)
+        for (int i = 0; i < 2; i++) {
+            vram_bridge_seg[k][i] = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
+            vram_copy(vram_bridge_seg[k][i], gfx_bridge_segment(k, i), 16 * 16);
+        }
     memset(buf, 0, 64);
     for (int y = 3; y < 5; y++)
         for (int x = 3; x < 5; x++) buf[y * 8 + x] = gfx_team_color(TEAM_SHARDED);
@@ -598,16 +603,17 @@ static void draw_sprites(void) {
 
     /* the bridge between two linked bridge conveyors (over other blocks);
      * links that start just off screen are found by looking further back */
-    for (int ty = ty0 - BRIDGE_RANGE; ty < ty0 + VIEW_TH; ty++)
-        for (int tx = tx0 - BRIDGE_RANGE; tx < tx0 + VIEW_TW; tx++) {
+    for (int ty = ty0 - MAX_BRIDGE_RANGE; ty < ty0 + VIEW_TH; ty++)
+        for (int tx = tx0 - MAX_BRIDGE_RANGE; tx < tx0 + VIEW_TW; tx++) {
             int lx, ly;
             if (!world_bridge_link(&world, tx, ty, &lx, &ly)) continue;
+            int kind = gfx_bridge_kind(world_tile(&world, tx, ty)->block);
             int sx = lx > tx ? 1 : lx < tx ? -1 : 0, sy = ly > ty ? 1 : ly < ty ? -1 : 0;
             for (int x = tx + sx, y = ty + sy; (x != lx || y != ly) && sprite_id < MAX_SPRITES; x += sx, y += sy) {
                 int px = x * TILE_PX - cam_x, py = y * TILE_PX - cam_y;
                 if (px <= -TILE_PX || py <= -TILE_PX || px >= SCREEN_W || py >= SCREEN_H) continue;
                 oamSet(&oamMain, sprite_id++, px, py, 1, 0, SpriteSize_16x16, SpriteColorFormat_256Color,
-                       vram_bridge_seg[sx == 0], -1, false, false, false, false, false);
+                       vram_bridge_seg[kind][sx == 0], -1, false, false, false, false, false);
             }
         }
 
@@ -851,6 +857,15 @@ static void block_info(char lines[3][24]) {
             break;
         }
     }
+    if (t->block == BLOCK_THORIUM_REACTOR) {
+        snprintf(lines[1], 24, "Calor %d%% To%d", world_reactor_heat(&world, ox, oy), o->progress);
+    } else {
+        /* the liquid it holds (the output of blocks with two) */
+        int amount, cap, liq = world_liquid_out(&world, ox, oy, &amount, &cap);
+        if (!cap) liq = world_liquid(&world, ox, oy, &amount, &cap);
+        if (cap && !lines[1][0])
+            snprintf(lines[1], 24, "%s %d/%d", liq ? liquid_defs[liq].label : "Vacio", amount / LIQ_UNIT, cap);
+    }
     int health = t->block == BLOCK_CORE ? world_core_health(&world) : o->health;
     if (block_defs[t->block].health) snprintf(lines[lines[1][0] ? 2 : 1], 24, "Vida %d", health);
     int made, need, sat = world_power_status(&world, cur_x, cur_y, &made, &need);
@@ -932,8 +947,9 @@ static inline u16 *plane_entry(int px, int py) {
 /* The tree on BG1: lines, then the nodes over them (the chosen one in
  * Tex.buttonDown). Node icons are rebuilt when they change; line pieces as
  * they are needed. */
+static u8 icon_shown[TECH_NODE_COUNT];   /* locked + 1; 0 = not built */
+
 static void draw_tech_plane(void) {
-    static u8 icon_shown[TECH_NODE_COUNT];   /* locked + 1; 0 = not built */
     static u16 line_key[SUB_LINE_TILES];
     static u8 buf[4 * 64];
     int lines = 0;
@@ -960,7 +976,7 @@ static void draw_tech_plane(void) {
         int kind = i == tech_sel ? FRAME_DOWN : techview_node_kind(&world, c);
         if (icon_shown[i] != mode + 1) {
             gfx_build_node_icon(buf, tiles, c, mode);
-            vram_copy(sub_tiles + (SUB_NODE_TILE0 + i * 4) * 32, buf, 4 * 64);
+            vram_copy(sub_tiles + SUB_NODE_TILE(i) * 32, buf, 4 * 64);
             icon_shown[i] = (u8)(mode + 1);
         }
         int gx, gy;
@@ -969,7 +985,7 @@ static void draw_tech_plane(void) {
             int kx = k % 4, ky = k / 4;
             u16 tile;
             if (kx >= 1 && kx <= 2 && ky >= 1 && ky <= 2)
-                tile = (u16)(SUB_NODE_TILE0 + i * 4 + (ky - 1) * 2 + kx - 1);
+                tile = (u16)(SUB_NODE_TILE(i) + (ky - 1) * 2 + kx - 1);
             else
                 tile = SUB_FRAME(kind, (ky == 0 ? 0 : ky == 3 ? 2 : 1) * 3 + (kx == 0 ? 0 : kx == 3 ? 2 : 1));
             *plane_entry(gx - 2 + kx, gy - 2 + ky) = tile;
@@ -1254,6 +1270,7 @@ static void open_tech(void) {
         tech_scroll_y = tech_target_y = (gy - 16) * 8;
     }
     tech_open = 1;
+    memset(icon_shown, 0, sizeof(icon_shown));   /* the minimap's tiles hold other things */
     tech_touch = tech_drag = 0;
     tech_refresh();
     tech_clamp(&tech_target_x, &tech_target_y);
@@ -1270,7 +1287,7 @@ static void close_tech(void) {
 static void tech_research(void) {
     if (tech_sel < 0) return;
     TechContent c = tech_view.nodes[tech_sel].content;
-    if (TECH_IS_ITEM(c)) return;   /* items unlock by reaching the core */
+    if (TECH_IS_PRODUCE(c)) return;   /* items and liquids unlock by getting them */
     ResearchResult r = world_research(&world, (BlockId)c);
     if (r == RESEARCH_OK) fx_ui_sound(FX_SOUND_PLACE);        /* Sounds.uiUnlock */
     else if (r == RESEARCH_PROGRESS) fx_ui_sound(FX_SOUND_BUTTON);
@@ -1992,7 +2009,7 @@ int main(int argc, char *argv[]) {
         bgUpdate();
         oamUpdate(&oamMain);
         oamUpdate(&oamSub);
-        update_minimap();
+        if (!tech_open) update_minimap();
 
         if (!handle_input()) break;
         if (app_state == ST_GAME && !paused && !sim_paused && !tech_open) {

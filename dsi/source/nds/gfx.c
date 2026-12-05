@@ -11,6 +11,8 @@
 #include <string.h>
 
 _Static_assert(SPR_ITEMS == ITEM_COUNT - 1, "sprites.c is out of date: run convert_sprites.py");
+_Static_assert(SPR_LIQUIDS == LIQUID_COUNT - 1 && SPR_LIQUID_FLOORS == FLOOR_COUNT - FLOOR_ORE_COUNT,
+               "sprites.c is out of date: run convert_sprites.py");
 _Static_assert(BULLET_TYPE_COUNT == sizeof(spr_bullets) / sizeof(spr_bullets[0]),
                "sprites.c is out of date: run convert_sprites.py");
 _Static_assert(GFX_FLOOR_SET * 4 <= 1024, "too many tiles in the block set");
@@ -60,6 +62,11 @@ static const GenericBlock generic_blocks[] = {
     GEN(KILN), GEN(PULVERIZER), GEN(SURGE_SMELTER), GEN(BLAST_MIXER), GEN(INCINERATOR), GEN(SILICON_CRUCIBLE),
     GEN(SOLAR_PANEL), GEN(LARGE_SOLAR_PANEL), GEN(BATTERY), GEN(BATTERY_LARGE),
     GEN(POWER_NODE_LARGE), GEN(SURGE_TOWER), GEN(RTG_GENERATOR),
+    GEN(MECHANICAL_PUMP), GEN(ROTARY_PUMP), GEN(IMPULSE_PUMP), GEN(CONDUIT), GEN(PULSE_CONDUIT), GEN(PLATED_CONDUIT),
+    GEN(LIQUID_ROUTER), GEN(LIQUID_CONTAINER), GEN(LIQUID_TANK), GEN(LIQUID_JUNCTION), GEN(BRIDGE_CONDUIT),
+    GEN(PHASE_CONDUIT), GEN(WATER_EXTRACTOR), GEN(CULTIVATOR), GEN(OIL_EXTRACTOR), GEN(SPORE_PRESS), GEN(MELTER),
+    GEN(SEPARATOR), GEN(DISASSEMBLER), GEN(CRYOFLUID_MIXER), GEN(COAL_CENTRIFUGE), GEN(STEAM_GENERATOR),
+    GEN(DIFFERENTIAL_GENERATOR), GEN(THORIUM_REACTOR),
 };
 #undef GEN
 
@@ -270,7 +277,14 @@ uint8_t gfx_minimap_color(World *w, int x, int y) {
     static uint8_t lut[8];
     static int ready;
     enum { C_STONE, C_SAND, C_DARKSAND, C_ROCK, C_TEAM, C_CORE, C_SPAWN, C_DARK };
+    static uint8_t liquid_lut[FLOOR_COUNT];
     if (!ready) {
+        /* the floors' map colours (Floor.mapColor, from their sprites) */
+        static const uint8_t rgb[FLOOR_COUNT - FLOOR_ORE_COUNT][3] = {
+            { 11, 13, 23 }, { 8, 9, 18 }, { 4, 5, 4 }, { 18, 16, 19 }, { 8, 9, 13 }
+        };
+        for (int f = FLOOR_ORE_COUNT; f < FLOOR_COUNT; f++)
+            liquid_lut[f] = nearest(rgb[f - FLOOR_ORE_COUNT][0], rgb[f - FLOOR_ORE_COUNT][1], rgb[f - FLOOR_ORE_COUNT][2]);
         lut[C_STONE] = nearest(10, 10, 11);     /* 52535b-ish */
         lut[C_SAND] = nearest(27, 21, 15);
         lut[C_DARKSAND] = nearest(16, 13, 11);
@@ -299,6 +313,7 @@ uint8_t gfx_minimap_color(World *w, int x, int y) {
         }
         return ore_lut[t->ore];
     }
+    if (t->floor >= FLOOR_ORE_COUNT) return liquid_lut[t->floor];
     return lut[t->floor == FLOOR_SAND ? C_SAND : t->floor == FLOOR_DARKSAND ? C_DARKSAND : C_STONE];
 }
 
@@ -309,10 +324,11 @@ uint8_t gfx_team_color(int team) {
 void gfx_build_tiles(uint8_t *out) {
     memset(out, 0, GFX_COUNT * GFX_BYTES);  /* GFX_EMPTY stays transparent */
 
-    for (int f = 0; f < FLOOR_COUNT; f++)
+    for (int f = 0; f < FLOOR_ORE_COUNT; f++)
         for (int v = 0; v < SPR_FLOOR_VARIANTS; v++)
             for (int o = 0; o < ORE_COUNT; o++)
                 put(out, GFX_FLOOR + (f * SPR_FLOOR_VARIANTS + v) * ORE_COUNT + o, spr_floor[f][v][o]);
+    for (int f = 0; f < SPR_LIQUID_FLOORS; f++) put(out, GFX_FLOOR_LIQUID + f, spr_liquid_floor[f]);
 
     put(out, GFX_ROCK, spr_rock[0]);
     put(out, GFX_ROCK + 1, spr_rock[1]);
@@ -409,6 +425,7 @@ static int is_rock(World *w, int x, int y) {
 int gfx_floor_at(World *w, int x, int y) {
     Tile *t = world_tile(w, x, y);
     if (!t) return GFX_FLOOR_DARK;
+    if (t->floor >= FLOOR_ORE_COUNT) return GFX_FLOOR_LIQUID + t->floor - FLOOR_ORE_COUNT;
     int v = (int)(tile_hash(x, y) % SPR_FLOOR_VARIANTS);
     return GFX_FLOOR + (t->floor * SPR_FLOOR_VARIANTS + v) * ORE_COUNT + t->ore;
 }
@@ -420,6 +437,21 @@ static int powered(const World *w, int ox, int oy) {
 
 /* which picture of a generic block: open doors, working machines, the
  * item of sorters and unloaders, charged batteries */
+/* the end piece of a bridge points along its link, or back at the
+ * bridge that feeds it: 0 none, 1 + direction */
+static int bridge_end(World *w, int x, int y) {
+    Tile *t = world_tile(w, x, y);
+    int lx, ly;
+    if (world_bridge_link(w, x, y, &lx, &ly)) return 1 + t->rot;
+    for (int d = 0; d < 4; d++)
+        for (int k = 1; k <= MAX_BRIDGE_RANGE; k++) {
+            int bx = x + dir_dx[d] * k, by = y + dir_dy[d] * k;
+            Tile *b = world_tile(w, bx, by);
+            if (b && b->block == t->block && world_bridge_link(w, bx, by, &lx, &ly) && lx == x && ly == y) return 1 + d;
+        }
+    return 0;
+}
+
 static int generic_variant(World *w, const Tile *t, int x, int y) {
     int ox, oy;
     world_origin(w, x, y, &ox, &oy);
@@ -434,6 +466,22 @@ static int generic_variant(World *w, const Tile *t, int x, int y) {
         case BLOCK_BATTERY: case BLOCK_BATTERY_LARGE: return world_battery_percent(w, ox, oy) >= 50;
         case BLOCK_RTG_GENERATOR: return world_rtg_working(w, ox, oy);
         case BLOCK_UNLOADER: case BLOCK_INVERTED_SORTER: return o->aux;
+        /* liquids: the one held (0 = empty) */
+        case BLOCK_MECHANICAL_PUMP: case BLOCK_ROTARY_PUMP: case BLOCK_IMPULSE_PUMP:
+        case BLOCK_LIQUID_ROUTER: case BLOCK_LIQUID_CONTAINER: case BLOCK_LIQUID_TANK:
+            return o->liquid_amount ? o->liquid : 0;
+        case BLOCK_CONDUIT: case BLOCK_PULSE_CONDUIT: case BLOCK_PLATED_CONDUIT:
+            return (o->liquid_amount ? o->liquid : 0) * 4 + o->rot;
+        case BLOCK_BRIDGE_CONDUIT: case BLOCK_PHASE_CONDUIT: return bridge_end(w, x, y);
+        case BLOCK_CULTIVATOR: case BLOCK_OIL_EXTRACTOR: case BLOCK_SPORE_PRESS: case BLOCK_MELTER:
+        case BLOCK_CRYOFLUID_MIXER:
+            return world_crafter_working(w, ox, oy);
+        case BLOCK_WATER_EXTRACTOR: case BLOCK_SEPARATOR: case BLOCK_DISASSEMBLER:
+            return o->liquid_amount > 0;
+        case BLOCK_STEAM_GENERATOR: case BLOCK_DIFFERENTIAL_GENERATOR:
+            return o->timer > 0 && o->liquid_amount > 0;
+        case BLOCK_THORIUM_REACTOR:
+            return (o->liquid_amount > 0) + 2 * (world_reactor_heat(w, ox, oy) >= 50);
         default: return 0;
     }
 }
@@ -470,18 +518,7 @@ int gfx_block_at(World *w, int x, int y) {
             world_origin(w, x, y, &ox, &oy);
             return GFX_SMELTER + world_smelter_working(w, ox, oy) * 4 + t->part;
         }
-        case BLOCK_BRIDGE: {
-            /* the end piece points along the link, or back at the bridge
-             * that feeds this one */
-            int lx, ly;
-            if (world_bridge_link(w, x, y, &lx, &ly)) return GFX_BRIDGE + 1 + t->rot;
-            for (int d = 0; d < 4; d++)
-                for (int k = 1; k <= BRIDGE_RANGE; k++) {
-                    int bx = x + dir_dx[d] * k, by = y + dir_dy[d] * k;
-                    if (world_bridge_link(w, bx, by, &lx, &ly) && lx == x && ly == y) return GFX_BRIDGE + 1 + d;
-                }
-            return GFX_BRIDGE;
-        }
+        case BLOCK_BRIDGE: return GFX_BRIDGE + bridge_end(w, x, y);
         case BLOCK_CORE:        return GFX_CORE + t->part;
         case BLOCK_DRILL:
         case BLOCK_PNEUMATIC_DRILL:
@@ -520,7 +557,16 @@ int gfx_block_at(World *w, int x, int y) {
 
 const uint8_t *gfx_item_sprite(ItemId item) { return spr_items[item - 1]; }
 
-const uint8_t *gfx_bridge_segment(int vertical) { return spr_bridge_seg[vertical ? 1 : 0]; }
+int gfx_bridge_kind(int block) {
+    return block == BLOCK_BRIDGE ? 0 : block == BLOCK_BRIDGE_CONDUIT ? 1 : block == BLOCK_PHASE_CONDUIT ? 2 : -1;
+}
+
+const uint8_t *gfx_bridge_segment(int kind, int vertical) {
+    return kind == 0 ? spr_bridge_seg[vertical ? 1 : 0] : spr_lbridge_seg[kind - 1][vertical ? 1 : 0];
+}
+
+const uint8_t *gfx_liquid_icon(int liquid) { return spr_liquid_icons[liquid - 1]; }
+const uint8_t *gfx_liquid_small(int liquid) { return spr_liquid_small[liquid - 1]; }
 
 const uint8_t *gfx_unit_sprite(int unit_type) {
     switch (unit_type) {
@@ -543,6 +589,8 @@ const uint8_t *gfx_turret_head_sprite(int block, int *size_px) {
         case BLOCK_SEGMENT:  h32 = SPR_HEAD32_SEGMENT; break;
         case BLOCK_SALVO:    h32 = SPR_HEAD32_SALVO; break;
         case BLOCK_SWARMER:  h32 = SPR_HEAD32_SWARMER; break;
+        case BLOCK_WAVE:     h32 = SPR_HEAD32_WAVE; break;
+        case BLOCK_TSUNAMI:  h64 = SPR_HEAD64_TSUNAMI; break;
         case BLOCK_RIPPLE:   h64 = SPR_HEAD64_RIPPLE; break;
         case BLOCK_FUSE:     h64 = SPR_HEAD64_FUSE; break;
         case BLOCK_CYCLONE:  h64 = SPR_HEAD64_CYCLONE; break;
@@ -608,6 +656,7 @@ void gfx_build_node_icon(uint8_t out[4 * GFX_TILE_BYTES], const uint8_t *tiles, 
             int at = ((y / 8) * 2 + x / 8) * GFX_TILE_BYTES + (y % 8) * 8 + x % 8;
             uint8_t c;
             if (mode == NODE_ICON_LOCK) c = spr_ui_icons[SPR_UI_LOCK][y * 16 + x] ? lock : 0;
+            else if (TECH_IS_LIQUID(content)) c = spr_liquid_icons[content - TECH_LIQUID - 1][at];
             else if (TECH_IS_ITEM(content)) c = spr_item_icons[content - TECH_ITEM - 1][at];
             else c = icon_px(tiles, (BlockId)content, x, y);
             if (c && mode == NODE_ICON_GRAY) c = dim_color(c);   /* Color.gray */
