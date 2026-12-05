@@ -196,6 +196,16 @@ const BlockDef block_defs[BLOCK_COUNT] = {
                                     { [ITEM_COPPER] = 200, [ITEM_LEAD] = 120, [ITEM_SILICON] = 90 } },
     [BLOCK_MULTIPLICATIVE_RECONSTRUCTOR] = { "multiplicative-reconstructor", "Reconstr. multipl.", 1, 1, 5, 1, 0, 1000,
                                     { [ITEM_LEAD] = 650, [ITEM_SILICON] = 450, [ITEM_TITANIUM] = 350, [ITEM_THORIUM] = 650 } },
+    /* scaledHealth * 16 */
+    [BLOCK_SPECTRE]     = { "spectre",    "Spectre",    1, 0, 4, 1, 0, 2560,
+                            { [ITEM_COPPER] = 900, [ITEM_GRAPHITE] = 300, [ITEM_SURGE_ALLOY] = 250,
+                              [ITEM_PLASTANIUM] = 175, [ITEM_THORIUM] = 250 } },
+    [BLOCK_MELTDOWN]    = { "meltdown",   "Meltdown",   1, 0, 4, 1, 0, 3200,
+                            { [ITEM_COPPER] = 1200, [ITEM_LEAD] = 350, [ITEM_GRAPHITE] = 300,
+                              [ITEM_SURGE_ALLOY] = 325, [ITEM_SILICON] = 325 } },
+    [BLOCK_FORESHADOW]  = { "foreshadow", "Foreshadow", 1, 0, 4, 1, 0, 2400,
+                            { [ITEM_COPPER] = 1000, [ITEM_METAGLASS] = 600, [ITEM_SURGE_ALLOY] = 300,
+                              [ITEM_PLASTANIUM] = 200, [ITEM_SILICON] = 600 } },
 };
 
 const uint8_t block_category[BLOCK_COUNT] = {
@@ -240,6 +250,7 @@ const uint8_t block_category[BLOCK_COUNT] = {
     [BLOCK_WAVE] = CAT_TURRET, [BLOCK_TSUNAMI] = CAT_TURRET,
     [BLOCK_GROUND_FACTORY] = CAT_UNITS, [BLOCK_AIR_FACTORY] = CAT_UNITS,
     [BLOCK_ADDITIVE_RECONSTRUCTOR] = CAT_UNITS, [BLOCK_MULTIPLICATIVE_RECONSTRUCTOR] = CAT_UNITS,
+    [BLOCK_SPECTRE] = CAT_TURRET, [BLOCK_MELTDOWN] = CAT_TURRET, [BLOCK_FORESHADOW] = CAT_TURRET,
 };
 
 const char *const category_labels[CAT_COUNT] = {
@@ -337,6 +348,13 @@ const TechNode tech_tree[BLOCK_COUNT] = {
                               { [ITEM_COPPER] = 7200, [ITEM_LEAD] = 4100, [ITEM_SILICON] = 3000 } },
     [BLOCK_MULTIPLICATIVE_RECONSTRUCTOR] = { BLOCK_ADDITIVE_RECONSTRUCTOR,
                               { [ITEM_LEAD] = 27000, [ITEM_SILICON] = 18000, [ITEM_TITANIUM] = 13000, [ITEM_THORIUM] = 27000 } },
+    /* spectre also needs the nuclear production complex (a sector) */
+    [BLOCK_SPECTRE]       = { BLOCK_CYCLONE, { [ITEM_COPPER] = 38000, [ITEM_GRAPHITE] = 11000, [ITEM_SURGE_ALLOY] = 9200,
+                                               [ITEM_PLASTANIUM] = 6200, [ITEM_THORIUM] = 9200 } },
+    [BLOCK_MELTDOWN]      = { BLOCK_LANCER, { [ITEM_COPPER] = 52000, [ITEM_LEAD] = 13000, [ITEM_GRAPHITE] = 11000,
+                                              [ITEM_SURGE_ALLOY] = 12000, [ITEM_SILICON] = 12000 } },
+    [BLOCK_FORESHADOW]    = { BLOCK_MELTDOWN, { [ITEM_COPPER] = 43000, [ITEM_METAGLASS] = 24000, [ITEM_SURGE_ALLOY] = 11000,
+                                                [ITEM_PLASTANIUM] = 7200, [ITEM_SILICON] = 24000 } },
     [BLOCK_MECHANICAL_PUMP] = { BLOCK_DRILL, { [ITEM_COPPER] = 460, [ITEM_METAGLASS] = 320 } },
     [BLOCK_CONDUIT]       = { BLOCK_MECHANICAL_PUMP, { [ITEM_METAGLASS] = 80 } },
     [BLOCK_LIQUID_JUNCTION] = { BLOCK_CONDUIT, { [ITEM_GRAPHITE] = 150, [ITEM_METAGLASS] = 260 } },
@@ -444,8 +462,9 @@ const TechContent tech_order[TECH_NODE_COUNT] = {
     BLOCK_DOOR, BLOCK_DOOR_LARGE, BLOCK_PLASTANIUM_WALL, BLOCK_PLASTANIUM_WALL_LARGE, BLOCK_THORIUM_WALL,
     BLOCK_THORIUM_WALL_LARGE, BLOCK_SURGE_WALL, BLOCK_SURGE_WALL_LARGE, BLOCK_PHASE_WALL, BLOCK_PHASE_WALL_LARGE,
     BLOCK_SCATTER, BLOCK_HAIL,
-    BLOCK_SALVO, BLOCK_SWARMER, BLOCK_CYCLONE, BLOCK_RIPPLE, BLOCK_FUSE,
-    BLOCK_ARC, BLOCK_SCORCH, BLOCK_WAVE, BLOCK_PARALLAX, BLOCK_SEGMENT, BLOCK_TSUNAMI, BLOCK_LANCER, BLOCK_SHOCK_MINE,
+    BLOCK_SALVO, BLOCK_SWARMER, BLOCK_CYCLONE, BLOCK_SPECTRE, BLOCK_RIPPLE, BLOCK_FUSE,
+    BLOCK_ARC, BLOCK_SCORCH, BLOCK_WAVE, BLOCK_PARALLAX, BLOCK_SEGMENT, BLOCK_TSUNAMI, BLOCK_LANCER,
+    BLOCK_MELTDOWN, BLOCK_FORESHADOW, BLOCK_SHOCK_MINE,
     BLOCK_GROUND_FACTORY, BLOCK_AIR_FACTORY, BLOCK_ADDITIVE_RECONSTRUCTOR, BLOCK_MULTIPLICATIVE_RECONSTRUCTOR,
     TECH_ITEM + ITEM_COPPER, TECH_LIQUID + LIQUID_WATER, TECH_ITEM + ITEM_LEAD, TECH_ITEM + ITEM_TITANIUM,
     TECH_LIQUID + LIQUID_CRYOFLUID, TECH_ITEM + ITEM_THORIUM,
@@ -577,6 +596,20 @@ const BulletType bullet_types[BULLET_TYPE_COUNT] = {
                                 .hits = BOTH, .heal = 55 },
     [BULLET_MEGA_BOLT_SMALL] = { .speed = WU(5.2f), .damage = 8, .lifetime = 35, .ammo_multiplier = 1, .reload_percent = 100,
                                 .hits = BOTH, .heal = 30 },
+    /* spectre: lifetime from limitRange(): (260 + 9 + 10) / speed; pierceCap
+     * 2 (pierceBuilding does not matter: our bullets fly over our blocks) */
+    [BULLET_SPECTRE_GRAPHITE] = { .speed = WU(7.5f), .damage = 50, .lifetime = 37, .ammo_multiplier = 4, .reload_percent = 170,
+                                  .hits = BOTH, .hit_size = WU(4.8f), .knockback = 30 },
+    [BULLET_SPECTRE_THORIUM]  = { .speed = WU(8), .damage = 80, .lifetime = 35, .ammo_multiplier = 2, .reload_percent = 100,
+                                  .hits = BOTH, .hit_size = WU(5), .knockback = 70, .pierce = 1, .pierce_cap = 2 },
+    /* burning and makeFire are not ported */
+    [BULLET_SPECTRE_PYRATITE] = { .speed = WU(7), .damage = 70, .lifetime = 40, .ammo_multiplier = 3, .reload_percent = 100,
+                                  .hits = BOTH, .hit_size = WU(5), .knockback = 60, .pierce = 1, .pierce_cap = 2,
+                                  .splash_hits = BOTH, .splash_damage = 20, .splash_radius = WU(25) },
+    /* foreshadow: RailBulletType, damage 1350 along 500 world units; every
+     * unit it goes through takes away its health from the damage left
+     * (pierceDamageFactor 1) */
+    [BULLET_RAIL_SURGE]       = { .damage = 1350, .ammo_multiplier = 1, .reload_percent = 100, .hits = BOTH },
 };
 
 /* fuse: ShrapnelBulletType, length = range + 10 */
@@ -683,6 +716,29 @@ static const TurretDef tsunami_def = {
     .liquid_bullet = BULLET_TSUNAMI_WATER, .ammo_cost = LIQ(2.5f),
 };
 
+/* the 4x4 turrets */
+static const TurretDef spectre_def = {
+    .coolant = LIQ_RATE(1), .coolant_mul = 5,
+    .range = WU(260), .reload = 7, .max_ammo = 30, .rotate_speed = BDEG(4), .shoot_cone = BDEG(24),
+    .inaccuracy = BDEG(3), .shots = 1, .targets = BOTH, .shoot_y = WU(16),
+    .barrels = 2, .barrel_x = { -WU(4), WU(4) },
+    .ammo = { { ITEM_THORIUM, BULLET_SPECTRE_THORIUM, 1 }, { ITEM_PYRATITE, BULLET_SPECTRE_PYRATITE, 2 },
+              { ITEM_GRAPHITE, BULLET_SPECTRE_GRAPHITE, 0 } },
+};
+/* ContinuousLaserBulletType(78): damage every 5 ticks, length 200 */
+static const TurretDef meltdown_def = {
+    .coolant = LIQ_RATE(0.5f), .coolant_mul = 50,
+    .kind = TURRET_CONTINUOUS, .range = WU(195), .reload = 90, .duration = 230, .rotate_speed = BDEG(1.5f),
+    .shoot_cone = BDEG(40), .targets = BOTH, .shoot_y = WU(16), .power = 1700, .damage = 78, .length = WU(200),
+};
+static const TurretDef foreshadow_def = {
+    .coolant = LIQ_RATE(1), .coolant_mul = 4,
+    .kind = TURRET_RAIL, .range = WU(500), .reload = 200, .max_ammo = 40, .ammo_per_shot = 5,
+    .rotate_speed = BDEG(1.5f), .shoot_cone = BDEG(2), .shots = 1, .targets = BOTH, .shoot_y = WU(16),
+    .power = 1000, .length = WU(500), .strongest = 1,
+    .ammo = { { ITEM_SURGE_ALLOY, BULLET_RAIL_SURGE, 0 } },
+};
+
 const TurretDef *turret_def(int block) {
     switch (block) {
         case BLOCK_DUO:     return &duo_def;
@@ -700,6 +756,9 @@ const TurretDef *turret_def(int block) {
         case BLOCK_CYCLONE: return &cyclone_def;
         case BLOCK_WAVE:    return &wave_def;
         case BLOCK_TSUNAMI: return &tsunami_def;
+        case BLOCK_SPECTRE: return &spectre_def;
+        case BLOCK_MELTDOWN: return &meltdown_def;
+        case BLOCK_FORESHADOW: return &foreshadow_def;
         default:            return 0;
     }
 }

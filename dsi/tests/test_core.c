@@ -991,6 +991,110 @@ static void test_new_turrets(void) {
     CHECK(shot >= 5);
 }
 
+/* the 4x4 turrets: 24 combustion generators (24 power a tick) touching a
+ * turret at (14, 14), fed every tick */
+static void big_power(int feed) {
+    for (int y = 12; y < 20; y++)
+        for (int x = 11; x < 14; x++) {
+            if (!feed) world_place(&w, BLOCK_COMBUSTION_GENERATOR, x, y, 0);
+            Tile *g = world_tile(&w, x, y);
+            if (g->block == BLOCK_COMBUSTION_GENERATOR) { g->progress = 10; g->item = ITEM_COAL; }
+        }
+}
+
+static void big_turret_world(BlockId block, int power) {
+    flat_world();
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 5000;
+    CHECK(world_place(&w, block, 14, 14, 0) == BUILD_OK);
+    if (power) big_power(0);
+}
+
+/* runs until the unit is hurt (at most `limit` ticks), keeping daggers
+ * where they are; returns the ticks taken */
+static int until_hurt(Unit *e, int hp, int limit, Unit *keep) {
+    int32_t kx = keep ? keep->x : 0, ky = keep ? keep->y : 0;
+    int32_t ex = e->x, ey = e->y;
+    int t;
+    for (t = 0; t < limit && e->alive && e->health == hp; t++) {
+        big_power(1);
+        world_update(&w);
+        if (unit_defs[e->type].flying == 0) { e->x = ex; e->y = ey; }
+        if (keep) { keep->x = kx; keep->y = ky; }
+    }
+    return t;
+}
+
+static void test_big_turrets(void) {
+    printf("Spectre, Meltdown y Foreshadow\n");
+    CHECK(block_defs[BLOCK_SPECTRE].size == 4 && block_defs[BLOCK_MELTDOWN].health == 3200);
+    CHECK(tech_tree[BLOCK_SPECTRE].parent == BLOCK_CYCLONE && tech_tree[BLOCK_FORESHADOW].parent == BLOCK_MELTDOWN);
+
+    /* Spectre: graphite; thorium goes through two daggers in a row */
+    big_turret_world(BLOCK_SPECTRE, 0);
+    Tile *s = world_tile(&w, 14, 14);
+    CHECK(s->health == 2560);
+    CHECK(!turret_accept(s, ITEM_COPPER, 0) && !turret_accept(s, ITEM_SURGE_ALLOY, 0));
+    CHECK(turret_accept(s, ITEM_GRAPHITE, 1));
+    Unit *d = add_unit(UNIT_DAGGER, 40, 16);   /* 24 tiles from the centre: in range (260 / 8 = 32) */
+    d->health = 30000;
+    int t = until_hurt(d, 30000, 600, 0);
+    printf("  Spectre (grafito): primer impacto en %d ticks, %d de dano\n", t, 30000 - d->health);
+    CHECK(d->health < 30000 && 30000 - d->health <= 50);
+    big_turret_world(BLOCK_SPECTRE, 0);
+    s = world_tile(&w, 14, 14);
+    CHECK(turret_accept(s, ITEM_THORIUM, 1));
+    Unit *a = add_unit(UNIT_DAGGER, 30, 16), *b = add_unit(UNIT_DAGGER, 32, 16);
+    a->health = b->health = 30000;
+    until_hurt(b, 30000, 600, a);
+    printf("  Spectre (torio): atraviesa: %d y %d de dano\n", 30000 - a->health, 30000 - b->health);
+    CHECK(a->health < 30000 && b->health < 30000);
+
+    /* Meltdown: no coolant, no shot; with water it reloads in 90 ticks and
+     * fires for 230, every 5 ticks */
+    big_turret_world(BLOCK_MELTDOWN, 1);
+    Tile *m = world_tile(&w, 14, 14);
+    d = add_unit(UNIT_DAGGER, 30, 16);
+    d->health = 30000;
+    t = until_hurt(d, 30000, 300, 0);
+    CHECK(d->health == 30000);
+    m->liquid = LIQUID_WATER;
+    m->liquid_amount = (uint16_t)LIQ(100);
+    t = until_hurt(d, 30000, 300, 0);
+    printf("  Meltdown con agua: dispara a los %d ticks\n", t);
+    CHECK(d->health < 30000 && t >= 85 && t <= 100);
+    int32_t dx = d->x, dy = d->y;
+    for (int i = 0; i < 300; i++) { big_power(1); world_update(&w); d->x = dx; d->y = dy; }
+    printf("  Meltdown: %d de dano en 5 s (78 cada 5 ticks)\n", 30000 - d->health);
+    CHECK(30000 - d->health >= 78 * 40 && 30000 - d->health <= 78 * 47);
+    CHECK(m->slot_time[3] == 0);   /* the laser stopped */
+    CHECK(world_tile(&w, 14, 14)->liquid_amount < LIQ(100));
+    /* without power it stops */
+    d->health = 30000;
+    m->timer = 90 * 100;
+    for (int y = 12; y < 20; y++)
+        for (int x = 11; x < 14; x++) world_remove(&w, x, y);
+    for (int i = 0; i < 300; i++) { world_update(&w); d->x = dx; d->y = dy; }
+    CHECK(d->health == 30000);
+
+    /* Foreshadow: surge alloy, 5 a shot, the strongest target first; the
+     * rail goes through a dagger (130 health) and still hurts a fortress */
+    big_turret_world(BLOCK_FORESHADOW, 1);
+    Tile *f = world_tile(&w, 14, 14);
+    CHECK(turret_accept(f, ITEM_SURGE_ALLOY, 1) && f->slot_item[0] == 1);
+    CHECK(!turret_accept(f, ITEM_GRAPHITE, 0));
+    f->slot_item[0] = 40;
+    Unit *weak = add_unit(UNIT_DAGGER, 30, 16), *strong = add_unit(UNIT_FORTRESS, 40, 16);
+    Unit *near = add_unit(UNIT_FLARE, 20, 24);
+    near->health = 30000;
+    int sh = strong->health;
+    t = until_hurt(strong, sh, 600, weak);
+    printf("  Foreshadow: dispara a los %d ticks; dagger %s, fortress %d -> %d\n", t,
+           weak->alive ? "vivo" : "destruido", sh, strong->health);
+    CHECK(!weak->alive && strong->health < sh && near->health == 30000);
+    CHECK(sh - strong->health <= 1350 - unit_defs[UNIT_DAGGER].health);
+    CHECK(f->slot_item[0] == 35);
+}
+
 /* titanium and thorium need better drills; the new crafters */
 static void power_column(int x0, int y0) {
     for (int y = y0; y < y0 + 6; y++)
@@ -1827,6 +1931,7 @@ int main(void) {
     test_buildable_count();
     test_scatter_hail();
     test_new_turrets();
+    test_big_turrets();
     test_drills_and_crafters();
     test_player();
     test_bridge();

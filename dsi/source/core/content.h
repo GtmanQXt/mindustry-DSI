@@ -220,6 +220,10 @@ typedef enum {
     BLOCK_AIR_FACTORY,
     BLOCK_ADDITIVE_RECONSTRUCTOR,
     BLOCK_MULTIPLICATIVE_RECONSTRUCTOR,   /* 5x5 */
+    /* the 4x4 turrets */
+    BLOCK_SPECTRE,
+    BLOCK_MELTDOWN,       /* LaserTurret: slot_time[3] = firing ticks left */
+    BLOCK_FORESHADOW,
     BLOCK_COUNT
 } BlockId;
 
@@ -296,7 +300,7 @@ extern const TechContent item_tech_parent[ITEM_COUNT];   /* TechContent; 0 = not
 TechContent tech_parent(TechContent c);
 /* The tree's nodes in the original's order (the core first): children are
  * laid out in this order. */
-#define TECH_NODE_COUNT 118
+#define TECH_NODE_COUNT 121
 extern const TechContent tech_order[TECH_NODE_COUNT];
 /* Item.cost x10 (copper 0.5, lead 0.7...): weighs each item in the
  * research progress percentage */
@@ -523,6 +527,10 @@ typedef enum {
     BULLET_POLY_MISSILE,  /* heals */
     BULLET_MEGA_BOLT,     /* heals */
     BULLET_MEGA_BOLT_SMALL,
+    BULLET_SPECTRE_GRAPHITE,
+    BULLET_SPECTRE_THORIUM,
+    BULLET_SPECTRE_PYRATITE,
+    BULLET_RAIL_SURGE,    /* foreshadow: RailBulletType, never spawned (an instant line) */
     BULLET_TYPE_COUNT
 } BulletTypeId;
 
@@ -575,7 +583,10 @@ typedef enum {
     TURRET_TRACTOR,       /* parallax: TractorBeamTurret */
     TURRET_POINT,         /* segment: PointDefenseTurret */
     TURRET_SHRAPNEL,      /* fuse: item turret whose ammo is ShrapnelBulletType */
-    TURRET_LIQUID         /* wave, tsunami: liquid ammo, bullet = first + LiquidId - 1 */
+    TURRET_LIQUID,        /* wave, tsunami: liquid ammo, bullet = first + LiquidId - 1 */
+    TURRET_CONTINUOUS,    /* meltdown: LaserTurret, a laser that lasts `duration` ticks;
+                             it reloads only with coolant */
+    TURRET_RAIL           /* foreshadow: item turret whose ammo is a RailBulletType */
 } TurretKind;
 
 typedef struct {
@@ -614,6 +625,8 @@ typedef struct {
     uint8_t coolant_mul;  /* coolantMultiplier x10 */
     uint8_t liquid_bullet;/* TURRET_LIQUID: bullet of water (then slag, oil, cryofluid) */
     uint8_t ammo_cost;    /* TURRET_LIQUID: liquid per shot, LIQ (1 / ammoMultiplier) */
+    uint8_t duration;     /* TURRET_CONTINUOUS: shootDuration, ticks */
+    uint8_t strongest;    /* unitSort = UnitSorts.strongest (else the closest) */
     TurretAmmo ammo[TURRET_AMMO_KINDS];
 } TurretDef;
 

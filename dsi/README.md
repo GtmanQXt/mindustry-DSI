@@ -22,6 +22,8 @@ original, que usamos como base y referencia.
 
 ![Unidades: fábrica terrestre, aérea y reconstructores, todas las unidades nuestras (naranja) y del enemigo (rojo), y los rayos de sap, láser curativo y relámpago curativo](docs/preview_units.png)
 
+![Las torretas 4x4: Spectre (balas de torio), Meltdown (láser continuo, enfriado con agua) y Foreshadow (raíl) contra unidades grandes](docs/preview_turrets4.png)
+
 ![Las torretas nuevas en combate: rayos de Arc y Lancer, Salvo, Ripple, Fuse, Swarmer y Cyclone, y los taladros neumático y láser](docs/preview_turrets.png)
 
 *Vista previa generada en PC con el mismo código del mundo y de gráficos que usa la ROM (`make -C tests preview`).*
@@ -104,7 +106,16 @@ Lo que ya funciona:
     atrax→spiroct, horizon→zenith, poly→mega), con los costes, tiempos y energía de `Blocks.java`.
     La unidad sale por el frente (la flecha del bloque); si delante hay un reconstructor que la
     mejora, entra en él. Como en el original, hay un límite de 8 unidades de cada tipo.
-  - Faltan (próximas fases): Spectre, Meltdown, Foreshadow, las fábricas navales y el resto de bloques.
+  - **Torretas 4x4** (fase 4), con los valores de `Blocks.java`:
+    - **Spectre**: ametralladora de dos cañones (grafito, torio o pirotita); el torio y la pirotita
+      atraviesan a dos enemigos y todas las balas empujan.
+    - **Meltdown**: láser continuo de 230 ticks (78 de daño cada 5 ticks a todo lo que toca) que gira
+      a media velocidad mientras dispara. Usa 17 de energía por tick y, como en el original, **solo
+      se recarga con refrigerante** (agua o criofluido): sin él no vuelve a disparar.
+    - **Foreshadow**: cañón de raíl con aleación sobrecargada (5 por disparo) y 10 de energía por tick.
+      Apunta a la unidad con más vida y su disparo atraviesa todo lo que hay en la línea: cada unidad
+      que cruza le resta su vida al daño que queda (1350 al salir).
+  - Faltan (próximas fases): las fábricas navales y el resto de bloques.
 - Items: cobre, plomo, arena, carbón, grafito, silicio, titanio, torio, plastanio, tejido de fase,
   pirotita, metavidrio, chatarra (vetas nuevas), esporas, compuesto explosivo y aleación sobrecargada.
   Cadenas de producción: carbón → prensa → grafito, carbón + arena + energía → silicio,
@@ -349,8 +360,11 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 - Puentes: como mucho 64 en el mapa, y el buffer guarda 14 items en total (en el original, 14 en tránsito
   más 10 esperando).
 - Los líquidos van en unidades de 1/32 y no se mezclan en el mismo depósito (como en el original, se
-  rechaza otro líquido mientras quede uno). No hay charcos ni fuego al derramarse. Meltdown, Spectre y Foreshadow necesitan aleación de surge, que tampoco existe aún.
-- Las balas incendiarias (pirotita) no prenden fuego, y no hay efectos de estado.
+  rechaza otro líquido mientras quede uno). No hay charcos ni fuego al derramarse.
+- Las balas incendiarias (pirotita) no prenden fuego, y no hay efectos de estado (tampoco el
+  `melting` del Meltdown).
+- El logo del título usa la misma memoria de sprites que las explosiones (la DS tiene 128 KB para los
+  sprites de la pantalla de arriba y con las torretas 4x4 no cabía todo).
 - Los requisitos de sector del árbol (p. ej. la fundidora de silicio pide completar Frozen Forest, y la Hail, Craters) no
   están, porque no hay sectores.
 - La investigación es por partida (se guarda con ella) y no hay campaña: en el original lo investigado
@@ -364,7 +378,7 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 
 1. Probar la ROM en hardware real (DSi con TWiLight Menu++) y en melonDS.
 2. Probar en hardware las paletas extendidas de sprites (colores de equipo y parpadeo).
-3. Spectre, Meltdown, Foreshadow, unidades navales, niveles 4 y 5 y el resto de bloques de Serpulo.
+3. Unidades navales, niveles 4 y 5 y el resto de bloques de Serpulo.
 4. Música.
 
 ## Licencia y créditos

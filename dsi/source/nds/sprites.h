@@ -63,6 +63,9 @@
 #define SPR_HEAD64_FUSE 1
 #define SPR_HEAD64_CYCLONE 2
 #define SPR_HEAD64_TSUNAMI 3
+#define SPR_HEAD64_SPECTRE 4
+#define SPR_HEAD64_MELTDOWN 5
+#define SPR_HEAD64_FORESHADOW 6
 /* spr_generic: blocks drawn straight from their sprites; first part of
  * each block, number of variants (each size*size parts) */
 #define SPR_GEN_TITANIUM_WALL 0
@@ -243,13 +246,14 @@ extern const uint8_t spr_items[16][64];
 extern const uint8_t spr_turret_base1[256];
 extern const uint8_t spr_turret_base2[4][256];
 extern const uint8_t spr_turret_base3[9][256];
+extern const uint8_t spr_turret_base4[16][256];
 extern const uint8_t spr_spawn[256];
 extern const uint8_t spr_heads32[11][1024];
-extern const uint8_t spr_heads64[4][4096];
-extern const uint8_t spr_beams[8][1024];
+extern const uint8_t spr_heads64[7][4096];
+extern const uint8_t spr_beams[10][1024];
 extern const uint8_t spr_units32[12][1024];
 extern const uint8_t spr_units64[4][4096];
-extern const uint8_t spr_bullets[42][256];
+extern const uint8_t spr_bullets[46][256];
 extern const uint8_t spr_fx_explosion[8][4096];
 extern const uint8_t spr_fx_hit[4][256];
 extern const uint8_t spr_rubble1[4][256];

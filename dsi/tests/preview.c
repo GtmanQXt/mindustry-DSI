@@ -51,9 +51,8 @@ static void fx_step(void) {
     }
     for (int i = 0; i < 32; i++)
         if (pfx[i].age && ++pfx[i].age > (pfx[i].big ? 30 : 14)) pfx[i].age = 0;
-    static const int life[BEAM_KINDS] = { 10, 16, 10, 2, 6 };   /* as fx.c */
     for (int i = 0; i < 48; i++)
-        if (pbeam[i].age && ++pbeam[i].age > life[pbeam[i].kind]) pbeam[i].age = 0;
+        if (pbeam[i].age && ++pbeam[i].age > gfx_beam_life[pbeam[i].kind]) pbeam[i].age = 0;
 }
 
 static void blit_tiles(uint8_t (*dst)[VIEW_W], const uint8_t *data, int n, int px, int py) {
@@ -1035,6 +1034,80 @@ static void units_scene(void) {
     render(0, 0, "preview_units.ppm");
 }
 
+/* The 4x4 turrets (docs/preview_turrets4.png): Spectre, Meltdown (cooled
+ * with water) and Foreshadow on a field of generators, against a wave of
+ * big units; drawn just after the Foreshadow fires. */
+static void turrets4_scene(void) {
+    memset(&w, 0, sizeof(w));
+    w.core_x = 2; w.core_y = 9;
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++) {
+            Tile *t = world_tile(&w, 2 + dx, 9 + dy);
+            t->block = BLOCK_CORE;
+            t->part = (uint8_t)((dy + 1) * 3 + dx + 1);
+        }
+    world_tile(&w, 1, 8)->health = block_defs[BLOCK_CORE].health;
+    for (int y = 0; y < WORLD_H; y++)
+        for (int x = 0; x < WORLD_W; x++)
+            world_tile(&w, x, y)->floor = (uint8_t)((x * 3 + y * 7) % 11 == 0 ? FLOOR_DARKSAND : FLOOR_STONE);
+    w.wave_timer = 1 << 30;
+    w.flow_dirty = 1;
+    w.mine_x = w.mine_y = -1;
+    w.respawn_timer = 0xffff;
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 9000;
+    for (int y = 1; y < 17; y++)
+        for (int x = 4; x < 7; x++) world_place(&w, BLOCK_COMBUSTION_GENERATOR, x, y, 0);
+    world_place(&w, BLOCK_SPECTRE, 7, 1, 0);
+    world_place(&w, BLOCK_MELTDOWN, 7, 7, 0);
+    world_place(&w, BLOCK_FORESHADOW, 7, 12, 0);
+    Tile *sp = world_tile(&w, 7, 1), *md = world_tile(&w, 7, 7), *fs = world_tile(&w, 7, 12);
+    for (int n = 0; n < 40 && turret_accept(sp, ITEM_THORIUM, 1); n++) {}
+    for (int n = 0; n < 40 && turret_accept(fs, ITEM_SURGE_ALLOY, 1); n++) {}
+    md->liquid = LIQUID_WATER;
+    md->liquid_amount = (uint16_t)LIQ(60);
+    static const int8_t pos[][3] = {
+        {17, 2, UNIT_MACE}, {20, 4, UNIT_FORTRESS}, {15, 5, UNIT_DAGGER}, {18, 8, UNIT_FORTRESS},
+        {16, 10, UNIT_MACE}, {21, 9, UNIT_QUASAR}, {19, 13, UNIT_SPIROCT}, {14, 15, UNIT_DAGGER},
+        {22, 15, UNIT_ZENITH}, {13, 7, UNIT_ATRAX},
+    };
+    int n = (int)(sizeof(pos) / sizeof(pos[0]));
+    for (int i = 0; i < n; i++) {
+        Unit *u = &w.units[PLAYER_UNIT + 1 + i];
+        memset(u, 0, sizeof(*u));
+        u->alive = 1; u->team = TEAM_CRUX; u->health = 30000;
+        u->type = (uint8_t)pos[i][2];
+        u->x = pos[i][0] * SUB_PER_TILE + 128;
+        u->y = pos[i][1] * SUB_PER_TILE + 128;
+        u->angle = 128;
+        u->target_x = u->target_y = u->target_unit = u->task_x = u->task_y = -1;
+    }
+    nrubble = 0;
+    memset(pfx, 0, sizeof(pfx));
+    memset(pbeam, 0, sizeof(pbeam));
+    int fired = -1;
+    for (int i = 0; i < 400 && (fired < 0 || i < fired + 3); i++) {
+        for (int y = 1; y < 17; y++)
+            for (int x = 4; x < 7; x++) {
+                Tile *g = world_tile(&w, x, y);
+                g->progress = 10; g->item = ITEM_COAL;
+            }
+        int ammo = fs->slot_item[0];
+        world_tile(&w, 1, 8)->health = block_defs[BLOCK_CORE].health;   /* the scene goes on */
+        world_update(&w);
+        fx_step();
+        if (fired < 0 && fs->slot_item[0] < ammo) fired = i;
+        for (int k = 0; k < n; k++) {
+            Unit *u = &w.units[PLAYER_UNIT + 1 + k];
+            u->alive = 1;
+            u->health = 30000;
+            u->x = pos[k][0] * SUB_PER_TILE + 128;
+            u->y = pos[k][1] * SUB_PER_TILE + 128;
+        }
+    }
+    printf("torretas 4x4: la Foreshadow dispara en el tick %d; Meltdown disparando: %d\n", fired, md->slot_time[3] > 0);
+    render(0, 0, "preview_turrets4.ppm");
+}
+
 int main(void) {
     world_generate(&w, 0x4d494e44u);
     gfx_palette(pal);
@@ -1159,6 +1232,7 @@ int main(void) {
     serpulo_scene();
     liquids_scene();
     units_scene();
+    turrets4_scene();
     printf("preview.ppm y preview_blocks.ppm escritos; nucleo: cobre %u, plomo %u, grafito %u\n",
            (unsigned)w.core_items[ITEM_COPPER], (unsigned)w.core_items[ITEM_LEAD],
            (unsigned)w.core_items[ITEM_GRAPHITE]);

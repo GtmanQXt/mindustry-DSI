@@ -405,16 +405,19 @@ static void video_init(void) {
         for (int x = 3; x < 5; x++) buf[y * 8 + x] = gfx_team_color(TEAM_SHARDED);
     vram_shield = oamAllocateGfx(&oamMain, SpriteSize_8x8, SpriteColorFormat_256Color);
     vram_copy(vram_shield, buf, 64);
-    for (int i = 0; i < 4; i++) {
-        vram_logo[i] = oamAllocateGfx(&oamMain, SpriteSize_64x32, SpriteColorFormat_256Color);
-        vram_copy(vram_logo[i], spr_logo[i], 64 * 32);
-    }
+    /* bullets that look the same share their graphics */
     for (int i = 0; i < BULLET_TYPE_COUNT; i++) {
+        for (int j = 0; j < i && !vram_bullet[i]; j++)
+            if (!memcmp(gfx_bullet_sprite(i), gfx_bullet_sprite(j), SPR_BULLET_PX * SPR_BULLET_PX))
+                vram_bullet[i] = vram_bullet[j];
+        if (vram_bullet[i]) continue;
         vram_bullet[i] = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
         vram_copy(vram_bullet[i], gfx_bullet_sprite(i), SPR_BULLET_PX * SPR_BULLET_PX);
     }
 
     fx_init(bgGetMapPtr(bg_decal));
+    /* the title logo borrows the explosion frames (see draw_sprites) */
+    for (int i = 0; i < 4; i++) vram_logo[i] = fx_explosion_vram(i / 2) + (i % 2) * (64 * 32 / 2);
     video_init_sub();
 }
 
@@ -561,6 +564,18 @@ static void draw_sprites(void) {
     oamClear(&oamMain, 0, 128);
     set_rotation_matrices();
 
+    /* the logo and the explosions share their graphics: the menus show only
+     * the logo, the game only the explosions */
+    static int logo_loaded;
+    if ((app_state != ST_GAME) != logo_loaded) {
+        logo_loaded = app_state != ST_GAME;
+        if (logo_loaded) {
+            fx_clear();
+            for (int i = 0; i < 4; i++) vram_copy(vram_logo[i], spr_logo[i], 64 * 32);
+        } else {
+            fx_restore_vram();
+        }
+    }
     if (app_state != ST_GAME) {
         /* the title: the Mindustry logo over the world */
         for (int i = 0; i < 4; i++)

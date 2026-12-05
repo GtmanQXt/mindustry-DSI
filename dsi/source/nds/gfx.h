@@ -67,10 +67,11 @@ enum {
     GFX_PRESS = GFX_SORTER + SPR_ITEMS + 1, /* + part (4) */
     GFX_WALL_COPPER = GFX_PRESS + 4,
     GFX_CORE,                          /* + part (9) */
-    GFX_TURRET1 = GFX_CORE + CORE_SIZE * CORE_SIZE,  /* turret bases block-1, -2 (+part), -3 (+part) */
+    GFX_TURRET1 = GFX_CORE + CORE_SIZE * CORE_SIZE,  /* turret bases block-1, -2, -3, -4 (+part) */
     GFX_TURRET2,
     GFX_TURRET3 = GFX_TURRET2 + 4,
-    GFX_SPAWN = GFX_TURRET3 + 9,
+    GFX_TURRET4 = GFX_TURRET3 + 9,
+    GFX_SPAWN = GFX_TURRET4 + 16,
     GFX_WALL_COPPER_LARGE,             /* + part (4) */
     GFX_BRIDGE = GFX_WALL_COPPER_LARGE + 4, /* 0 alone, 1 + dir: end piece towards dir */
     GFX_OVERFLOW = GFX_BRIDGE + 5,
@@ -198,6 +199,8 @@ uint8_t gfx_team_index(uint8_t c, int team);
 const uint8_t *gfx_turret_head_sprite(int block, int *size_px);
 /* a 32 px piece of a beam (BeamKind), vertical */
 const uint8_t *gfx_beam_sprite(int kind);
+/* how many frames a beam of each kind stays on screen */
+extern const uint8_t gfx_beam_life[BEAM_KINDS];
 const uint8_t *gfx_bullet_sprite(int bullet_type);
 
 /* Tech tree (the original's ResearchDialog), as 8x8 tiles at 8 bits per

@@ -20,6 +20,7 @@ _Static_assert((GFX_BAR - GFX_FLOOR_SET) * 4 <= 512, "too many tiles in the floo
 _Static_assert(STRIP_COUNT == STRIP_TILES, "strip tiles do not fit in GFX_STRIP");
 _Static_assert(ITEM_SCRAP < 16 && ITEM_THORIUM < 16, "one extended palette per minable item");
 _Static_assert(SPR_ITEMS == sizeof(spr_item_icons) / sizeof(spr_item_icons[0]), "sprites.c is out of date");
+_Static_assert(BEAM_KINDS == sizeof(spr_beams) / sizeof(spr_beams[0]), "sprites.c is out of date: run convert_sprites.py");
 _Static_assert(FRAME_KINDS == sizeof(spr_frames) / sizeof(spr_frames[0]), "sprites.c is out of date: run convert_sprites.py");
 
 void gfx_palette(uint16_t *pal) {
@@ -78,6 +79,11 @@ static const GenericBlock *generic_block(int block) {
 }
 
 /* gfx (top-left part) that shows a block in the toolbar */
+/* the turret base (BaseTurret.baseRegion "block-" + size), first part */
+static int turret_base(int size) {
+    return size == 1 ? GFX_TURRET1 : size == 2 ? GFX_TURRET2 : size == 3 ? GFX_TURRET3 : GFX_TURRET4;
+}
+
 static int icon_source(BlockId b) {
     const GenericBlock *g = generic_block(b);
     if (g) return GFX_GENERIC + g->first;
@@ -103,7 +109,7 @@ static int icon_source(BlockId b) {
         case BLOCK_WALL_COPPER:    return GFX_WALL_COPPER;
         case BLOCK_WALL_COPPER_LARGE: return GFX_WALL_COPPER_LARGE;
         default:
-            if (turret_def(b)) return block_defs[b].size == 1 ? GFX_TURRET1 : block_defs[b].size == 2 ? GFX_TURRET2 : GFX_TURRET3;
+            if (turret_def(b)) return turret_base(block_defs[b].size);
             return GFX_EMPTY;
     }
 }
@@ -372,6 +378,7 @@ void gfx_build_tiles(uint8_t *out) {
     put(out, GFX_TURRET1, spr_turret_base1);
     for (int p = 0; p < 4; p++) put(out, GFX_TURRET2 + p, spr_turret_base2[p]);
     for (int p = 0; p < 9; p++) put(out, GFX_TURRET3 + p, spr_turret_base3[p]);
+    for (int p = 0; p < 16; p++) put(out, GFX_TURRET4 + p, spr_turret_base4[p]);
     put(out, GFX_SPAWN, spr_spawn);
     for (int p = 0; p < 4; p++) put(out, GFX_WALL_COPPER_LARGE + p, spr_wall_copper_large[p]);
     for (int i = 0; i < 5; i++) put(out, GFX_BRIDGE + i, spr_bridge[i]);
@@ -548,8 +555,7 @@ int gfx_block_at(World *w, int x, int y) {
         }
         default: {
             if (turret_def(t->block)) {
-                int size = block_defs[t->block].size;
-                return size == 1 ? GFX_TURRET1 : (size == 2 ? GFX_TURRET2 : GFX_TURRET3) + t->part;
+                return turret_base(block_defs[t->block].size) + t->part;
             }
             const GenericBlock *g = generic_block(t->block);
             if (!g) return GFX_EMPTY;
@@ -619,6 +625,9 @@ const uint8_t *gfx_turret_head_sprite(int block, int *size_px) {
         case BLOCK_RIPPLE:   h64 = SPR_HEAD64_RIPPLE; break;
         case BLOCK_FUSE:     h64 = SPR_HEAD64_FUSE; break;
         case BLOCK_CYCLONE:  h64 = SPR_HEAD64_CYCLONE; break;
+        case BLOCK_SPECTRE:  h64 = SPR_HEAD64_SPECTRE; break;
+        case BLOCK_MELTDOWN: h64 = SPR_HEAD64_MELTDOWN; break;
+        case BLOCK_FORESHADOW: h64 = SPR_HEAD64_FORESHADOW; break;
         default:             return 0;
     }
     if (size_px) *size_px = h64 >= 0 ? 64 : 32;
@@ -626,6 +635,12 @@ const uint8_t *gfx_turret_head_sprite(int block, int *size_px) {
 }
 
 const uint8_t *gfx_beam_sprite(int kind) { return spr_beams[kind]; }
+
+const uint8_t gfx_beam_life[BEAM_KINDS] = {
+    [BEAM_LIGHTNING] = 10, [BEAM_LASER] = 16, [BEAM_SHRAPNEL] = 10, [BEAM_TRACTOR] = 2, [BEAM_POINT] = 6,
+    [BEAM_SAP] = 10, [BEAM_HEAL_LASER] = 16, [BEAM_HEAL_LIGHTNING] = 10,
+    [BEAM_MELTDOWN] = 6, [BEAM_RAIL] = 24,
+};
 const uint8_t *gfx_bullet_sprite(int bullet_type) { return spr_bullets[bullet_type]; }
 
 int gfx_rotation_index(int angle) {

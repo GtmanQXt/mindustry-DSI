@@ -41,7 +41,6 @@ typedef struct {
     int16_t x, y, x2, y2;  /* pixels */
     uint8_t kind, age;
 } Beam;
-static const uint8_t beam_life[BEAM_KINDS] = { 10, 16, 10, 2, 6 };
 static Beam beams[MAX_BEAMS];
 static u16 *vram_beam[BEAM_KINDS];
 
@@ -75,6 +74,12 @@ void fx_init(u16 *decal_map) {
 
     mmInitDefaultMem((mm_addr)soundbank_bin);
     for (int i = 0; i < MSL_NSAMPS; i++) mmLoadEffect((mm_word)i);
+}
+
+u16 *fx_explosion_vram(int frame) { return vram_explosion[frame]; }
+
+void fx_restore_vram(void) {
+    for (int i = 0; i < SPR_FX_EXPLOSION_FRAMES; i++) vram_copy(vram_explosion[i], spr_fx_explosion[i], 64 * 64);
 }
 
 void fx_clear(void) {
@@ -198,7 +203,7 @@ void fx_tick(void) {
     for (int i = 0; i < MAX_UNITS; i++)
         if (flash[i]) flash[i]--;
     for (int i = 0; i < MAX_BEAMS; i++)
-        if (beams[i].age && ++beams[i].age > beam_life[beams[i].kind]) beams[i].age = 0;
+        if (beams[i].age && ++beams[i].age > gfx_beam_life[beams[i].kind]) beams[i].age = 0;
     for (int i = 0; i < MAX_FX; i++) {
         Effect *f = &effects[i];
         if (f->delay) { if (--f->delay == 0) f->age = 1; continue; }

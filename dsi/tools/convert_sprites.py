@@ -189,7 +189,11 @@ BULLETS = [("basic", "eac1a8", "d39169", 7, 9),     # duo copper: copperAmmoFron
            ("missile", "fff8e8", "f9c27a", 8, 8),  # zenith
            ("missile", "ffffff", "98ffa9", 8, 8),  # poly: heal missile
            ("bolt", "98ffa9", None, 0, 0),         # mega
-           ("bolt", "98ffa9", None, 0, 0)]         # mega, the small gun
+           ("bolt", "98ffa9", None, 0, 0),         # mega, the small gun
+           ("basic", "dae1ee", "7d89d8", 15, 21),  # spectre graphite
+           ("basic", "ffffff", "f595be", 16, 23),  # spectre thorium
+           ("basic", "f8ad42", "f68021", 16, 21),  # spectre pyratite
+           ("basic", "ffffff", "f3e979", 4, 4)]    # foreshadow: never drawn (an instant rail)
 TEAM_CRUX = "f25555"
 UNIT_PX = 32       # sprite canvas for units / turret heads (rotated by the DS hardware)
 # Units in UnitTypeId order (content.h), at rest and facing up, in the
@@ -216,7 +220,7 @@ UNITS = [("dagger", 32, "mech", [("large-weapon", 4, 2)], False),
          ("mega", 64, "air", [("heal-weapon-mount", 8, -6), ("heal-weapon-mount", 4, 5)], True)]
 # rotating turret heads: 32x32 sprites (1x1 and 2x2 turrets), 64x64 (3x3)
 HEADS32 = ["duo", "scatter", "hail", "scorch", "arc", "lancer", "parallax", "segment", "salvo", "swarmer", "wave"]
-HEADS64 = ["ripple", "fuse", "cyclone", "tsunami"]
+HEADS64 = ["ripple", "fuse", "cyclone", "tsunami", "spectre", "meltdown", "foreshadow"]
 # beams (BeamKind in world.h), drawn as 32 px pieces of a vertical line:
 # (core colour, edge colour, core width, edge width) in pixels
 BEAMS = [("ffffff", "a9d8ff", 1, 3),   # arc: LightningBulletType, Pal.lancerLaser
@@ -226,7 +230,9 @@ BEAMS = [("ffffff", "a9d8ff", 1, 3),   # arc: LightningBulletType, Pal.lancerLas
          ("ffffff", "ffd37f", 1, 2),   # segment: PointDefenseTurret
          ("bf92f9", "6d5099", 1, 3),   # spiroct: SapBulletType, Pal.sapBullet / sapBulletBack
          ("ffffff", "98ffa9", 3, 7),   # quasar: LaserBulletType, Pal.heal
-         ("ffffff", "98ffa9", 1, 3)]   # pulsar: LightningBulletType, Pal.heal
+         ("ffffff", "98ffa9", 1, 3),   # pulsar: LightningBulletType, Pal.heal
+         ("ffffff", "ff9c5a", 4, 9),   # meltdown: ContinuousLaserBulletType, white inside ff9c5a / ec7458
+         ("ffffff", "f3e979", 1, 4)]   # foreshadow: RailBulletType (its trail)
 BULLET_PX = 16
 
 # Reserved palette entries used by code-drawn graphics (cursor).
@@ -534,7 +540,7 @@ def offset(img, dx, dy, size):
 def build_combat(imgs):
     # turret bases (BaseTurret.baseRegion = "block-" + size), shared
     imgs["turret_base"] = [[half(load(find("block-1")))], split16(half(load(find("block-2")))),
-                           split16(half(load(find("block-3"))))]
+                           split16(half(load(find("block-3")))), split16(half(load(find("block-4"))))]
     # Duo head: barrels under the head (DrawTurret parts with under = true);
     # Scatter: the head with its "-mid" part on top (RegionPart, under = false);
     # salvo and cyclone: their "-preview" sprites (head with all its parts)
@@ -998,6 +1004,7 @@ def main():
         ("spr_turret_base1", [256], conv(imgs["turret_base"][0])),
         ("spr_turret_base2", [4, 256], conv(imgs["turret_base"][1])),
         ("spr_turret_base3", [9, 256], conv(imgs["turret_base"][2])),
+        ("spr_turret_base4", [16, 256], conv(imgs["turret_base"][3])),
         ("spr_spawn", [256], conv(imgs["spawn"])),
         ("spr_heads32", [len(HEADS32), UNIT_PX * UNIT_PX], conv(imgs["heads32"])),
         ("spr_heads64", [len(HEADS64), 64 * 64], conv(imgs["heads64"])),

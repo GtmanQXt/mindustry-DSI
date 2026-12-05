@@ -338,6 +338,8 @@ typedef enum { BEAM_LIGHTNING = 0, BEAM_LASER, BEAM_SHRAPNEL, BEAM_TRACTOR, BEAM
                BEAM_SAP,            /* spiroct */
                BEAM_HEAL_LASER,     /* quasar */
                BEAM_HEAL_LIGHTNING, /* pulsar */
+               BEAM_MELTDOWN,       /* ContinuousLaserBulletType, drawn again every 5 ticks */
+               BEAM_RAIL,           /* foreshadow: RailBulletType */
                BEAM_KINDS } BeamKind;
 
 #define MAX_EVENTS 128

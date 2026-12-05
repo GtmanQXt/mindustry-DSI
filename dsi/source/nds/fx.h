@@ -41,6 +41,11 @@ void fx_draw_decals(int cam_x, int cam_y);
 
 /* Forget all effects (new game / loaded game). */
 void fx_clear(void);
+/* the graphics of explosion frame `frame` (64x64, 256 colours), lent to the
+ * title logo while no game is on screen; fx_restore_vram() puts the
+ * explosion back */
+u16 *fx_explosion_vram(int frame);
+void fx_restore_vram(void);
 
 /* Volume of every sound, 0..100 % (the options' "sound effects" volume). */
 void fx_set_volume(int percent);
