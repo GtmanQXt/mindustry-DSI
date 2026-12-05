@@ -15,6 +15,7 @@
 #include "techview.h"
 #include "combat.h"
 #include "sector.h"
+#include "planetview.h"
 #include "hud.h"
 
 #define VIEW_W (24 * 16)
@@ -1504,6 +1505,34 @@ static void campaign_scene(void) {
     for (int r = 3 + sel * 3; r < 5 + sel * 3; r++)
         for (int col = 1; col < 31; col++) cells[r][col] = STRIP_FIRST_TILE + STRIP_BUTTON;
     cells_ppm(cells, 0, "preview_sectors_bottom.ppm");
+
+    /* the top screen: the planet turned to the chosen sector (main.c's
+     * planet mode: the view in the middle, space tiles around it) */
+    static uint8_t view[PLANET_VIEW_W * PLANET_VIEW_H], space[PLANET_SPACE_TILES][64];
+    uint8_t opened[SECTOR_COUNT];
+    for (int s = 0; s < SECTOR_COUNT; s++) opened[s] = (uint8_t)campaign_sector_open(&c, (SectorId)s);
+    planet_init(pal);
+    for (int k = 0; k < PLANET_SPACE_TILES; k++) planet_space_tile(k, space[k]);
+    for (int shot = 0; shot < 3; shot++) {
+        int turn, tilt;
+        int target = shot == 0 ? sel : shot == 1 ? SECTOR_GROUND_ZERO : SECTOR_BIOMASS_FACILITY;
+        planet_target(target, &turn, &tilt);
+        planet_render(view, turn, tilt, target, c.captured, opened);
+        char name[48];
+        snprintf(name, sizeof(name), "preview_planet%d.ppm", shot);
+        FILE *pf = fopen(name, "wb");
+        if (!pf) return;
+        fprintf(pf, "P6\n256 192\n255\n");
+        for (int y = 0; y < 192; y++)
+            for (int x = 0; x < 256; x++) {
+                int vx = x - PLANET_VIEW_COL * 8, vy = y - PLANET_VIEW_ROW * 8;
+                if (vx >= 0 && vy >= 0 && vx < PLANET_VIEW_W && vy < PLANET_VIEW_H)
+                    put_rgb(pf, pal[view[vy * PLANET_VIEW_W + vx]]);
+                else
+                    put_rgb(pf, pal[space[planet_space_at(x / 8, y / 8)][(y % 8) * 8 + x % 8]]);
+            }
+        fclose(pf);
+    }
     FILE *f = fopen("preview_sectors_bottom.txt", "w");
     if (!f) return;
     fprintf(f, "0 0  CAMPANA - SERPULO\n");
@@ -1516,7 +1545,7 @@ static void campaign_scene(void) {
         else campaign_sector_missing(&c, (SectorId)s, why, sizeof(why));
         fprintf(f, "%d 1 %s  %s\n", 4 + s * 3, open ? "" : "{2}", why);
     }
-    fprintf(f, "21 0  Investigacion comun a todos\n23 0  A: jugar  B: volver\n");
+    fprintf(f, "21 0  Investigacion comun a todos\n23 0  A: jugar B: volver L/R: girar\n");
     fclose(f);
 }
 

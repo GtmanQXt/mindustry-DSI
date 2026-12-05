@@ -16,9 +16,9 @@ preview: preview_tool
 test_core: test_core.c $(CORE) $(HEADERS)
 	$(CC) $(CFLAGS) -o $@ test_core.c $(CORE)
 
-NDS_HOST := ../source/nds/gfx.c ../source/nds/sprites.c ../source/nds/font.c ../source/nds/techview.c
+NDS_HOST := ../source/nds/gfx.c ../source/nds/sprites.c ../source/nds/font.c ../source/nds/techview.c ../source/nds/planetview.c ../source/nds/planet_data.c
 preview_tool: preview.c $(NDS_HOST) $(CORE) $(HEADERS)
 	$(CC) $(CFLAGS) -o $@ preview.c $(NDS_HOST) $(CORE)
 
 clean:
-	rm -f test_save.sav preview_blocks.ppm preview_top.ppm preview_bottom.ppm preview_bottom.txt preview_title_*.ppm preview_title_*.txt preview_options_* preview_tech_* preview_turrets4.ppm preview_serpulo2.ppm preview_construct.ppm preview_driver.ppm preview_core.ppm preview_thermal.ppm preview_tier4.ppm preview_tier5.ppm preview_sector*.ppm preview_sectors_* test_campaign.cam test_core preview_tool preview.ppm
+	rm -f test_save.sav preview_blocks.ppm preview_top.ppm preview_bottom.ppm preview_bottom.txt preview_title_*.ppm preview_title_*.txt preview_options_* preview_tech_* preview_turrets4.ppm preview_serpulo2.ppm preview_construct.ppm preview_driver.ppm preview_core.ppm preview_thermal.ppm preview_tier4.ppm preview_tier5.ppm preview_sector*.ppm preview_sectors_* preview_planet*.ppm test_campaign.cam test_core preview_tool preview.ppm

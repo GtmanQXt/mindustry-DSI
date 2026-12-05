@@ -23,6 +23,7 @@
 #include "trig.h"
 #include "save.h"
 #include "sector.h"
+#include "planetview.h"
 #include "fx.h"
 #include "font.h"
 #include "techview.h"
@@ -637,6 +638,7 @@ static void draw_sprites(void) {
             fx_restore_vram();
         }
     }
+    if (app_state == ST_SECTORS) return;   /* only the planet */
     if (app_state != ST_GAME) {
         /* the title: the Mindustry logo over the world */
         for (int i = 0; i < 4; i++)
@@ -1924,6 +1926,95 @@ static void enter_game(void) {
 #define SECTOR_ROW 3   /* each sector: 2 rows, one row apart */
 static int sector_sel;
 
+/* The planet on the top screen (planetview.c). While the sector list is
+ * open the world is not drawn: BG0 shows the planet, drawn in software
+ * into the block set's free slots (their cache is emptied, draw_map fills
+ * it again afterwards), and BG1/BG2 are hidden. */
+#define PLANET_TILE0 (GFX_BLOCK_SLOT0 * 4)   /* space tiles, then the view */
+#define PLANET_VIEW_TILES (PLANET_VIEW_W / 8 * (PLANET_VIEW_H / 8))
+_Static_assert(PLANET_SPACE_TILES + PLANET_VIEW_TILES <= GFX_BLOCK_SLOTS * 4,
+               "the planet does not fit in the block set's free slots");
+static int planet_turn, planet_tilt, planet_turn_to, planet_tilt_to;
+static int planet_dirty, planet_pending;
+static u8 planet_fb[PLANET_VIEW_W * PLANET_VIEW_H];
+static u8 planet_tile_buf[PLANET_VIEW_W * PLANET_VIEW_H] __attribute__((aligned(4)));
+
+static void planet_aim(void) {
+    planet_target(sector_sel, &planet_turn_to, &planet_tilt_to);
+    if (planet_tilt_to > PLANET_TURN / 2) planet_tilt_to -= PLANET_TURN;   /* signed tilt */
+    planet_dirty = 1;
+}
+
+static void planet_enter(void) {
+    static int ready;
+    if (!ready) {
+        planet_init(pal);
+        ready = 1;
+    }
+    static u8 space[64] __attribute__((aligned(4)));
+    for (int k = 0; k < PLANET_SPACE_TILES; k++) {
+        planet_space_tile(k, space);
+        vram_copy(bg_tiles + (PLANET_TILE0 + k) * 32, space, 64);
+    }
+    /* the virtual gfx in those slots are gone */
+    memset(virt_slot, 0, sizeof(virt_slot));
+    memset(slot_gfx, 0, sizeof(slot_gfx));
+    memset(slot_stamp, 0, sizeof(slot_stamp));
+    for (int row = 0; row < 24; row++)
+        for (int col = 0; col < 32; col++) {
+            int vx = col - PLANET_VIEW_COL, vy = row - PLANET_VIEW_ROW, t;
+            if (vx >= 0 && vy >= 0 && vx < PLANET_VIEW_W / 8 && vy < PLANET_VIEW_H / 8)
+                t = PLANET_TILE0 + PLANET_SPACE_TILES + vy * (PLANET_VIEW_W / 8) + vx;
+            else
+                t = PLANET_TILE0 + planet_space_at(col, row);
+            map_block[map_index(col, row)] = (u16)t;
+        }
+    bgSetScroll(bg_block, 0, 0);
+    bgHide(bg_floor);
+    bgHide(bg_decal);
+    planet_aim();
+    planet_turn = planet_turn_to;
+    planet_tilt = planet_tilt_to;
+}
+
+static void planet_leave(void) {
+    bgShow(bg_floor);
+    bgShow(bg_decal);
+}
+
+/* in vblank: the last frame drawn goes to VRAM */
+static void planet_vblank(void) {
+    if (!planet_pending) return;
+    dmaCopy(planet_tile_buf, bg_tiles + (PLANET_TILE0 + PLANET_SPACE_TILES) * 32, sizeof(planet_tile_buf));
+    planet_pending = 0;
+}
+
+/* turns the planet toward the chosen sector (L/R turn it by hand) and
+ * draws it when it moved */
+static void planet_update(u32 held) {
+    if (held & (KEY_L | KEY_R)) {
+        int d = held & KEY_L ? -48 : 48;
+        planet_turn = (planet_turn + d) & (PLANET_TURN - 1);
+        planet_turn_to = planet_turn;
+        planet_dirty = 1;
+    }
+    int dt = ((planet_turn_to - planet_turn + PLANET_TURN / 2) & (PLANET_TURN - 1)) - PLANET_TURN / 2;
+    int dl = planet_tilt_to - planet_tilt;
+    if (dt || dl) {
+        planet_turn = (planet_turn + (dt / 6 ? dt / 6 : dt)) & (PLANET_TURN - 1);
+        planet_tilt += dl / 6 ? dl / 6 : dl;
+        planet_dirty = 1;
+    }
+    if (!planet_dirty || planet_pending) return;
+    uint8_t open[SECTOR_COUNT];
+    for (int s = 0; s < SECTOR_COUNT; s++) open[s] = (uint8_t)campaign_sector_open(&campaign, (SectorId)s);
+    planet_render(planet_fb, planet_turn, planet_tilt, sector_sel, campaign.captured, open);
+    planet_to_tiles(planet_fb, planet_tile_buf);
+    DC_FlushRange(planet_tile_buf, sizeof(planet_tile_buf));
+    planet_pending = 1;
+    planet_dirty = 0;
+}
+
 static void open_sectors(void) {
     app_state = ST_SECTORS;
     sector_sel = 0;
@@ -1963,7 +2054,7 @@ static void draw_sectors(void) {
     line(21, " Investigacion comun a todos");
     snprintf(buf, sizeof(buf), " %s", message);
     line(22, buf);
-    line(23, " A: jugar  B: volver");
+    line(23, " A: jugar B: volver L/R: girar");
 }
 
 /* plays sector s: its game in memory or on the card, or a new one */
@@ -1995,6 +2086,7 @@ static void play_sector(int s) {
 
 static void sectors_input(u32 down, u32 rep) {
     int choose = -1;
+    int before = sector_sel;
     if (rep & KEY_UP)   { sector_sel = (sector_sel + SECTOR_COUNT - 1) % SECTOR_COUNT; ui_dirty = 1; }
     if (rep & KEY_DOWN) { sector_sel = (sector_sel + 1) % SECTOR_COUNT; ui_dirty = 1; }
     if (down & KEY_A) choose = sector_sel;
@@ -2004,6 +2096,7 @@ static void sectors_input(u32 down, u32 rep) {
         int row = touch.py / 8, i = (row - SECTOR_ROW) / 3;
         if (row >= SECTOR_ROW && i < SECTOR_COUNT && (row - SECTOR_ROW) % 3 < 2) choose = sector_sel = i;
     }
+    if (sector_sel != before) planet_aim();
     if (down & KEY_B) {
         fx_ui_sound(FX_SOUND_BUTTON);
         app_state = ST_TITLE;
@@ -2348,7 +2441,15 @@ int main(int argc, char *argv[]) {
         apply_screens();
         /* VRAM/OAM writes right after vblank to avoid tearing */
         animate_tiles();
-        draw_map();
+        /* the planet while choosing a sector, otherwise the world */
+        static int planet_shown;
+        if ((app_state == ST_SECTORS) != planet_shown) {
+            planet_shown = app_state == ST_SECTORS;
+            if (planet_shown) planet_enter();
+            else planet_leave();
+        }
+        if (planet_shown) planet_vblank();
+        else draw_map();
         draw_strip();
         bgUpdate();
         oamUpdate(&oamMain);
@@ -2356,6 +2457,7 @@ int main(int argc, char *argv[]) {
         if (!tech_open) update_minimap();
 
         if (!handle_input()) break;
+        if (app_state == ST_SECTORS) planet_update(keysHeld());
         if (app_state == ST_GAME && !paused && !sim_paused && !tech_open) {
             /* the ship follows the cursor and mines the ore under it */
             world_player_goal(&world, cur_x, cur_y);
