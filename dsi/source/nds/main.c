@@ -39,7 +39,8 @@
 
 /* Bottom screen layout: hud.h */
 _Static_assert(MINI_CELLS * 8 == WORLD_W * MINI_PX && WORLD_H == WORLD_W, "minimap layout assumes a 64x64 world");
-_Static_assert(CAT_COUNT <= 6, "category buttons do not fit");
+_Static_assert(CAT_COUNT <= 10, "category buttons do not fit (2 columns, 5 rows)");
+_Static_assert(ICON_SLOTS == ICON_SLOTS_HUD, "gfx.h and hud.h disagree on the panel's icons");
 
 static World world;
 
@@ -58,7 +59,7 @@ static int bg_sub, bg_over;
 static u16 *map_sub, *map_over, *sub_tiles;
 #define SUB_TILE(gfx, k) gfx_sub_entry(gfx, k)   /* interface gfx in the sub tile set */
 #define SUB_STRIP(k)     STRIP_SUB(k)
-#define SUB_MINI_TILE0   ((GFX_COUNT - GFX_STRIP) * 4)
+#define SUB_MINI_TILE0   ((GFX_SUB_END - GFX_STRIP) * 4)
 /* after the minimap: the tech tree's frames, a clear tile, item icons on
  * black, node pictures and the line pieces in use */
 #define SUB_FRAME_TILE0  (SUB_MINI_TILE0 + MINI_CELLS * MINI_CELLS)
@@ -80,12 +81,13 @@ static u16 *spr_item[ITEM_COUNT];
 static u16 *spr_cursor[2][2];     /* [size 1 or 2 tiles][valid] */
 static u16 *vram_unit[UNIT_TYPE_COUNT], *vram_head[BLOCK_COUNT], *vram_bullet[BULLET_TYPE_COUNT];
 static u16 *vram_bridge_seg[2];
+static u16 *vram_shield;           /* a dot of the force projector's ring */
 static uint32_t seed = 0x4d494e44u;  /* "MIND" */
 static uint32_t frame;
 
 /* Background tile set in VRAM and the animation frames currently shown. */
 static u16 *bg_tiles;
-static int conveyor_frame = -1, drill_frame = -1;
+static int conveyor_frame = -1, ticonveyor_frame = -1, drill_frame = -1;
 
 /* Player state. */
 static int cur_x, cur_y;          /* cursor, in tiles */
@@ -160,22 +162,10 @@ static int items_collapsed;
 
 static ItemId sorter_filter = ITEM_COPPER; /* item for new/configured sorters */
 
-/* every buildable block, by category in the original's order (X/Y go
- * through this list); the panel shows the blocks of one category */
-static const BlockId build_menu[] = {
-    BLOCK_DUO, BLOCK_SCATTER, BLOCK_SCORCH, BLOCK_HAIL, BLOCK_LANCER, BLOCK_ARC, BLOCK_PARALLAX,
-    BLOCK_SWARMER, BLOCK_SALVO, BLOCK_SEGMENT, BLOCK_FUSE, BLOCK_RIPPLE, BLOCK_CYCLONE,
-    BLOCK_DRILL, BLOCK_PNEUMATIC_DRILL, BLOCK_LASER_DRILL,
-    BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_SORTER,
-    BLOCK_BRIDGE, BLOCK_OVERFLOW_GATE, BLOCK_UNDERFLOW_GATE,
-    BLOCK_COMBUSTION_GENERATOR, BLOCK_POWER_NODE,
-    BLOCK_WALL_COPPER, BLOCK_WALL_COPPER_LARGE,
-    BLOCK_GRAPHITE_PRESS, BLOCK_SILICON_SMELTER, BLOCK_PLASTANIUM_COMPRESSOR, BLOCK_PHASE_WEAVER,
-    BLOCK_PYRATITE_MIXER,
-};
+/* build_menu: hud.h */
 #define MENU_COUNT ((int)(sizeof(build_menu) / sizeof(build_menu[0])))
 _Static_assert(MENU_COUNT == BUILDABLE_COUNT, "a buildable block is missing from the build menu");
-static int cat_last[CAT_COUNT] = { -1, -1, -1, -1, -1, -1 };   /* last block chosen in each category */
+static int cat_last[CAT_COUNT] = { [0 ... CAT_COUNT - 1] = -1 };   /* last block chosen in each category */
 
 static int current_category(void) { return block_category[build_menu[selected]]; }
 
@@ -195,6 +185,8 @@ static void select_block(int index) {
 static void select_category(int cat) {
     int i = cat_last[cat] >= 0 ? cat_last[cat] : category_block(cat, 0);
     if (i >= 0) select_block(i);
+    else message = "Aun no hay bloques de esta categoria";
+    ui_dirty = 1;
 }
 _Static_assert(PAUSE_ROW + PAUSE_COUNT * 2 <= 18, "pause menu does not fit");
 
@@ -253,7 +245,7 @@ static void video_init_sub(void) {
     bgSetPriority(bg_sub, 2);
     map_sub = bgGetMapPtr(bg_sub);
     sub_tiles = bgGetGfxPtr(bg_sub);
-    vram_copy(sub_tiles, tiles + GFX_STRIP * GFX_BYTES, (GFX_COUNT - GFX_STRIP) * GFX_BYTES);
+    vram_copy(sub_tiles, tiles + GFX_STRIP * GFX_BYTES, (GFX_SUB_END - GFX_STRIP) * GFX_BYTES);
     dmaFillHalfWords(0, sub_tiles + SUB_MINI_TILE0 * 32, MINI_CELLS * MINI_CELLS * 64);
     static u8 tbuf[9 * 64];
     for (int k = 0; k < FRAME_KINDS; k++) {
@@ -392,6 +384,11 @@ static void video_init(void) {
         vram_bridge_seg[i] = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
         vram_copy(vram_bridge_seg[i], gfx_bridge_segment(i), 16 * 16);
     }
+    memset(buf, 0, 64);
+    for (int y = 3; y < 5; y++)
+        for (int x = 3; x < 5; x++) buf[y * 8 + x] = gfx_team_color(TEAM_SHARDED);
+    vram_shield = oamAllocateGfx(&oamMain, SpriteSize_8x8, SpriteColorFormat_256Color);
+    vram_copy(vram_shield, buf, 64);
     for (int i = 0; i < 4; i++) {
         vram_logo[i] = oamAllocateGfx(&oamMain, SpriteSize_64x32, SpriteColorFormat_256Color);
         vram_copy(vram_logo[i], spr_logo[i], 64 * 32);
@@ -414,7 +411,36 @@ static inline int map_index(int hx, int hy) {
     return ((hx >> 5) << 10) + (hy << 5) + (hx & 31);
 }
 
+/* Virtual gfx (gfx.h) on the block layer: each one shown gets a slot of
+ * the block set, the least recently drawn one is reused. draw_map draws
+ * the whole view every frame, so a slot not stamped this frame is free. */
+static u8 virt_slot[GFX_COUNT - GFX_VIRT];      /* slot + 1, 0 = not in VRAM */
+static u16 slot_gfx[GFX_BLOCK_SLOTS];           /* gfx in each slot, 0 = none */
+static u32 slot_stamp[GFX_BLOCK_SLOTS];
+_Static_assert(GFX_BLOCK_SLOTS < 256, "slot numbers are bytes");
+
+static int block_gfx(int g) {
+    int id = GFX_ID(g);
+    if (id < GFX_VIRT) return g;
+    int s = virt_slot[id - GFX_VIRT] - 1;
+    if (s < 0) {
+        /* the oldest slot, if it was not drawn this frame */
+        int best = 0;
+        for (int i = 1; i < GFX_BLOCK_SLOTS; i++)
+            if (slot_stamp[i] < slot_stamp[best]) best = i;
+        if (slot_gfx[best] && slot_stamp[best] == frame + 1) return GFX_EMPTY;   /* too many kinds on screen */
+        if (slot_gfx[best]) virt_slot[slot_gfx[best] - GFX_VIRT] = 0;
+        s = best;
+        slot_gfx[s] = (u16)id;
+        virt_slot[id - GFX_VIRT] = (u8)(s + 1);
+        vram_copy(bg_tiles + (GFX_BLOCK_SLOT0 + s) * GFX_BYTES / 2, tiles + id * GFX_BYTES, GFX_BYTES);
+    }
+    slot_stamp[s] = frame + 1;
+    return (GFX_BLOCK_SLOT0 + s) | (g & 0xf000);
+}
+
 static void put_gfx(u16 *map, int tx, int ty, int gfx) {
+    if (map == map_block) gfx = block_gfx(gfx);
     int hx = tx * 2, hy = ty * 2;
     map[map_index(hx, hy)]         = gfx_main_entry(gfx, 0);
     map[map_index(hx + 1, hy)]     = gfx_main_entry(gfx, 1);
@@ -430,6 +456,12 @@ static void animate_tiles(void) {
     if (f != conveyor_frame) {
         conveyor_frame = f;
         dmaCopy(gfx_conveyor_data(f), bg_tiles + GFX_CONVEYOR * GFX_BYTES / 2,
+                GFX_CONVEYOR_ANIM_BYTES);
+    }
+    f = gfx_ticonveyor_frame(world.tick);
+    if (f != ticonveyor_frame) {
+        ticonveyor_frame = f;
+        dmaCopy(gfx_ticonveyor_data(f), bg_tiles + GFX_TICONVEYOR * GFX_BYTES / 2,
                 GFX_CONVEYOR_ANIM_BYTES);
     }
     f = gfx_drill_frame(world.tick);
@@ -526,6 +558,19 @@ static void draw_sprites(void) {
     /* lower OAM index = drawn on top: bullets, units, turret heads, items.
      * World sub units -> pixels: 256 sub per 16 px tile. */
     sprite_id = fx_draw(1, MAX_SPRITES, cam_x, cam_y);   /* effects on top */
+    /* force projector shields: a ring of dots that turns slowly */
+    for (int i = 0, sx, sy; world_shield_at(i, &sx, &sy); i++) {
+        int r = world_shield_radius(&world, sx, sy) / 16;
+        if (!r) continue;
+        int cx = sx * TILE_PX + 3 * TILE_PX / 2, cy = sy * TILE_PX + 3 * TILE_PX / 2;
+        for (int k = 0; k < 32 && sprite_id < MAX_SPRITES; k++) {
+            int a = k * 8 + (int)(frame / 4);
+            int px = cx + trig_cos(a) * r / TRIG_ONE - cam_x - 4, py = cy - trig_sin(a) * r / TRIG_ONE - cam_y - 4;
+            if (px < -8 || py < -8 || px >= SCREEN_W || py >= MAP_H) continue;
+            oamSet(&oamMain, sprite_id++, px, py, 1, 0, SpriteSize_8x8, SpriteColorFormat_256Color,
+                   vram_shield, -1, false, false, false, false, false);
+        }
+    }
     for (int i = 0; i < MAX_BULLETS; i++) {
         Bullet *b = &world.bullets[i];
         if (b->alive)
@@ -588,7 +633,7 @@ static void draw_sprites(void) {
             Tile *t = world_tile(&world, tx, ty);
             if (!t || t->item == ITEM_NONE) continue;
             int px = tx * TILE_PX + 8, py = ty * TILE_PX + 8; /* tile centre */
-            if (t->block == BLOCK_CONVEYOR) {
+            if (block_is_conveyor(t->block)) {
                 /* item slides from the back edge (-8) to the front edge (+8) */
                 int off = t->progress * TILE_PX / PROGRESS_MAX - 8;
                 px += dir_dx[t->rot] * off;
@@ -608,7 +653,9 @@ static void draw_sprites(void) {
 /* ------------------------------------------------------------------ */
 
 static const char *rot_text[4] = { "->", "^ ", "<-", "v " };
-static const char *item_short[ITEM_COUNT] = { "", "Cu", "Pb", "Ar", "Ca", "Gr", "Si", "Ti", "To", "Pl", "Fa", "Pi" };
+static const char *item_short[ITEM_COUNT] = {
+    "", "Cu", "Pb", "Ar", "Ca", "Gr", "Si", "Ti", "To", "Pl", "Fa", "Pi", "Mv", "Ch", "Es", "Ex", "Sa"
+};
 
 /* ------------------------------------------------------------------ */
 /* Bottom screen                                                       */
@@ -624,6 +671,12 @@ static void line(int row, const char *text) {
 
 static void sub_icon(int col, int row, int gfx) {
     for (int k = 0; k < 4; k++) map_sub[(row + k / 2) * 32 + col + k % 2] = SUB_TILE(gfx, k);
+}
+
+/* a toolbar icon (a virtual gfx): copied into icon slot n first */
+static void sub_icon_slot(int col, int row, int gfx, int n) {
+    vram_copy(sub_tiles + (GFX_ICON_SLOT - GFX_STRIP + n) * GFX_BYTES / 2, tiles + GFX_ID(gfx) * GFX_BYTES, GFX_BYTES);
+    sub_icon(col, row, (GFX_ICON_SLOT + n) | (gfx & 0xf000));
 }
 
 static int icon_state(BlockId b, int is_selected) {
@@ -674,7 +727,8 @@ static void draw_sub_layer(int screen) {
     /* the chosen block: icon, and its cost as item icons (text: draw_game_text) */
     over_border(HUD_PANEL_COL, HUD_INFO_ROW, HUD_PANEL_W, HUD_INFO_H, FRAME_GRAY);
     BlockId sel = build_menu[selected];
-    sub_icon(HUD_TEXT_COL, HUD_INFO_ROW + 1, gfx_icon(sel, world_unlocked(&world, sel) ? ICON_NORMAL : ICON_LOCKED));
+    sub_icon_slot(HUD_TEXT_COL, HUD_INFO_ROW + 1, gfx_icon(sel, world_unlocked(&world, sel) ? ICON_NORMAL : ICON_LOCKED),
+                  ICON_SLOTS);
     int k = 0;
     for (int i = ITEM_COPPER; i < ITEM_COUNT && k < 4; i++)
         if (block_defs[sel].cost[i]) {
@@ -694,7 +748,7 @@ static void draw_sub_layer(int screen) {
         if (i < 0) break;
         int col = ICON_COL + (s % ICON_COLS) * ICON_PITCH, row = ICON_ROW + (s / ICON_COLS) * ICON_PITCH;
         BlockId b = build_menu[i];
-        sub_icon(col, row, gfx_icon(b, icon_state(b, i == selected)));
+        sub_icon_slot(col, row, gfx_icon(b, icon_state(b, i == selected)), s);
         if (i == selected) { select_col = col; select_row = row; }
     }
 }
@@ -765,8 +819,37 @@ static void block_info(char lines[3][24]) {
         case BLOCK_HAIL:
             snprintf(lines[1], 24, "Gr%d Si%d", o->slot_item[1], o->slot_item[3]);
             break;
-        default:
+        case BLOCK_CONTAINER: case BLOCK_VAULT:
+            if (world_storage_items(&world, ox, oy) < 0)
+                snprintf(lines[1], 24, "Unido al nucleo");
+            else
+                snprintf(lines[1], 24, "%d/%d items", world_storage_items(&world, ox, oy), storage_capacity(t->block));
             break;
+        case BLOCK_BATTERY: case BLOCK_BATTERY_LARGE:
+            snprintf(lines[1], 24, "Carga %d%%", world_battery_percent(&world, ox, oy));
+            break;
+        case BLOCK_DOOR: case BLOCK_DOOR_LARGE:
+            snprintf(lines[1], 24, "%s", o->aux ? "Abierta" : "Cerrada");
+            break;
+        case BLOCK_SORTER: case BLOCK_INVERTED_SORTER: case BLOCK_UNLOADER:
+            snprintf(lines[1], 24, "Filtro %s", o->aux ? item_defs[o->aux].label : "ninguno");
+            break;
+        case BLOCK_RTG_GENERATOR:
+            snprintf(lines[1], 24, "To%d Fa%d", o->slot_item[0], o->slot_item[1]);
+            break;
+        case BLOCK_FORCE_PROJECTOR:
+            snprintf(lines[1], 24, "%s", o->aux ? "Escudo roto" : o->slot_item[0] ? "Escudo activo" : "Sin energia");
+            break;
+        default: {
+            const CrafterDef *c = crafter_def(t->block);
+            if (c && t->block != BLOCK_SILICON_SMELTER) {
+                int len = 0;
+                for (int i = 0; i < CRAFTER_INPUTS && c->in_item[i] && len < 18; i++)
+                    len += snprintf(lines[1] + len, (size_t)(24 - len), "%s%d ", item_short[c->in_item[i]], o->slot_item[i]);
+                if (c->out_item) snprintf(lines[1] + len, (size_t)(24 - len), "%s%d", item_short[c->out_item], o->item);
+            }
+            break;
+        }
     }
     int health = t->block == BLOCK_CORE ? world_core_health(&world) : o->health;
     if (block_defs[t->block].health) snprintf(lines[lines[1][0] ? 2 : 1], 24, "Vida %d", health);
@@ -1010,7 +1093,8 @@ static void draw_game_text(void) {
         }
     if (!unlocked) tx_put(HUD_INFO_ROW + 5, HUD_TEXT_COL, TEXT_RED, "Bloqueado");
     else {
-        if (sel == BLOCK_SORTER) snprintf(buf, sizeof(buf), "Filtro %s", item_defs[sorter_filter].label);
+        if (block_is_sorter(sel) || sel == BLOCK_UNLOADER)
+            snprintf(buf, sizeof(buf), "Filtro %s", item_defs[sorter_filter].label);
         else snprintf(buf, sizeof(buf), "Rotar %s", rot_text[rotation]);
         tx_putn(HUD_INFO_ROW + 5, HUD_TEXT_COL, HUD_TEXT_W, TEXT_GRAY, buf);
     }
@@ -1019,14 +1103,19 @@ static void draw_game_text(void) {
     block_info(info);
     for (int i = 0; i < 3; i++)
         tx_putn(HUD_CURSOR_ROW + i, HUD_PANEL_COL, HUD_PANEL_W, i ? TEXT_LIGHT : TEXT_ACCENT, info[i]);
+    static const char *shown_message;
+    static uint32_t message_frame;
+    if (message != shown_message) { shown_message = message; message_frame = frame; }
+    if (*message && frame - message_frame > 180) message = shown_message = "";
     tx_wrapped(HUD_MSG_ROW, HUD_PANEL_COL, HUD_PANEL_W, TEXT_WHITE, message);
+    int msg_lines = !*message ? 0 : (int)strlen(message) > HUD_PANEL_W ? 2 : 1;
     if (opt.show_fps) snprintf(buf, sizeof(buf), "FPS %d", fps);
     else if (world.stack_amount)
         snprintf(buf, sizeof(buf), "Lleva %s %d", item_short[world.stack_item], world.stack_amount);
     else if (world.mine_x >= 0) snprintf(buf, sizeof(buf), "Minando");
     else if (world_player(&world)) snprintf(buf, sizeof(buf), "Nave %d", world_player(&world)->health);
     else snprintf(buf, sizeof(buf), "Nave en %d s", world.respawn_timer / 60 + 1);
-    tx_putn(HUD_HELP_ROW, HUD_PANEL_COL, HUD_PANEL_W, TEXT_GRAY, buf);
+    if (HUD_MSG_ROW + msg_lines <= HUD_HELP_ROW) tx_putn(HUD_HELP_ROW, HUD_PANEL_COL, HUD_PANEL_W, TEXT_GRAY, buf);
     tx_flush();
 }
 
@@ -1064,15 +1153,25 @@ static void try_place(int x, int y, int dragging) {
         ui_dirty = 1;
         return;
     }
-    if (!dragging && b == BLOCK_SORTER && t && t->block == BLOCK_SORTER) {
-        /* A on an existing sorter: reconfigure it, like tapping it on PC */
+    int configurable = block_is_sorter(b) || b == BLOCK_UNLOADER;
+    if (!dragging && configurable && t && t->block == b) {
+        /* A on an existing sorter or unloader: reconfigure it, like tapping it on PC */
         world_configure(&world, x, y, sorter_filter);
-        message = "Clasificador configurado";
+        message = b == BLOCK_UNLOADER ? "Descargador configurado" : "Clasificador configurado";
+        ui_dirty = 1;
+        return;
+    }
+    if (!dragging && t && block_is_door(t->block)) {
+        /* A on a door opens or closes it */
+        if (world_toggle_door(&world, x, y)) {
+            message = world_door_open(&world, x, y) ? "Puerta abierta" : "Puerta cerrada";
+            fx_ui_sound(FX_SOUND_BUTTON);
+        } else message = "Hay algo en la puerta";
         ui_dirty = 1;
         return;
     }
     BuildResult r = world_place(&world, b, x, y, rotation);
-    if (r == BUILD_OK && b == BLOCK_SORTER) world_configure(&world, x, y, sorter_filter);
+    if (r == BUILD_OK && configurable) world_configure(&world, x, y, sorter_filter);
     if (r == BUILD_OK) fx_ui_sound(FX_SOUND_PLACE);
     if (!(dragging && r == BUILD_OCCUPIED)) message = build_result_text(r);
     ui_dirty = 1;
@@ -1091,7 +1190,7 @@ static void step_cursor(int dir, int build, int remove) {
     if (remove) {
         if (world_remove(&world, nx, ny) == BUILD_OK) fx_ui_sound(FX_SOUND_REMOVE);
         ui_dirty = 1;
-    } else if (build && build_menu[selected] == BLOCK_CONVEYOR) {
+    } else if (build && block_is_conveyor(build_menu[selected])) {
         /* the belt follows the cursor */
         rotation = dir;
         world_rotate(&world, cur_x, cur_y, dir);
@@ -1725,7 +1824,7 @@ static void handle_touch(u32 down, u32 held) {
     if (!(down & KEY_TOUCH)) return;
     int col = touch.px / 8, row = touch.py / 8;
     /* the top-left buttons and the skip-wave button */
-    if (row >= HUD_BAR_ROW && row < HUD_BAR_ROW + 2 && col < HUD_BAR_COLS) {
+    if (row >= HUD_BAR_ROW && row < HUD_BAR_ROW + 2 && col < HUD_ROTATE_COL) {
         if (col < HUD_PAUSE_COL) {
             paused = 1;
             pause_sel = PAUSE_RESUME;
@@ -1755,7 +1854,7 @@ static void handle_touch(u32 down, u32 held) {
         ui_dirty = 1;
         return;
     }
-    if (col >= HUD_CAT_COL && col < HUD_CAT_COL + 4 && row >= HUD_CAT_ROW) {
+    if (col >= HUD_CAT_COL && col < HUD_CAT_COL + 4 && row >= HUD_CAT_ROW && row < HUD_CAT_ROW + 10) {
         int c = ((row - HUD_CAT_ROW) / 2) * 2 + (col - HUD_CAT_COL) / 2;
         if (c < CAT_COUNT) {
             select_category(c);

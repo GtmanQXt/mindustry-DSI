@@ -167,9 +167,7 @@ void fx_event(const WorldEvent *e, int cam_x, int cam_y) {
         case EV_BLOCK_DESTROYED:
             spawn(FX_EXPLOSION, px, py, 0);
             add_rubble(px, py, e->arg);
-            play(e->arg2 == BLOCK_WALL_COPPER || e->arg2 == BLOCK_WALL_COPPER_LARGE ? SFX_WALL_EXPLODE
-                                                                                   : SFX_BLOCK_EXPLODE,
-                 px, py, cam_x, cam_y, 200);
+            play(block_is_wall(e->arg2) ? SFX_WALL_EXPLODE : SFX_BLOCK_EXPLODE, px, py, cam_x, cam_y, 200);
             break;
         case EV_CORE_DESTROYED:
             for (int i = 0; i < 5; i++) spawn(FX_EXPLOSION, px + (i % 3 - 1) * 14, py + (i / 2 - 1) * 12, i * 8);
@@ -187,6 +185,10 @@ void fx_event(const WorldEvent *e, int cam_x, int cam_y) {
                          (uint8_t)(e->arg < BEAM_KINDS ? e->arg : 0), 1 };
             break;
         }
+        case EV_HEAL:
+            /* MendProjector: a flash on the mender (Fx.healWaveDynamic) */
+            spawn(FX_HIT, px, py, 0);
+            break;
         case EV_WAVE: {
             mm_sound_effect s = { .id = SFX_WAVE, .rate = 1024, .handle = 0, .volume = (mm_byte)(200 * master_volume / 100), .panning = 128 };
             mmEffectEx(&s);

@@ -46,6 +46,9 @@ typedef struct {
                                   [2] target unit + 1 */
     uint8_t slot_time[4]; /* junction: ticks spent by that item;
                              duo: [0] retarget timer, [1] next barrel */
+    uint8_t liquid;       /* LiquidId held (reserved for liquids) */
+    uint8_t flags;        /* reserved */
+    uint16_t liquid_amount;
 } Tile;
 /* Duo: `rot` is the turret head angle (binary degrees, 64 = up). */
 
@@ -94,6 +97,20 @@ typedef struct {
  * power node lasers. 0 = not part of any graph. */
 #define MAX_POWER_GRAPHS 255
 
+/* Storage blocks (StorageBlock: container, vault) keep their items here;
+ * the block's origin tile has the slot number in Tile.timer. */
+#define MAX_STORAGE 32
+typedef struct {
+    uint8_t used, pad;
+    uint16_t items[24];
+} StorageBuffer;
+
+/* World arrays are sized for the whole of Serpulo, so adding content does
+ * not change the save layout */
+#define ITEM_SLOTS  24
+#define BLOCK_SLOTS 256
+_Static_assert(ITEM_COUNT <= ITEM_SLOTS && BLOCK_COUNT <= BLOCK_SLOTS, "raise ITEM_SLOTS / BLOCK_SLOTS");
+
 typedef enum {
     BUILD_OK = 0,
     BUILD_OUT_OF_BOUNDS,
@@ -107,7 +124,7 @@ typedef enum {
 
 typedef struct {
     Tile tiles[WORLD_W * WORLD_H];
-    uint32_t core_items[ITEM_COUNT];
+    uint32_t core_items[ITEM_SLOTS];
     int core_x, core_y;   /* centre tile of the core */
     uint32_t tick;
 
@@ -135,13 +152,16 @@ typedef struct {
     uint8_t power_graph[WORLD_W * WORLD_H];   /* graph of each building's origin tile */
     uint8_t power_sat[MAX_POWER_GRAPHS + 1];  /* satisfaction 0..100 of each graph */
     uint8_t power_dirty;                      /* graphs must be rebuilt */
-    uint8_t unlocked[BLOCK_COUNT];            /* researched in the tech tree */
+    uint8_t unlocked[BLOCK_SLOTS];            /* researched in the tech tree */
     /* items already paid towards each block's research (the original's
-     * TechNode.finishedRequirements); added in save version 5, keep last */
-    uint16_t research_done[BLOCK_COUNT][ITEM_COUNT];
+     * TechNode.finishedRequirements) */
+    uint16_t research_done[BLOCK_SLOTS][ITEM_SLOTS];
     /* items that have reached the core (unlocked, the item nodes of the
-     * tree); added in save version 6, keep last */
-    uint8_t items_unlocked[ITEM_COUNT];
+     * tree) */
+    uint8_t items_unlocked[ITEM_SLOTS];
+    StorageBuffer storages[MAX_STORAGE];
+    /* zero in old saves: room for later additions without a new layout */
+    uint8_t reserved[2048];
 } World;
 
 void world_generate(World *w, uint32_t seed);
@@ -169,8 +189,33 @@ BuildResult world_place(World *w, BlockId block, int x, int y, int rot);
 BuildResult world_remove(World *w, int x, int y);
 void world_rotate(World *w, int x, int y, int rot);
 
-/* Set the item a sorter lets through (ITEM_NONE: send everything aside). */
+/* Set the item a sorter lets through (ITEM_NONE: send everything aside),
+ * or the one an unloader takes (ITEM_NONE: all). */
 void world_configure(World *w, int x, int y, ItemId item);
+
+/* Doors: open ones let units through. world_solid: units cannot walk on
+ * the tile (solid blocks, closed doors, outside the map). */
+int world_door_open(const World *w, int x, int y);
+int world_toggle_door(World *w, int x, int y);
+int world_solid(const World *w, int x, int y);
+
+/* Items the core can hold: the shard's, plus storage blocks touching it. */
+uint32_t world_core_capacity(const World *w);
+/* items in a storage block not linked to the core, -1 otherwise */
+int world_storage_items(const World *w, int x, int y);
+/* battery charge 0..100, -1 if not a battery */
+int world_battery_percent(const World *w, int x, int y);
+int world_rtg_working(const World *w, int x, int y);
+
+/* OverdriveProjector: speed of the building at (x,y) in % (100 = normal) */
+int world_boost(const World *w, int x, int y);
+/* ForceProjector: radius of the shield of the projector with origin (x,y)
+ * (sub units, 0 = none or broken); a shield takes an enemy bullet at (x,y)
+ * (returns 1). The projectors are listed every few ticks. */
+int world_shield_radius(const World *w, int x, int y);
+int world_shield_absorb(World *w, int32_t x, int32_t y, int damage);
+int world_shield_count(void);
+int world_shield_at(int i, int *x, int *y);
 
 /* Conveyor autotiling, as Autotiler.buildBlending() in the original:
  * returns which conveyor sprite to use (0 straight, 1 curve, 2 T with back
@@ -245,7 +290,8 @@ typedef enum {
     EV_BLOCK_DESTROYED,  /* arg = block size, arg2 = BlockId; x,y = centre */
     EV_CORE_DESTROYED,
     EV_WAVE,             /* a wave arrived */
-    EV_BEAM              /* a line from (x, y) to (x2, y2), arg = BeamKind */
+    EV_BEAM,             /* a line from (x, y) to (x2, y2), arg = BeamKind */
+    EV_HEAL              /* a mender healed around it, arg = its size */
 } EventType;
 
 typedef struct {

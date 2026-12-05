@@ -156,8 +156,8 @@ static void store(TechLayoutNode *out, int v, int sign) {
 }
 
 void tech_layout(TechLayoutNode out[TECH_NODE_COUNT]) {
-    int index[256];
-    for (int c = 0; c < 256; c++) index[c] = -1;
+    int index[TECH_ITEM + ITEM_COUNT];
+    for (int c = 0; c < TECH_ITEM + ITEM_COUNT; c++) index[c] = -1;
     for (int i = 0; i < N; i++) index[tech_order[i]] = i;
     memset(nodes, 0, sizeof(nodes));
     for (int i = 0; i < N; i++) {

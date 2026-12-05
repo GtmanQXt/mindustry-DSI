@@ -27,6 +27,11 @@ typedef enum {
     ITEM_PLASTANIUM,
     ITEM_PHASE_FABRIC,
     ITEM_PYRATITE,
+    ITEM_METAGLASS,
+    ITEM_SCRAP,       /* mined from scrap ore */
+    ITEM_SPORE_POD,
+    ITEM_BLAST_COMPOUND,
+    ITEM_SURGE_ALLOY,
     ITEM_COUNT
 } ItemId;
 
@@ -44,6 +49,7 @@ typedef enum {
     ORE_COAL,
     ORE_TITANIUM,
     ORE_THORIUM,
+    ORE_SCRAP,
     ORE_COUNT
 } OreId;
 
@@ -84,6 +90,47 @@ typedef enum {
     BLOCK_FUSE,       /* 3x3, shrapnel, titanium or thorium */
     BLOCK_SWARMER,    /* 2x2, homing missiles, pyratite */
     BLOCK_CYCLONE,    /* 3x3, flak, plastanium */
+    /* walls (Wall): only health; phase walls deflect bullets, surge walls
+     * shoot lightning when hit */
+    BLOCK_TITANIUM_WALL,
+    BLOCK_TITANIUM_WALL_LARGE,
+    BLOCK_PLASTANIUM_WALL,
+    BLOCK_PLASTANIUM_WALL_LARGE,
+    BLOCK_THORIUM_WALL,
+    BLOCK_THORIUM_WALL_LARGE,
+    BLOCK_PHASE_WALL,
+    BLOCK_PHASE_WALL_LARGE,
+    BLOCK_SURGE_WALL,
+    BLOCK_SURGE_WALL_LARGE,
+    BLOCK_DOOR,       /* aux: open (units walk through) */
+    BLOCK_DOOR_LARGE,
+    /* effect */
+    BLOCK_MENDER,     /* MendProjector: heals blocks around it */
+    BLOCK_MEND_PROJECTOR,
+    BLOCK_OVERDRIVE_PROJECTOR, /* speeds up the blocks around it */
+    BLOCK_FORCE_PROJECTOR,     /* shield that stops enemy bullets */
+    BLOCK_SHOCK_MINE,
+    BLOCK_CONTAINER,  /* StorageBlock: timer = storage slot */
+    BLOCK_VAULT,
+    /* distribution */
+    BLOCK_TITANIUM_CONVEYOR,
+    BLOCK_INVERTED_SORTER,
+    BLOCK_UNLOADER,   /* aux: item to take (0 = any) */
+    /* crafting */
+    BLOCK_KILN,
+    BLOCK_PULVERIZER,
+    BLOCK_SURGE_SMELTER,
+    BLOCK_BLAST_MIXER,
+    BLOCK_INCINERATOR,
+    BLOCK_SILICON_CRUCIBLE,
+    /* power */
+    BLOCK_SOLAR_PANEL,
+    BLOCK_LARGE_SOLAR_PANEL,
+    BLOCK_BATTERY,    /* timer: stored power units, progress: hundredths */
+    BLOCK_BATTERY_LARGE,
+    BLOCK_POWER_NODE_LARGE,
+    BLOCK_SURGE_TOWER,
+    BLOCK_RTG_GENERATOR,
     BLOCK_COUNT
 } BlockId;
 
@@ -113,15 +160,18 @@ extern const BlockDef block_defs[BLOCK_COUNT];
 #define BUILDABLE_COUNT (BLOCK_COUNT - 4)
 extern const ItemDef item_defs[ITEM_COUNT];
 
-/* Category of the placement menu (Category.java), in the original's order;
- * liquid, units, effect and logic have no blocks in this port yet. */
+/* Category of the placement menu (Category.java), in the original's order
+ * (logic has no blocks in this port). */
 typedef enum {
     CAT_TURRET = 0,
     CAT_PRODUCTION,
     CAT_DISTRIBUTION,
+    CAT_LIQUID,
     CAT_POWER,
     CAT_DEFENSE,
     CAT_CRAFTING,
+    CAT_UNITS,
+    CAT_EFFECT,
     CAT_COUNT
 } CategoryId;
 extern const uint8_t block_category[BLOCK_COUNT];   /* CategoryId of buildable blocks */
@@ -135,22 +185,22 @@ extern const char *const category_labels[CAT_COUNT];
 typedef struct {
     uint8_t parent;               /* BlockId */
     uint16_t cost[ITEM_COUNT];
-    uint8_t requires;             /* Research objective: TechContent to research first, 0 = none */
+    uint16_t requires;            /* Research objective: TechContent to research first, 0 = none */
 } TechNode;
 extern const TechNode tech_tree[BLOCK_COUNT];
 
 /* What a tech tree node holds: a block (its BlockId), or an item
  * (TECH_ITEM + ItemId) like the original's nodeProduce(), unlocked when the
  * item first reaches the core. */
-typedef uint8_t TechContent;
-#define TECH_ITEM 128
+typedef uint16_t TechContent;
+#define TECH_ITEM 256
 #define TECH_IS_ITEM(c) ((c) >= TECH_ITEM)
-extern const uint8_t item_tech_parent[ITEM_COUNT];   /* TechContent; 0 = not in the tree */
+extern const TechContent item_tech_parent[ITEM_COUNT];   /* TechContent; 0 = not in the tree */
 /* parent node of a block or item (BLOCK_CORE under the root), 0 if none */
 TechContent tech_parent(TechContent c);
 /* The tree's nodes in the original's order (the core first): children are
  * laid out in this order. */
-#define TECH_NODE_COUNT 44
+#define TECH_NODE_COUNT 84
 extern const TechContent tech_order[TECH_NODE_COUNT];
 /* Item.cost x10 (copper 0.5, lead 0.7...): weighs each item in the
  * research progress percentage */
@@ -168,17 +218,48 @@ typedef struct {
 } DrillDef;
 const DrillDef *drill_def(int block);    /* NULL if not a drill */
 
-/* GenericCrafter: inputs (up to 3 items), power, craft time, output item.
- * The origin tile keeps the inputs in slot_item[0..2], the output in
- * slot_item[3] and the craft progress in timer. */
+/* GenericCrafter: inputs (up to 4 items), power, craft time, output item.
+ * The origin tile keeps the inputs in slot_item[0..3] and slot_time[0..3]
+ * (crafters with 4 inputs), the output in `item` and the craft progress in
+ * timer. */
+#define CRAFTER_INPUTS 4
 typedef struct {
-    uint8_t in_item[3], in_amount[3];
+    uint8_t in_item[CRAFTER_INPUTS], in_amount[CRAFTER_INPUTS];
     uint16_t power;       /* hundredths per tick */
     uint16_t craft_time;
-    uint8_t out_item;
+    uint8_t out_item, out_amount;
     uint8_t capacity;     /* itemCapacity */
 } CrafterDef;
 const CrafterDef *crafter_def(int block);  /* NULL for other blocks */
+
+/* Power blocks (PowerNode, Battery, SolarGenerator, ConsumeGenerator) */
+typedef struct {
+    uint8_t range;        /* laserRange, tiles */
+    uint8_t links;        /* maxNodes */
+} NodeDef;
+const NodeDef *node_def(int block);         /* NULL if not a power node */
+int power_production(int block);            /* constant producers (solar), hundredths per tick */
+int battery_capacity(int block);            /* power units, 0 if not a battery */
+int storage_capacity(int block);            /* items of each kind, 0 if not storage */
+int block_power_use(int block);             /* constant consumers, hundredths per tick */
+
+/* MendProjector: every reload ticks, heals the blocks in range by
+ * heal_percent of their health; the boost item adds boost_percent and
+ * boost_range, one item every 400 ticks. */
+typedef struct {
+    uint16_t reload, range;   /* range in sub units */
+    uint8_t heal_percent, boost_percent;
+    uint16_t boost_range;
+    uint8_t boost_item;
+    uint16_t power;
+} MendDef;
+const MendDef *mend_def(int block);
+
+/* generic blocks: is it a wall (Wall, Door), its door state */
+int block_is_wall(int block);
+int block_is_door(int block);
+int block_is_conveyor(int block);
+int block_is_sorter(int block);
 
 /* Simulation constants (ticks are 1/60 s, like the original). */
 #define PROGRESS_MAX        64   /* conveyor progress units per tile */
@@ -192,6 +273,7 @@ const CrafterDef *crafter_def(int block);  /* NULL for other blocks */
 #define PRESS_COAL_USE       2   /* coal consumed per craft */
 #define PRESS_CAPACITY      10   /* itemCapacity of the graphite press */
 #define CORE_CAPACITY     4000   /* itemCapacity of core shard */
+#define CORE_CAPACITY_MAX 1000000 /* with every storage block linked to it */
 #define CORE_SIZE            3
 #define MAX_BLOCK_SIZE       3
 
@@ -214,6 +296,34 @@ const CrafterDef *crafter_def(int block);  /* NULL for other blocks */
 #define SMELTER_COAL_USE     1
 #define SMELTER_SAND_USE     2
 #define SMELTER_CAPACITY    10
+#define TITANIUM_CONVEYOR_SPEED 11   /* speed 0.08 vs the conveyor's 0.03 (displayed 11 vs 4.2 items/s) */
+
+/* ShockMine (Blocks.java shockMine) */
+#define SHOCK_MINE_COOLDOWN    80
+#define SHOCK_MINE_DAMAGE      25
+#define SHOCK_MINE_TILE_DAMAGE  7
+#define SHOCK_MINE_LENGTH      10
+#define SHOCK_MINE_TENDRILS     4
+
+/* ForceProjector (Blocks.java forceProjector), x10 */
+#define SHIELD_RADIUS        WU(101.7f)
+#define SHIELD_PHASE_RADIUS  WU(80)
+#define SHIELD_HEALTH        7500
+#define SHIELD_PHASE_HEALTH  4000
+#define SHIELD_COOLDOWN        15   /* cooldownNormal 1.5 */
+#define SHIELD_COOLDOWN_BROKEN  4   /* cooldownBrokenBase 0.35 */
+#define SHIELD_PHASE_USE      350   /* phaseUseTime */
+/* OverdriveProjector */
+#define OVERDRIVE_RANGE      WU(80)
+#define OVERDRIVE_PHASE_RANGE WU(20)
+#define OVERDRIVE_BOOST       150   /* speedBoost, % */
+#define OVERDRIVE_PHASE_BOOST  75
+#define BOOST_USE_TIME        400   /* useTime of the boost items */
+/* RTG generator: powerProduction 4.5, itemDuration 14 s (phase fabric 21 s) */
+#define RTG_POWER             450
+#define RTG_THORIUM_TIME      840
+#define RTG_PHASE_TIME      12600
+#define UNLOADER_DELAY          5   /* speed 60 / 11 ticks */
 
 /* ------------------------------------------------------------------ */
 /* Combat (UnitTypes.java, Blocks.java duo, Waves.java)                */

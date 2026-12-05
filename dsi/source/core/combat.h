@@ -22,6 +22,9 @@ int turret_accept(Tile *t, ItemId item, int commit);
  * satisfaction (0..100) of its graph. */
 int world_power_use(World *w, int x, int y, int amount);
 
+/* ShockMine: origin tile at (x, y) */
+void shock_mine_update(World *w, Tile *t, int x, int y);
+
 /* Remove the block covering (x,y) without refund (it was destroyed). */
 void world_destroy_block(World *w, int x, int y);
 

@@ -13,7 +13,7 @@
 #define SPR_FLOOR_VARIANTS 3
 #define SPR_CONVEYOR_FRAMES 4
 #define SPR_DRILL_FRAMES 8
-#define SPR_ITEMS 11
+#define SPR_ITEMS 16
 #define SPR_CONVEYOR_SHAPES 7
 #define SPR_UNIT_PX 32
 #define SPR_BULLET_PX 16
@@ -39,6 +39,77 @@
 #define SPR_HEAD64_RIPPLE 0
 #define SPR_HEAD64_FUSE 1
 #define SPR_HEAD64_CYCLONE 2
+/* spr_generic: blocks drawn straight from their sprites; first part of
+ * each block, number of variants (each size*size parts) */
+#define SPR_GEN_TITANIUM_WALL 0
+#define SPR_GEN_TITANIUM_WALL_VARIANTS 1
+#define SPR_GEN_TITANIUM_WALL_LARGE 1
+#define SPR_GEN_TITANIUM_WALL_LARGE_VARIANTS 1
+#define SPR_GEN_PLASTANIUM_WALL 5
+#define SPR_GEN_PLASTANIUM_WALL_VARIANTS 1
+#define SPR_GEN_PLASTANIUM_WALL_LARGE 6
+#define SPR_GEN_PLASTANIUM_WALL_LARGE_VARIANTS 1
+#define SPR_GEN_THORIUM_WALL 10
+#define SPR_GEN_THORIUM_WALL_VARIANTS 1
+#define SPR_GEN_THORIUM_WALL_LARGE 11
+#define SPR_GEN_THORIUM_WALL_LARGE_VARIANTS 1
+#define SPR_GEN_PHASE_WALL 15
+#define SPR_GEN_PHASE_WALL_VARIANTS 1
+#define SPR_GEN_PHASE_WALL_LARGE 16
+#define SPR_GEN_PHASE_WALL_LARGE_VARIANTS 1
+#define SPR_GEN_SURGE_WALL 20
+#define SPR_GEN_SURGE_WALL_VARIANTS 1
+#define SPR_GEN_SURGE_WALL_LARGE 21
+#define SPR_GEN_SURGE_WALL_LARGE_VARIANTS 1
+#define SPR_GEN_DOOR 25
+#define SPR_GEN_DOOR_VARIANTS 2
+#define SPR_GEN_DOOR_LARGE 27
+#define SPR_GEN_DOOR_LARGE_VARIANTS 2
+#define SPR_GEN_MENDER 35
+#define SPR_GEN_MENDER_VARIANTS 2
+#define SPR_GEN_MEND_PROJECTOR 37
+#define SPR_GEN_MEND_PROJECTOR_VARIANTS 2
+#define SPR_GEN_OVERDRIVE_PROJECTOR 45
+#define SPR_GEN_OVERDRIVE_PROJECTOR_VARIANTS 2
+#define SPR_GEN_FORCE_PROJECTOR 53
+#define SPR_GEN_FORCE_PROJECTOR_VARIANTS 2
+#define SPR_GEN_SHOCK_MINE 71
+#define SPR_GEN_SHOCK_MINE_VARIANTS 1
+#define SPR_GEN_CONTAINER 72
+#define SPR_GEN_CONTAINER_VARIANTS 1
+#define SPR_GEN_VAULT 76
+#define SPR_GEN_VAULT_VARIANTS 1
+#define SPR_GEN_UNLOADER 85
+#define SPR_GEN_UNLOADER_VARIANTS 17
+#define SPR_GEN_INVERTED_SORTER 102
+#define SPR_GEN_INVERTED_SORTER_VARIANTS 17
+#define SPR_GEN_KILN 119
+#define SPR_GEN_KILN_VARIANTS 2
+#define SPR_GEN_PULVERIZER 127
+#define SPR_GEN_PULVERIZER_VARIANTS 1
+#define SPR_GEN_SURGE_SMELTER 128
+#define SPR_GEN_SURGE_SMELTER_VARIANTS 2
+#define SPR_GEN_BLAST_MIXER 146
+#define SPR_GEN_BLAST_MIXER_VARIANTS 1
+#define SPR_GEN_INCINERATOR 150
+#define SPR_GEN_INCINERATOR_VARIANTS 1
+#define SPR_GEN_SILICON_CRUCIBLE 151
+#define SPR_GEN_SILICON_CRUCIBLE_VARIANTS 2
+#define SPR_GEN_SOLAR_PANEL 169
+#define SPR_GEN_SOLAR_PANEL_VARIANTS 1
+#define SPR_GEN_LARGE_SOLAR_PANEL 170
+#define SPR_GEN_LARGE_SOLAR_PANEL_VARIANTS 1
+#define SPR_GEN_BATTERY 179
+#define SPR_GEN_BATTERY_VARIANTS 2
+#define SPR_GEN_BATTERY_LARGE 181
+#define SPR_GEN_BATTERY_LARGE_VARIANTS 2
+#define SPR_GEN_POWER_NODE_LARGE 199
+#define SPR_GEN_POWER_NODE_LARGE_VARIANTS 1
+#define SPR_GEN_SURGE_TOWER 203
+#define SPR_GEN_SURGE_TOWER_VARIANTS 1
+#define SPR_GEN_RTG_GENERATOR 207
+#define SPR_GEN_RTG_GENERATOR_VARIANTS 2
+#define SPR_GENERIC 215
 /* spr_ui_icons: 16x16 masks (1 = icon) */
 #define SPR_UI_TURRET 0
 #define SPR_UI_PRODUCTION 1
@@ -57,14 +128,19 @@
 #define SPR_UI_LOCK 14
 #define SPR_UI_MENU 15
 #define SPR_UI_PAUSE 16
+#define SPR_UI_LIQUID 17
+#define SPR_UI_UNITS 18
+#define SPR_UI_EFFECT 19
 
 extern const uint16_t spr_palette[256];
-extern const uint8_t spr_floor[3][3][6][256];
+extern const uint8_t spr_floor[3][3][7][256];
 extern const uint8_t spr_rock[2][256];
 extern const uint8_t spr_conveyor[4][7][4][256];
+extern const uint8_t spr_ticonveyor[4][7][4][256];
+extern const uint8_t spr_generic[215][256];
 extern const uint8_t spr_router[256];
 extern const uint8_t spr_junction[256];
-extern const uint8_t spr_sorter[12][256];
+extern const uint8_t spr_sorter[17][256];
 extern const uint8_t spr_press[4][256];
 extern const uint8_t spr_wall_copper[256];
 extern const uint8_t spr_wall_copper_large[4][256];
@@ -81,7 +157,7 @@ extern const uint8_t spr_mixer[4][256];
 extern const uint8_t spr_compressor[2][4][256];
 extern const uint8_t spr_weaver[4][256];
 extern const uint8_t spr_core[9][256];
-extern const uint8_t spr_items[11][64];
+extern const uint8_t spr_items[16][64];
 extern const uint8_t spr_turret_base1[256];
 extern const uint8_t spr_turret_base2[4][256];
 extern const uint8_t spr_turret_base3[9][256];
@@ -99,9 +175,9 @@ extern const uint8_t spr_fx_hit[4][256];
 extern const uint8_t spr_rubble1[4][256];
 extern const uint8_t spr_rubble2[4][256];
 extern const uint8_t spr_rubble3[9][256];
-extern const uint8_t spr_ui_icons[17][256];
+extern const uint8_t spr_ui_icons[20][256];
 extern const uint8_t spr_logo[4][2048];
 extern const uint8_t spr_frames[4][576];
-extern const uint8_t spr_item_icons[11][256];
+extern const uint8_t spr_item_icons[16][256];
 
 #endif

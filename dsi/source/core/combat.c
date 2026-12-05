@@ -34,6 +34,8 @@ static int rnd(World *w, int n) { /* 0..n-1 */
     return (int)((w->rng >> 16) % (uint32_t)n);
 }
 
+static void lightning(World *w, int32_t x, int32_t y, int angle, int damage, int length, int hits, int pierce_cap);
+
 static int is_building(const Tile *t) {
     return t && t->block != BLOCK_AIR && t->block != BLOCK_ROCK && t->block != BLOCK_SPAWN;
 }
@@ -69,7 +71,7 @@ static int tile_cost(World *w, int x, int y) {
     Tile *t = world_tile(w, x, y);
     if (!t || t->block == BLOCK_ROCK) return -1;
     int cost = 1;
-    if (block_defs[t->block].solid) {
+    if (world_solid(w, x, y)) {
         /* enemy buildings can be walked "through" by destroying them */
         int ox, oy;
         world_origin(w, x, y, &ox, &oy);
@@ -572,11 +574,29 @@ static void bullet_update(World *w, Bullet *b) {
         return;
     }
     if (b->team == TEAM_CRUX) {
+        /* ForceProjector: the shield takes the bullet */
+        if (world_shield_absorb(w, b->x, b->y, bt->damage)) {
+            world_emit(EV_HIT, b->x, b->y, 0, 0);
+            b->alive = 0;
+            return;
+        }
         int tx = b->x / SUB_PER_TILE, ty = b->y / SUB_PER_TILE;
         Tile *t = world_tile(w, tx, ty);
-        if (is_building(t) &&
+        if (is_building(t) && t->block != BLOCK_SHOCK_MINE &&
             (!block_defs[t->block].under_bullets || (tx == b->aim_x && ty == b->aim_y))) {
             world_emit(EV_HIT, b->x, b->y, 0, 0);
+            /* Wall.collision: phase walls send bullets back (chanceDeflect
+             * 10 / damage), surge walls shoot lightning (5%) */
+            if ((t->block == BLOCK_PHASE_WALL || t->block == BLOCK_PHASE_WALL_LARGE) && bt->damage > 0 &&
+                rnd(w, bt->damage * 10) < 100) {
+                b->vx = -b->vx;
+                b->vy = -b->vy;
+                b->team = TEAM_SHARDED;
+                b->life = 0;
+                return;
+            }
+            if ((t->block == BLOCK_SURGE_WALL || t->block == BLOCK_SURGE_WALL_LARGE) && rnd(w, 100) < 5)
+                lightning(w, b->x, b->y, angle_to(b->x, b->y, b->x - b->vx, b->y - b->vy), 20, 17, HITS_GROUND | HITS_AIR, 0);
             world_damage_building(w, tx, ty, bt->damage);
             b->alive = 0;
         }
@@ -589,7 +609,7 @@ static void bullet_update(World *w, Bullet *b) {
 
 static int tile_walkable(World *w, int x, int y) {
     Tile *t = world_tile(w, x, y);
-    return t && t->block != BLOCK_ROCK && !block_defs[t->block].solid;
+    return t && t->block != BLOCK_ROCK && !world_solid(w, x, y);
 }
 
 static int32_t core_cx(World *w) { return w->core_x * SUB_PER_TILE + HALF_TILE; }
@@ -699,10 +719,10 @@ static void dagger_update(World *w, Unit *u) {
 /* SuicideAI walks to its target and blows up next to it; it does not walk
  * towards walls or conveyors (only blows up when it passes by them). */
 static int avoid_walking_to(const Tile *t) {
+    if (block_is_wall(t->block) || block_is_conveyor(t->block) || block_is_sorter(t->block)) return 1;
     switch (t->block) {
-        case BLOCK_WALL_COPPER: case BLOCK_WALL_COPPER_LARGE: case BLOCK_CONVEYOR:
-        case BLOCK_JUNCTION: case BLOCK_ROUTER: case BLOCK_SORTER: case BLOCK_BRIDGE:
-        case BLOCK_OVERFLOW_GATE: case BLOCK_UNDERFLOW_GATE:
+        case BLOCK_JUNCTION: case BLOCK_ROUTER: case BLOCK_BRIDGE:
+        case BLOCK_OVERFLOW_GATE: case BLOCK_UNDERFLOW_GATE: case BLOCK_SHOCK_MINE:
             return 1;
         default:
             return 0;
@@ -1157,6 +1177,24 @@ static void lightning(World *w, int32_t x, int32_t y, int angle, int damage, int
     }
 }
 
+/* ShockMine.unitOn(): an enemy on the mine sets off `tendrils` lightning
+ * bolts (and hurts it), then the mine waits `cooldown` ticks */
+void shock_mine_update(World *w, Tile *t, int x, int y) {
+    if (t->timer > 0) { t->timer--; return; }
+    int32_t cx = x * SUB_PER_TILE + HALF_TILE, cy = y * SUB_PER_TILE + HALF_TILE;
+    for (int i = PLAYER_UNIT + 1; i < MAX_UNITS; i++) {
+        Unit *u = &w->units[i];
+        if (!u->alive || u->team == TEAM_SHARDED || unit_defs[u->type].flying) continue;
+        if (u->x / SUB_PER_TILE != x || u->y / SUB_PER_TILE != y) continue;
+        for (int k = 0; k < SHOCK_MINE_TENDRILS; k++)
+            lightning(w, cx, cy, rnd(w, 256), SHOCK_MINE_DAMAGE, SHOCK_MINE_LENGTH, HITS_GROUND, 0);
+        world_damage_building(w, x, y, SHOCK_MINE_TILE_DAMAGE);
+        t = world_tile(w, x, y);
+        if (t->block == BLOCK_SHOCK_MINE) t->timer = SHOCK_MINE_COOLDOWN;
+        return;
+    }
+}
+
 /* one shot from the current barrel at angle rot + offset */
 static void turret_fire(World *w, Tile *t, const TurretDef *def, const TurretAmmo *ammo,
                         int32_t cx, int32_t cy, int32_t ax, int32_t ay, int offset) {
@@ -1347,7 +1385,7 @@ void turret_update(World *w, Tile *t, int x, int y) {
         if (!target && t->timer >= full && !t->slot_time[3]) return;
         eff = world_power_use(w, x, y, def->power);
     }
-    int step = ammo_reload(def, ammo) * eff / 100;
+    int step = ammo_reload(def, ammo) * eff / 100 * world_boost(w, x, y) / 100;
     t->timer = (uint16_t)(t->timer + step > full ? full : t->timer + step);
 
     int32_t ax = cx, ay = cy;

@@ -16,6 +16,8 @@ original, que usamos como base y referencia.
 
 ![Bloques de distribución, energía y la fundidora de silicio](docs/preview_blocks.png)
 
+![Los demás bloques de Serpulo: muros de titanio, plastanio, torio, fase y aleación, puertas, almacenes unidos al núcleo, descargador, cinta de titanio, horno, fundidora de aleación, crisol, paneles solares, baterías, RTG, reparadores y proyectores](docs/preview_serpulo.png)
+
 ![Las torretas nuevas en combate: rayos de Arc y Lancer, Salvo, Ripple, Fuse, Swarmer y Cyclone, y los taladros neumático y láser](docs/preview_turrets.png)
 
 *Vista previa generada en PC con el mismo código del mundo y de gráficos que usa la ROM (`make -C tests preview`).*
@@ -68,8 +70,27 @@ Lo que ya funciona:
   - **Swarmer**: misiles de pirotita teledirigidos con daño de área.
   - **Cyclone** (3x3): flak de plastanio contra aire y tierra, con fragmentos.
   Las de energía van más lentas si la red no da abasto. Los rayos se dibujan con sprites rotados.
-- Items: cobre, plomo, arena, carbón, grafito, silicio, titanio, torio, plastanio, tejido de fase y
-  pirotita. Cadenas de producción: carbón → prensa → grafito, carbón + arena + energía → silicio,
+- **Más bloques de Serpulo** (fase 1 de «todo Serpulo»), con los valores de `Blocks.java`:
+  - **Muros** de titanio, plastanio, torio, fase (desvía balas) y aleación (lanza rayos al recibir
+    golpes), cada uno en tamaño 1x1 y 2x2. **Puertas** (1x1 y 2x2): A sobre una la abre o la cierra;
+    abierta deja pasar a las unidades.
+  - **Contenedor** y **almacén** (`vault`): si tocan el núcleo, suman su capacidad a la de él; si no,
+    guardan sus propios items. **Descargador** (`unloader`): saca items (todos o el del filtro) de un
+    almacén o del núcleo. **Clasificador invertido** y **cinta de titanio** (más rápida).
+  - **Horno** (plomo + arena → metavidrio), **pulverizador** (chatarra → arena), **fundidora de
+    aleación** (cobre, plomo, titanio y silicio → aleación sobrecargada), **mezcladora explosiva**
+    (pirotita + esporas → compuesto explosivo), **crisol de silicio** e **incinerador**.
+  - **Panel solar** y **panel solar grande**, **batería** y **batería grande** (guardan lo que sobra y
+    lo dan cuando falta), **nodo de energía grande**, **torre de aleación** y **generador RTG** (torio
+    o tejido de fase).
+  - **Reparador** y **proyector reparador** (curan los edificios cercanos; el silicio o el tejido de
+    fase los potencia), **proyector de sobrecarga** (acelera lo que hay alrededor), **proyector de
+    fuerza** (escudo circular que absorbe balas hasta romperse) y **mina eléctrica**.
+  - Faltan (próximas fases): líquidos (bombas, tuberías, extractores, generadores de vapor, reactor,
+    Wave, Tsunami), fábricas de unidades, Spectre, Meltdown, Foreshadow y el resto de bloques.
+- Items: cobre, plomo, arena, carbón, grafito, silicio, titanio, torio, plastanio, tejido de fase,
+  pirotita, metavidrio, chatarra (vetas nuevas), esporas, compuesto explosivo y aleación sobrecargada.
+  Cadenas de producción: carbón → prensa → grafito, carbón + arena + energía → silicio,
   titanio → plastanio, torio + arena → tejido de fase y carbón + plomo + arena → pirotita.
 - **Combate**:
   - Oleadas cada 2 minutos (la primera a los 4). Qué sale, cuántos y con cuánto escudo sigue los grupos
@@ -103,7 +124,7 @@ Lo que ya funciona:
   - **Scatter**: alcance 220, recarga 18, ráfagas de 2 disparos (5 ticks entre ellos), imprecisión 17°,
     4 disparos por plomo, 40 de daño de área en radio 15. **Hail**: alcance 235, recarga 60, 2 disparos
     por grafito, 3 por silicio (recarga ×1,2, teledirigido) o 4 por pirotita, 33 de daño de área en radio
-    18,75. El metavidrio y la chatarra aún no existen.
+    18,75.
   - Cada bloque tiene la vida del original (cinta 45, cruce 30, taladro 160, Duo 250, núcleo 1100...).
     Si destruyen el núcleo, se acaba la partida.
   - Las unidades, las cabezas de las torretas y las balas giran con la **rotación por hardware** de la DS
@@ -113,6 +134,8 @@ Lo que ya funciona:
   `(600 + 50 × dureza)` ticks por item, divididos entre las casillas de mineral que cubre.
 - **Sprites originales de Mindustry** convertidos a la DS: suelos con 3 variantes, menas, rocas,
   cintas animadas, taladro con el rotor girando y el color del mineral, núcleo con el color del equipo e iconos de items.
+  Como ya no caben todos en la VRAM, los bloques poco comunes se copian a ranuras libres cuando
+  aparecen en pantalla (una caché que reutiliza la ranura menos usada).
 - **Guardar y cargar** en la tarjeta SD (o la flashcard), en `mindustry-dsi.sav` junto a la ROM:
   - Menú de pausa con START: continuar, rama de tecnología, llamar oleada, guardar, cargar, opciones y
     guardar y salir al menú.
@@ -140,7 +163,8 @@ Lo que ya funciona:
   - **Panel de bloques** (derecha), como el menú de construcción del original: arriba el bloque elegido
     (icono, nombre, costo con los iconos de los materiales, en rojo si el núcleo no tiene bastante, y
     la rotación o «Bloqueado»); debajo los bloques de la categoría en filas de 4 (los bloqueados,
-    oscuros) y, a su derecha, el botón de rotar y las 6 categorías en dos columnas.
+    oscuros) y, a su derecha, las 9 categorías del original en dos columnas (líquidos y unidades
+    aún vacías). El botón de rotar está junto a los de arriba a la izquierda.
   - Debajo del panel, lo que hay bajo el cursor (contenido, vida, energía), los mensajes y la nave (o lo
     que lleva, o los FPS).
 - **Rama de tecnología** (`SerpuloTechTree` del original, con los bloques de este port), dibujada como el
@@ -185,7 +209,8 @@ Lo que ya funciona:
 | L / R | Rotar |
 | X / Y | Bloque siguiente / anterior (pasa de una categoría a otra) |
 | SELECT | Cambiar el item del clasificador |
-| A sobre un clasificador | Configurarlo con el filtro elegido |
+| A sobre un clasificador o descargador | Configurarlo con el filtro elegido |
+| A sobre una puerta | Abrirla o cerrarla |
 | A (tras perder) | Nueva partida en otro mapa |
 | START | Pausa: rama de tecnología, llamar la oleada ahora, guardar, cargar, opciones, salir al menú |
 | Menús | Cruceta + A, o tocar; B vuelve. En las opciones, izquierda/derecha cambia el valor |

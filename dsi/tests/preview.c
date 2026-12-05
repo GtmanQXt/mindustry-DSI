@@ -138,7 +138,7 @@ static void render(int ox, int oy, const char *path) {
             Tile *t = world_tile(&w, ox / 16 + tx, oy / 16 + ty);
             if (!t || !t->item) continue;
             int px = tx * 16 + 8, py = ty * 16 + 8;
-            if (t->block == BLOCK_CONVEYOR) {
+            if (block_is_conveyor(t->block)) {
                 int off = t->progress * 16 / PROGRESS_MAX - 8;
                 px += dir_dx[t->rot] * off;
                 py += dir_dy[t->rot] * off;
@@ -313,19 +313,9 @@ static void bottom_screen(int cam_x, int cam_y, BlockId sel, int rotation, const
     int cat = block_category[sel];
     for (int c = 0; c < CAT_COUNT; c++) ICON(HUD_CAT_COL + (c % 2) * 2, HUD_CAT_ROW + (c / 2) * 2, GFX_TAB + c * 2 + (c == cat));
     ICON(HUD_ROTATE_COL, HUD_ROTATE_ROW, GFX_ROTATE);
-    /* the panel's blocks: same order as build_menu in main.c */
-    static const BlockId menu[] = {
-        BLOCK_DUO, BLOCK_SCATTER, BLOCK_SCORCH, BLOCK_HAIL, BLOCK_LANCER, BLOCK_ARC, BLOCK_PARALLAX,
-        BLOCK_SWARMER, BLOCK_SALVO, BLOCK_SEGMENT, BLOCK_FUSE, BLOCK_RIPPLE, BLOCK_CYCLONE,
-        BLOCK_DRILL, BLOCK_PNEUMATIC_DRILL, BLOCK_LASER_DRILL,
-        BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_SORTER,
-        BLOCK_BRIDGE, BLOCK_OVERFLOW_GATE, BLOCK_UNDERFLOW_GATE, BLOCK_COMBUSTION_GENERATOR,
-        BLOCK_POWER_NODE, BLOCK_WALL_COPPER, BLOCK_WALL_COPPER_LARGE, BLOCK_GRAPHITE_PRESS,
-        BLOCK_SILICON_SMELTER, BLOCK_PLASTANIUM_COMPRESSOR, BLOCK_PHASE_WEAVER, BLOCK_PYRATITE_MIXER,
-    };
     int sl = 0, sel_col = -1, sel_row = 0;
-    for (int i = 0; i < (int)(sizeof(menu) / sizeof(menu[0])) && sl < ICON_SLOTS; i++) {
-        BlockId b = menu[i];
+    for (int i = 0; i < (int)(sizeof(build_menu) / sizeof(build_menu[0])) && sl < ICON_SLOTS; i++) {
+        BlockId b = build_menu[i];
         if (block_category[b] != cat) continue;
         int col = ICON_COL + (sl % ICON_COLS) * ICON_PITCH, row = ICON_ROW + (sl / ICON_COLS) * ICON_PITCH;
         ICON(col, row, gfx_icon(b, b == sel ? ICON_SELECTED : w.unlocked[b] ? ICON_NORMAL : ICON_LOCKED));
@@ -739,6 +729,108 @@ static void turrets_scene(void) {
     render(0, 0, "preview_turrets.ppm");
 }
 
+/* Serpulo's other blocks: walls, doors, storage linked to the core, an
+ * unloader, crafters, solar panels, batteries, an RTG, menders, overdrive
+ * and force projectors, shock mines, enemies on the way. */
+static void serpulo_scene(void) {
+    memset(&w, 0, sizeof(w));
+    w.core_x = 3; w.core_y = 8;
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++) {
+            Tile *t = world_tile(&w, 3 + dx, 8 + dy);
+            t->block = BLOCK_CORE;
+            t->part = (uint8_t)((dy + 1) * 3 + dx + 1);
+        }
+    world_tile(&w, 2, 7)->health = block_defs[BLOCK_CORE].health;
+    for (int y = 0; y < WORLD_H; y++)
+        for (int x = 0; x < WORLD_W; x++)
+            world_tile(&w, x, y)->floor = (uint8_t)((x * 5 + y * 3) % 13 == 0 ? FLOOR_DARKSAND : FLOOR_STONE);
+    for (int y = 15; y < 18; y++)
+        for (int x = 18; x < 24; x++) world_tile(&w, x, y)->ore = ORE_SCRAP;
+    w.wave_timer = 1 << 30;
+    w.flow_dirty = 1;
+    w.mine_x = w.mine_y = -1;
+    w.respawn_timer = 0xffff;
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 3000;
+    /* storage touching the core, an unloader taking silicon out of it */
+    world_place(&w, BLOCK_VAULT, 5, 7, 0);
+    world_place(&w, BLOCK_CONTAINER, 2, 10, 0);
+    world_place(&w, BLOCK_UNLOADER, 8, 8, 0);
+    world_configure(&w, 8, 8, ITEM_SILICON);
+    for (int x = 9; x < 12; x++) world_place(&w, BLOCK_TITANIUM_CONVEYOR, x, 8, 0);
+    world_place(&w, BLOCK_INVERTED_SORTER, 12, 8, 0);
+    world_configure(&w, 12, 8, ITEM_COPPER);
+    world_place(&w, BLOCK_TITANIUM_CONVEYOR, 13, 8, 0);
+    world_place(&w, BLOCK_INCINERATOR, 14, 8, 0);
+    /* power: solar panels, batteries, an RTG, nodes */
+    world_place(&w, BLOCK_LARGE_SOLAR_PANEL, 0, 0, 0);
+    world_place(&w, BLOCK_LARGE_SOLAR_PANEL, 3, 0, 0);
+    for (int x = 6; x < 10; x++) world_place(&w, BLOCK_SOLAR_PANEL, x, 0, 0);
+    world_place(&w, BLOCK_BATTERY, 6, 1, 0);
+    world_place(&w, BLOCK_BATTERY, 7, 1, 0);
+    world_place(&w, BLOCK_BATTERY_LARGE, 8, 1, 0);
+    world_place(&w, BLOCK_RTG_GENERATOR, 11, 0, 0);
+    world_place(&w, BLOCK_POWER_NODE_LARGE, 0, 3, 0);
+    world_place(&w, BLOCK_SURGE_TOWER, 13, 3, 0);
+    /* crafters, fed by hand below */
+    world_place(&w, BLOCK_KILN, 13, 0, 0);
+    world_place(&w, BLOCK_SURGE_SMELTER, 15, 0, 0);
+    world_place(&w, BLOCK_SILICON_CRUCIBLE, 18, 0, 0);
+    world_place(&w, BLOCK_BLAST_MIXER, 21, 0, 0);
+    world_place(&w, BLOCK_PULVERIZER, 21, 2, 0);
+    /* projectors */
+    world_place(&w, BLOCK_MENDER, 9, 5, 0);
+    world_place(&w, BLOCK_MEND_PROJECTOR, 10, 4, 0);
+    world_place(&w, BLOCK_OVERDRIVE_PROJECTOR, 15, 4, 0);
+    world_place(&w, BLOCK_FORCE_PROJECTOR, 17, 7, 0);
+    /* walls and doors in front, shock mines beyond */
+    static const BlockId walls[] = {
+        BLOCK_TITANIUM_WALL_LARGE, BLOCK_PLASTANIUM_WALL_LARGE, BLOCK_THORIUM_WALL_LARGE,
+        BLOCK_PHASE_WALL_LARGE, BLOCK_SURGE_WALL_LARGE,
+    };
+    for (int i = 0; i < 5; i++) world_place(&w, walls[i], 20, 4 + i * 2, 0);
+    world_place(&w, BLOCK_DOOR_LARGE, 20, 14, 0);
+    world_place(&w, BLOCK_TITANIUM_WALL, 19, 12, 0);
+    world_place(&w, BLOCK_PLASTANIUM_WALL, 19, 13, 0);
+    world_place(&w, BLOCK_THORIUM_WALL, 18, 12, 0);
+    world_place(&w, BLOCK_PHASE_WALL, 18, 13, 0);
+    world_place(&w, BLOCK_SURGE_WALL, 17, 12, 0);
+    world_place(&w, BLOCK_DOOR, 17, 13, 0);
+    world_toggle_door(&w, 17, 13);
+    for (int y = 4; y < 16; y += 3) world_place(&w, BLOCK_SHOCK_MINE, 22, y, 0);
+    /* enemies */
+    static const int8_t pos[][3] = { {23, 6, UNIT_DAGGER}, {23, 10, UNIT_DAGGER}, {22, 13, UNIT_CRAWLER} };
+    for (int i = 0; i < 3; i++) {
+        Unit *u = &w.units[PLAYER_UNIT + 1 + i];
+        memset(u, 0, sizeof(*u));
+        u->alive = 1; u->team = TEAM_CRUX; u->health = 30000;
+        u->type = (uint8_t)pos[i][2];
+        u->x = pos[i][0] * SUB_PER_TILE + 128;
+        u->y = pos[i][1] * SUB_PER_TILE + 128;
+        u->angle = 128;
+        u->target_x = u->target_y = u->target_unit = -1;
+    }
+    /* a damaged wall for the menders */
+    world_tile(&w, 20, 4)->health /= 2;
+    nrubble = 0;
+    memset(pfx, 0, sizeof(pfx));
+    memset(pbeam, 0, sizeof(pbeam));
+    for (int i = 0; i < 200; i++) {
+        for (int y = 0; y < 18; y++)
+            for (int x = 0; x < 24; x++) {
+                Tile *t = world_tile(&w, x, y);
+                const CrafterDef *c = t->part == 0 ? crafter_def(t->block) : 0;
+                if (c)
+                    for (int k = 0; k < CRAFTER_INPUTS; k++)
+                        if (c->in_item[k]) t->slot_item[k] = (uint8_t)(c->in_amount[k] * 2);
+                if (t->block == BLOCK_RTG_GENERATOR && t->part == 0) t->slot_item[0] = 5;
+            }
+        world_update(&w);
+        fx_step();
+    }
+    render(0, 0, "preview_serpulo.ppm");
+}
+
 int main(void) {
     world_generate(&w, 0x4d494e44u);
     gfx_palette(pal);
@@ -860,6 +952,7 @@ int main(void) {
     printf("%d, vida del nucleo: %d\n", nb, world_core_health(&w));
     blocks_scene();
     turrets_scene();
+    serpulo_scene();
     printf("preview.ppm y preview_blocks.ppm escritos; nucleo: cobre %u, plomo %u, grafito %u\n",
            (unsigned)w.core_items[ITEM_COPPER], (unsigned)w.core_items[ITEM_LEAD],
            (unsigned)w.core_items[ITEM_GRAPHITE]);

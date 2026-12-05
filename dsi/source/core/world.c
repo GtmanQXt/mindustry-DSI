@@ -218,8 +218,37 @@ static int bridge_slot_free(const World *w) {
 static int is_power_block(int block) {
     const TurretDef *td = turret_def(block);
     const DrillDef *dd = drill_def(block);
-    return block == BLOCK_COMBUSTION_GENERATOR || block == BLOCK_POWER_NODE ||
-           block == BLOCK_SILICON_SMELTER || crafter_def(block) || (td && td->power) || (dd && dd->power);
+    return block == BLOCK_COMBUSTION_GENERATOR || block == BLOCK_RTG_GENERATOR || node_def(block) ||
+           block == BLOCK_SILICON_SMELTER || crafter_def(block) || (td && td->power) || (dd && dd->power) ||
+           power_production(block) || battery_capacity(block) || block_power_use(block) || mend_def(block);
+}
+
+static int storage_slot_free(const World *w) {
+    for (int i = 0; i < MAX_STORAGE; i++)
+        if (!w->storages[i].used) return i;
+    return -1;
+}
+
+/* StorageBlock.linkedCore: a storage block touching the core is part of it */
+static int storage_linked(const World *w, int x, int y) {
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    int size = block_defs[w->tiles[oy * WORLD_W + ox].block].size;
+    int cx0 = w->core_x - 1, cy0 = w->core_y - 1;
+    /* touching: the squares are adjacent (not only by a corner) */
+    int sx = ox + size > cx0 && ox < cx0 + CORE_SIZE, sy = oy + size > cy0 && oy < cy0 + CORE_SIZE;
+    return (sy && (ox + size == cx0 || ox == cx0 + CORE_SIZE)) || (sx && (oy + size == cy0 || oy == cy0 + CORE_SIZE));
+}
+
+uint32_t world_core_capacity(const World *w) {
+    uint32_t cap = CORE_CAPACITY;
+    for (int y = w->core_y - 4; y <= w->core_y + 4; y++)
+        for (int x = w->core_x - 4; x <= w->core_x + 4; x++) {
+            const Tile *t = world_tile_c(w, x, y);
+            if (t && t->part == 0 && storage_capacity(t->block) && storage_linked(w, x, y))
+                cap += (uint32_t)storage_capacity(t->block);
+        }
+    return cap;
 }
 
 /* the bridge `k` tiles away from (x,y) in direction d, or NULL */
@@ -264,6 +293,7 @@ BuildResult world_can_place(const World *w, BlockId block, int x, int y) {
     for (int i = 0; i < ITEM_COUNT; i++)
         if (w->core_items[i] < block_defs[block].cost[i]) return BUILD_NO_RESOURCES;
     if (block == BLOCK_BRIDGE && bridge_slot_free(w) < 0) return BUILD_LIMIT;
+    if (storage_capacity(block) && storage_slot_free(w) < 0) return BUILD_LIMIT;
     return BUILD_OK;
 }
 
@@ -305,6 +335,12 @@ BuildResult world_place(World *w, BlockId block, int x, int y, int rot) {
         o->item = (uint8_t)world_drill_ore_tier(w, x, y, size, drill_def(block)->tier, &count);
         o->aux = (uint8_t)count;
     }
+    if (storage_capacity(block)) {
+        int slot = storage_slot_free(w);
+        memset(&w->storages[slot], 0, sizeof(StorageBuffer));
+        w->storages[slot].used = 1;
+        o->timer = (uint16_t)slot;
+    }
     return BUILD_OK;
 }
 
@@ -313,6 +349,10 @@ static void clear_block(World *w, int x, int y) {
     int ox, oy, size = block_defs[t->block].size;
     world_origin(w, x, y, &ox, &oy);
     if (t->block == BLOCK_BRIDGE && t->timer < MAX_BRIDGES) w->bridges[t->timer].used = 0;
+    if (storage_capacity(t->block)) {
+        Tile *o = world_tile(w, ox, oy);
+        if (o->timer < MAX_STORAGE) w->storages[o->timer].used = 0;
+    }
     if (is_power_block(t->block)) w->power_dirty = 1;
     for (int dy = 0; dy < size; dy++)
         for (int dx = 0; dx < size; dx++) {
@@ -332,11 +372,12 @@ BuildResult world_remove(World *w, int x, int y) {
     if (!block_defs[t->block].buildable) return BUILD_NOT_BUILDABLE;
     BlockId block = (BlockId)t->block;
     /* deconstructRefundMultiplier = 0.5 in the original */
+    clear_block(w, x, y);
+    uint32_t cap = world_core_capacity(w);
     for (int i = 0; i < ITEM_COUNT; i++) {
         uint32_t v = w->core_items[i] + block_defs[block].cost[i] / 2;
-        w->core_items[i] = v > CORE_CAPACITY ? CORE_CAPACITY : v;
+        w->core_items[i] = v > cap ? cap : v;
     }
-    clear_block(w, x, y);
     return BUILD_OK;
 }
 
@@ -396,16 +437,42 @@ void world_rotate(World *w, int x, int y, int rot) {
 
 void world_configure(World *w, int x, int y, ItemId item) {
     Tile *t = world_tile(w, x, y);
-    if (t && t->block == BLOCK_SORTER && item < ITEM_COUNT) t->aux = (uint8_t)item;
+    if (t && (block_is_sorter(t->block) || t->block == BLOCK_UNLOADER) && item < ITEM_COUNT) t->aux = (uint8_t)item;
+}
+
+int world_door_open(const World *w, int x, int y) {
+    const Tile *t = world_tile_c(w, x, y);
+    if (!t || !block_is_door(t->block)) return 0;
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    return w->tiles[oy * WORLD_W + ox].aux;
+}
+
+int world_toggle_door(World *w, int x, int y) {
+    Tile *t = world_tile(w, x, y);
+    if (!t || !block_is_door(t->block)) return 0;
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    Tile *o = world_tile(w, ox, oy);
+    o->aux = !o->aux;
+    w->flow_dirty = 1;
+    return 1;
+}
+
+int world_solid(const World *w, int x, int y) {
+    const Tile *t = world_tile_c(w, x, y);
+    if (!t) return 1;
+    if (block_is_door(t->block)) return !world_door_open(w, x, y);
+    return block_defs[t->block].solid;
 }
 
 static int outputs_items(int block) {
     if (drill_def(block) || crafter_def(block)) return 1;
     switch (block) {
-        case BLOCK_CONVEYOR: case BLOCK_JUNCTION: case BLOCK_ROUTER:
-        case BLOCK_SORTER: case BLOCK_DRILL: case BLOCK_GRAPHITE_PRESS:
+        case BLOCK_CONVEYOR: case BLOCK_TITANIUM_CONVEYOR: case BLOCK_JUNCTION: case BLOCK_ROUTER:
+        case BLOCK_SORTER: case BLOCK_INVERTED_SORTER: case BLOCK_DRILL: case BLOCK_GRAPHITE_PRESS:
         case BLOCK_BRIDGE: case BLOCK_OVERFLOW_GATE: case BLOCK_UNDERFLOW_GATE:
-        case BLOCK_SILICON_SMELTER:
+        case BLOCK_SILICON_SMELTER: case BLOCK_UNLOADER:
             return 1;
         default:
             return 0;
@@ -419,7 +486,7 @@ static int conveyor_blends(World *w, int x, int y, int rot, int i) {
     int nx = x + dir_dx[d], ny = y + dir_dy[d];
     Tile *o = world_tile(w, nx, ny);
     if (!o) return 0;
-    if (o->block == BLOCK_CONVEYOR)   /* only if it points at us */
+    if (block_is_conveyor(o->block))   /* only if it points at us */
         return nx + dir_dx[o->rot] == x && ny + dir_dy[o->rot] == y;
     return outputs_items(o->block);
 }
@@ -427,7 +494,7 @@ static int conveyor_blends(World *w, int x, int y, int rot, int i) {
 int world_conveyor_blend(World *w, int x, int y, int *flip) {
     Tile *t = world_tile(w, x, y);
     *flip = 0;
-    if (!t || t->block != BLOCK_CONVEYOR) return 0;
+    if (!t || !block_is_conveyor(t->block)) return 0;
     int right = conveyor_blends(w, x, y, t->rot, 1);
     int back  = conveyor_blends(w, x, y, t->rot, 2);
     int left  = conveyor_blends(w, x, y, t->rot, 3);
@@ -564,12 +631,13 @@ static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit,
 
 /* Block.instantTransfer: items cannot jump between two of these at once */
 static int is_instant(int block) {
-    return block == BLOCK_SORTER || block == BLOCK_OVERFLOW_GATE || block == BLOCK_UNDERFLOW_GATE;
+    return block_is_sorter(block) || block == BLOCK_OVERFLOW_GATE || block == BLOCK_UNDERFLOW_GATE;
 }
 
+/* Sorter: the filter item goes on (the inverted sorter: every other item) */
 static int sorter_accept(World *w, Tile *t, int x, int y, int dir, ItemId item,
                          int commit, int from_sorter) {
-    if (item == t->aux) {
+    if ((item == t->aux) != (t->block == BLOCK_INVERTED_SORTER)) {
         int nx = x + dir_dx[dir], ny = y + dir_dy[dir];
         Tile *n = world_tile(w, nx, ny);
         if (!n || (from_sorter && is_instant(n->block))) return 0;
@@ -671,18 +739,48 @@ static int bridge_accept(World *w, Tile *t, int x, int y, int dir, ItemId item, 
     return 1;
 }
 
+static int graph_of(World *w, int x, int y);
+
 static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit, int from_sorter) {
     Tile *t = world_tile(w, x, y);
     if (!t) return 0;
     switch (t->block) {
         case BLOCK_CORE:
-            if (w->core_items[item] >= CORE_CAPACITY) return 0;
+        core:
+            if (w->core_items[item] >= world_core_capacity(w)) return 0;
             if (commit) {
                 w->core_items[item]++;
                 w->items_unlocked[item] = 1;
             }
             return 1;
+        case BLOCK_CONTAINER:
+        case BLOCK_VAULT: {
+            if (storage_linked(w, x, y)) goto core;
+            int ox, oy;
+            world_origin(w, x, y, &ox, &oy);
+            Tile *o = world_tile(w, ox, oy);
+            if (o->timer >= MAX_STORAGE) return 0;
+            uint16_t *n = &w->storages[o->timer].items[item];
+            if (*n >= storage_capacity(t->block)) return 0;
+            if (commit) (*n)++;
+            return 1;
+        }
+        case BLOCK_INCINERATOR:
+            /* Incinerator: burns everything while it has power */
+            return graph_of(w, x, y) && w->power_sat[graph_of(w, x, y)] > 0;
+        case BLOCK_RTG_GENERATOR: {
+            /* ConsumeItemRadioactive: thorium and phase fabric */
+            if (item != ITEM_THORIUM && item != ITEM_PHASE_FABRIC) return 0;
+            int ox, oy;
+            world_origin(w, x, y, &ox, &oy);
+            Tile *o = world_tile(w, ox, oy);
+            uint8_t *n = &o->slot_item[item == ITEM_THORIUM ? 0 : 1];
+            if (o->slot_item[0] + o->slot_item[1] >= GENERATOR_CAPACITY) return 0;
+            if (commit) (*n)++;
+            return 1;
+        }
         case BLOCK_CONVEYOR:
+        case BLOCK_TITANIUM_CONVEYOR:
             /* cannot be fed from the tile it points at */
             if (t->item != ITEM_NONE || t->rot == DIR_OPPOSITE(dir)) return 0;
             if (commit) { t->item = (uint8_t)item; t->progress = 0; }
@@ -705,6 +803,7 @@ static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit,
             return 1;
         }
         case BLOCK_SORTER:
+        case BLOCK_INVERTED_SORTER:
             return sorter_accept(w, t, x, y, dir, item, commit, from_sorter);
         case BLOCK_OVERFLOW_GATE:
             return gate_accept(w, t, x, y, dir, item, commit, from_sorter, 0);
@@ -740,13 +839,23 @@ static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit,
             Tile *o = world_tile(w, ox, oy);
             const CrafterDef *c = crafter_def(t->block);
             if (c) {
-                for (int i = 0; i < 3; i++)
+                for (int i = 0; i < CRAFTER_INPUTS; i++)
                     if (c->in_amount[i] && c->in_item[i] == item) {
                         if (o->slot_item[i] >= c->capacity) return 0;
                         if (commit) o->slot_item[i]++;
                         return 1;
                     }
                 return 0;
+            }
+            /* boost items of menders and projectors (silicon, phase fabric) */
+            const MendDef *m = mend_def(t->block);
+            ItemId boost = m ? (ItemId)m->boost_item
+                         : t->block == BLOCK_OVERDRIVE_PROJECTOR || t->block == BLOCK_FORCE_PROJECTOR ? ITEM_PHASE_FABRIC
+                         : ITEM_NONE;
+            if (boost != ITEM_NONE) {
+                if (item != boost || o->item >= 10) return 0;
+                if (commit) o->item++;
+                return 1;
             }
             if (turret_def(t->block)) return turret_accept(o, item, commit);
             return 0;
@@ -782,7 +891,7 @@ static int dump_around(World *w, int x, int y, int size, uint8_t *rr, ItemId ite
 static void conveyor_update(World *w, Tile *t, int x, int y) {
     if (t->item == ITEM_NONE) return;
     if (t->progress < PROGRESS_MAX) {
-        int p = t->progress + CONVEYOR_SPEED;
+        int p = t->progress + (t->block == BLOCK_TITANIUM_CONVEYOR ? TITANIUM_CONVEYOR_SPEED : CONVEYOR_SPEED);
         t->progress = (uint8_t)(p > PROGRESS_MAX ? PROGRESS_MAX : p);
         return;
     }
@@ -820,6 +929,20 @@ static void junction_update(World *w, Tile *t, int x, int y) {
  * drill; every getDrillTime() units one item is mined, up to itemCapacity. */
 static int power_use(World *w, int x, int y, int amount);
 
+/* OverdriveProjector: extra speed of each tile in % (0 = none), worked
+ * out every BOOST_SCAN ticks; force projectors are listed at the same time */
+#define BOOST_SCAN 30
+#define MAX_SHIELDS 16
+static uint8_t boost_map[WORLD_W * WORLD_H];
+static int16_t shields[MAX_SHIELDS];
+static int shield_count;
+
+int world_boost(const World *w, int x, int y) {
+    (void)w;
+    if (x < 0 || y < 0 || x >= WORLD_W || y >= WORLD_H) return 100;
+    return 100 + boost_map[y * WORLD_W + x];
+}
+
 static void drill_update(World *w, Tile *t, int x, int y) {
     ItemId drop = (ItemId)t->item;
     if (drop == ITEM_NONE) return;
@@ -828,11 +951,11 @@ static void drill_update(World *w, Tile *t, int x, int y) {
     if (t->progress < DRILL_CAPACITY) {
         if (d->power) {
             /* the laser drill: progress x100, slowed down by its power */
-            int sat = power_use(w, x, y, d->power);
+            int sat = power_use(w, x, y, d->power) * world_boost(w, x, y) / 100;
             t->timer = (uint16_t)(t->timer + t->aux * sat);
             delay *= 100;
         } else {
-            t->timer = (uint16_t)(t->timer + t->aux);
+            t->timer = (uint16_t)(t->timer + t->aux * world_boost(w, x, y) / 100);
         }
         if (t->timer >= delay) {
             t->timer = (uint16_t)(t->timer - delay);
@@ -843,28 +966,28 @@ static void drill_update(World *w, Tile *t, int x, int y) {
         t->progress--;
 }
 
-/* GenericCrafter (pyratite mixer, plastanium compressor, phase weaver):
- * inputs in slot_item[0..2], output in slot_item[3], timer = progress x100 */
+/* GenericCrafter: inputs in slot_item[0..3], output in `item`, timer =
+ * progress x100 */
 static int crafter_can_craft(const Tile *t) {
     const CrafterDef *c = crafter_def(t->block);
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < CRAFTER_INPUTS; i++)
         if (t->slot_item[i] < c->in_amount[i]) return 0;
-    return t->slot_item[3] < c->capacity;
+    return t->item + c->out_amount <= c->capacity;
 }
 
 static void crafter_update(World *w, Tile *t, int x, int y) {
     const CrafterDef *c = crafter_def(t->block);
     if (crafter_can_craft(t)) {
         int sat = power_use(w, x, y, c->power);
-        t->timer = (uint16_t)(t->timer + sat);
+        t->timer = (uint16_t)(t->timer + sat * world_boost(w, x, y) / 100);
         if (t->timer >= c->craft_time * 100) {
             t->timer = 0;
-            for (int i = 0; i < 3; i++) t->slot_item[i] = (uint8_t)(t->slot_item[i] - c->in_amount[i]);
-            t->slot_item[3]++;
+            for (int i = 0; i < CRAFTER_INPUTS; i++) t->slot_item[i] = (uint8_t)(t->slot_item[i] - c->in_amount[i]);
+            t->item = (uint8_t)(t->item + c->out_amount);
         }
     }
-    if (t->slot_item[3] > 0 && dump_around(w, x, y, block_defs[t->block].size, &t->rot, (ItemId)c->out_item))
-        t->slot_item[3]--;
+    if (t->item > 0 && dump_around(w, x, y, block_defs[t->block].size, &t->rot, (ItemId)c->out_item))
+        t->item--;
 }
 
 /* GenericCrafter (graphite press): 2 coal -> 1 graphite every 90 ticks. */
@@ -953,11 +1076,11 @@ static int origin_index(World *w, int x, int y) {
 
 /* PowerNode.overlaps(): the laser circle around the node touches the
  * building's square. Half-tile units. */
-static int node_reaches(int nx, int ny, int ox, int oy, int size) {
-    int cx = 2 * nx + 1, cy = 2 * ny + 1;
+static int node_reaches(int nx, int ny, int nsize, int range, int ox, int oy, int size) {
+    int cx = 2 * nx + nsize, cy = 2 * ny + nsize;
     int px = cx < 2 * ox ? 2 * ox : cx > 2 * (ox + size) ? 2 * (ox + size) : cx;
     int py = cy < 2 * oy ? 2 * oy : cy > 2 * (oy + size) ? 2 * (oy + size) : cy;
-    int r = 2 * NODE_LASER_RANGE;
+    int r = 2 * range + nsize - 1;
     return (px - cx) * (px - cx) + (py - cy) * (py - cy) <= r * r;
 }
 
@@ -976,17 +1099,18 @@ static void power_rebuild(World *w) {
                 Tile *n = world_tile(w, x + dir_dx[d], y + dir_dy[d]);
                 if (n && is_power_block(n->block)) uf_union(me, origin_index(w, x + dir_dx[d], y + dir_dy[d]));
             }
-            if (t->block != BLOCK_POWER_NODE) continue;
+            const NodeDef *nd = node_def(t->block);
+            if (!nd || t->part != 0) continue;
             /* laser links: rings of growing distance, closest first */
-            int links = 0;
-            for (int r = 1; r <= NODE_LASER_RANGE + 2 && links < NODE_MAX_LINKS; r++)
-                for (int dy = -r; dy <= r && links < NODE_MAX_LINKS; dy++)
-                    for (int dx = -r; dx <= r && links < NODE_MAX_LINKS; dx++) {
-                        if (dx > -r && dx < r && dy > -r && dy < r) continue;   /* ring only */
+            int links = 0, nsize = block_defs[t->block].size;
+            for (int r = 1; r <= nd->range + 3 && links < nd->links; r++)
+                for (int dy = -r; dy <= r + nsize - 1 && links < nd->links; dy++)
+                    for (int dx = -r; dx <= r + nsize - 1 && links < nd->links; dx++) {
+                        if (dx > -r && dx < r + nsize - 1 && dy > -r && dy < r + nsize - 1) continue;   /* ring only */
                         Tile *o = world_tile(w, x + dx, y + dy);
                         if (!o || !is_power_block(o->block) || o->part != 0) continue;
                         int size = block_defs[o->block].size;
-                        if (!node_reaches(x, y, x + dx, y + dy, size)) continue;
+                        if (!node_reaches(x, y, nsize, nd->range, x + dx, y + dy, size)) continue;
                         uf_union(me, (y + dy) * WORLD_W + x + dx);
                         links++;
                     }
@@ -1078,13 +1202,252 @@ int world_smelter_working(const World *w, int x, int y) {
     return g && w->power_sat[g] > 0;
 }
 
-/* PowerGraph.update(): satisfaction = produced / needed, at most 1 */
+/* Batteries of this tick (origin indices), and per graph what they hold
+ * and can hold (hundredths) */
+#define MAX_BATTERIES 128
+static int16_t battery_at[MAX_BATTERIES];
+static int battery_count;
+static uint64_t battery_stored[MAX_POWER_GRAPHS + 1], battery_cap[MAX_POWER_GRAPHS + 1];
+
+static void battery_update(World *w, Tile *t, int x, int y) {
+    int g = graph_of(w, x, y);
+    if (!g || battery_count >= MAX_BATTERIES) return;
+    battery_at[battery_count++] = (int16_t)(y * WORLD_W + x);
+    battery_stored[g] += (uint64_t)t->timer * 100;
+    battery_cap[g] += (uint64_t)battery_capacity(t->block) * 100;
+}
+
+/* PowerGraph.update(): satisfaction = produced / needed, at most 1; the
+ * surplus charges the batteries, a shortage drains them (all of a graph's
+ * batteries share the charge in proportion to their capacity) */
 static void power_settle(World *w) {
     for (int g = 1; g <= MAX_POWER_GRAPHS; g++) {
         uint32_t need = power_needed[g], made = power_made[g];
-        w->power_sat[g] = (uint8_t)(need == 0 ? 100 : made >= need ? 100 : made * 100 / need);
+        uint64_t stored = battery_stored[g];
+        if (made >= need) {
+            w->power_sat[g] = 100;
+            stored += made - need;
+            if (stored > battery_cap[g]) stored = battery_cap[g];
+        } else {
+            uint64_t taken = need - made < stored ? need - made : stored;
+            stored -= taken;
+            w->power_sat[g] = (uint8_t)((made + taken) * 100 / need);
+        }
+        battery_stored[g] = stored;
     }
     w->power_sat[0] = 0;
+    for (int i = 0; i < battery_count; i++) {
+        Tile *t = &w->tiles[battery_at[i]];
+        int g = w->power_graph[battery_at[i]];
+        if (!battery_cap[g]) continue;
+        t->timer = (uint16_t)(battery_stored[g] * (uint64_t)battery_capacity(t->block) / battery_cap[g]);
+    }
+}
+
+int world_battery_percent(const World *w, int x, int y) {
+    const Tile *t = world_tile_c(w, x, y);
+    if (!t || !battery_capacity(t->block)) return -1;
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    return w->tiles[oy * WORLD_W + ox].timer * 100 / battery_capacity(t->block);
+}
+
+/* ConsumeGenerator with ConsumeItemRadioactive (RTG): thorium lasts 14 s at
+ * full power, phase fabric 15 times longer at 60% */
+static void rtg_update(World *w, Tile *t, int x, int y) {
+    if (t->timer == 0) {
+        if (t->slot_item[0]) { t->slot_item[0]--; t->timer = RTG_THORIUM_TIME; t->slot_time[0] = 100; }
+        else if (t->slot_item[1]) { t->slot_item[1]--; t->timer = RTG_PHASE_TIME; t->slot_time[0] = 60; }
+    }
+    if (t->timer > 0) {
+        t->timer--;
+        power_made[graph_of(w, x, y)] += RTG_POWER * t->slot_time[0] / 100;
+    }
+}
+
+int world_rtg_working(const World *w, int x, int y) {
+    const Tile *t = world_tile_c(w, x, y);
+    if (!t || t->block != BLOCK_RTG_GENERATOR) return 0;
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    return w->tiles[oy * WORLD_W + ox].timer > 0;
+}
+
+/* the boost item of menders and projectors: one used every BOOST_USE_TIME
+ * ticks of work; returns whether it is boosted */
+static int use_boost(Tile *t, int working, int use_time) {
+    if (!t->item) return 0;
+    if (working && (++t->slot_time[0] >= 4)) {
+        t->slot_time[0] = 0;
+        if (++t->progress >= use_time / 4) { t->progress = 0; t->item--; }
+    }
+    return 1;
+}
+
+/* MendProjector.updateTile(): charge with power; when full, heal every
+ * building whose centre is in range */
+static void mender_update(World *w, Tile *t, int x, int y) {
+    const MendDef *m = mend_def(t->block);
+    int sat = power_use(w, x, y, m->power) * world_boost(w, x, y) / 100;
+    int boosted = use_boost(t, sat > 0, BOOST_USE_TIME);
+    t->timer = (uint16_t)(t->timer + sat);
+    if (t->timer < m->reload * 100) return;
+    t->timer = 0;
+    int size = block_defs[t->block].size;
+    int32_t cx = x * SUB_PER_TILE + size * SUB_PER_TILE / 2, cy = y * SUB_PER_TILE + size * SUB_PER_TILE / 2;
+    int32_t r = m->range + (boosted ? m->boost_range : 0);
+    int pct = m->heal_percent + (boosted ? m->boost_percent : 0);
+    int tiles = r / SUB_PER_TILE + MAX_BLOCK_SIZE;
+    for (int ty = y - tiles; ty <= y + tiles; ty++)
+        for (int tx = x - tiles; tx <= x + tiles; tx++) {
+            Tile *o = world_tile(w, tx, ty);
+            if (!o || o->part != 0 || o->block == BLOCK_AIR || o->block == BLOCK_ROCK) continue;
+            int max = block_defs[o->block].health;
+            if (!max || o->health >= max) continue;
+            int bs = block_defs[o->block].size;
+            int32_t dx = tx * SUB_PER_TILE + bs * SUB_PER_TILE / 2 - cx, dy = ty * SUB_PER_TILE + bs * SUB_PER_TILE / 2 - cy;
+            if ((int64_t)dx * dx + (int64_t)dy * dy > (int64_t)r * r) continue;
+            int h = o->health + max * pct / 100;
+            o->health = (uint16_t)(h > max ? max : h);
+        }
+    world_emit(EV_HEAL, cx, cy, size, 0);
+}
+
+/* OverdriveProjector: works while powered; the boost map is filled by
+ * scan_projectors() */
+static void overdrive_update(World *w, Tile *t, int x, int y) {
+    int sat = power_use(w, x, y, block_power_use(t->block));
+    t->aux = (uint8_t)sat;
+    use_boost(t, sat > 0, BOOST_USE_TIME);
+}
+
+/* ForceProjector.updateTile(): the shield cools down; too much damage
+ * breaks it until it has cooled down completely. timer = buildup x10,
+ * aux = broken, slot_item[0] = powered */
+static void force_update(World *w, Tile *t, int x, int y) {
+    int sat = power_use(w, x, y, block_power_use(t->block));
+    t->slot_item[0] = sat > 0;
+    int boosted = use_boost(t, sat > 0, SHIELD_PHASE_USE);
+    int cool = t->aux ? SHIELD_COOLDOWN_BROKEN : SHIELD_COOLDOWN;
+    t->timer = (uint16_t)(t->timer > cool ? t->timer - cool : 0);
+    if (t->aux && t->timer == 0) t->aux = 0;
+    if (!t->aux && t->timer >= SHIELD_HEALTH + (boosted ? SHIELD_PHASE_HEALTH : 0)) {
+        t->aux = 1;
+        world_emit(EV_EXPLOSION, x * SUB_PER_TILE + 3 * SUB_PER_TILE / 2, y * SUB_PER_TILE + 3 * SUB_PER_TILE / 2, 0, 0);
+    }
+}
+
+int world_shield_radius(const World *w, int x, int y) {
+    const Tile *t = world_tile_c(w, x, y);
+    if (!t || t->block != BLOCK_FORCE_PROJECTOR || t->part != 0 || t->aux || !t->slot_item[0]) return 0;
+    return SHIELD_RADIUS + (t->item ? SHIELD_PHASE_RADIUS : 0);
+}
+
+int world_shield_absorb(World *w, int32_t x, int32_t y, int damage) {
+    for (int i = 0; i < shield_count; i++) {
+        int sx = shields[i] % WORLD_W, sy = shields[i] / WORLD_W;
+        int32_t r = world_shield_radius(w, sx, sy);
+        if (!r) continue;
+        int32_t dx = x - (sx * SUB_PER_TILE + 3 * SUB_PER_TILE / 2), dy = y - (sy * SUB_PER_TILE + 3 * SUB_PER_TILE / 2);
+        if ((int64_t)dx * dx + (int64_t)dy * dy > (int64_t)r * r) continue;
+        Tile *t = &w->tiles[shields[i]];
+        int b = t->timer + damage * 10;
+        t->timer = (uint16_t)(b > 65535 ? 65535 : b);
+        return 1;
+    }
+    return 0;
+}
+
+int world_shield_count(void) { return shield_count; }
+int world_shield_at(int i, int *x, int *y) {
+    if (i < 0 || i >= shield_count) return 0;
+    *x = shields[i] % WORLD_W;
+    *y = shields[i] / WORLD_W;
+    return 1;
+}
+
+/* the overdrive boost of every tile and the list of force projectors */
+static void scan_projectors(World *w) {
+    memset(boost_map, 0, sizeof(boost_map));
+    shield_count = 0;
+    for (int i = 0; i < WORLD_W * WORLD_H; i++) {
+        Tile *t = &w->tiles[i];
+        if (t->part != 0) continue;
+        if (t->block == BLOCK_FORCE_PROJECTOR && shield_count < MAX_SHIELDS) shields[shield_count++] = (int16_t)i;
+        if (t->block != BLOCK_OVERDRIVE_PROJECTOR || !t->aux) continue;
+        int x = i % WORLD_W, y = i / WORLD_W;
+        int extra = (OVERDRIVE_BOOST - 100) * t->aux / 100 + (t->item ? OVERDRIVE_PHASE_BOOST : 0);
+        int32_t r = OVERDRIVE_RANGE + (t->item ? OVERDRIVE_PHASE_RANGE : 0);
+        int32_t cx = x * SUB_PER_TILE + SUB_PER_TILE, cy = y * SUB_PER_TILE + SUB_PER_TILE;
+        int tiles = r / SUB_PER_TILE + 1;
+        for (int ty = y - tiles; ty <= y + tiles + 1; ty++)
+            for (int tx = x - tiles; tx <= x + tiles + 1; tx++) {
+                if (tx < 0 || ty < 0 || tx >= WORLD_W || ty >= WORLD_H) continue;
+                int32_t dx = tx * SUB_PER_TILE + SUB_PER_TILE / 2 - cx, dy = ty * SUB_PER_TILE + SUB_PER_TILE / 2 - cy;
+                if ((int64_t)dx * dx + (int64_t)dy * dy > (int64_t)r * r) continue;
+                uint8_t *b = &boost_map[ty * WORLD_W + tx];
+                if (extra > *b) *b = (uint8_t)extra;
+            }
+    }
+}
+
+/* Unloader: takes an item (its filter, or each kind in turn) from a storage
+ * block or the core next to it and gives it to a block next to it that is
+ * not storage. 11 items per second. */
+static int is_storage(const World *w, int x, int y) {
+    const Tile *t = world_tile_c(w, x, y);
+    return t && (t->block == BLOCK_CORE || storage_capacity(t->block));
+}
+
+static uint32_t *storage_count(World *w, int x, int y, ItemId item, uint16_t **small) {
+    Tile *t = world_tile(w, x, y);
+    *small = 0;
+    if (!t) return 0;
+    if (t->block == BLOCK_CORE || (storage_capacity(t->block) && storage_linked(w, x, y))) return &w->core_items[item];
+    if (!storage_capacity(t->block)) return 0;
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    Tile *o = world_tile(w, ox, oy);
+    if (o->timer < MAX_STORAGE) *small = &w->storages[o->timer].items[item];
+    return 0;
+}
+
+static void unloader_update(World *w, Tile *t, int x, int y) {
+    if (++t->timer < UNLOADER_DELAY) return;
+    for (int k = 0; k < ITEM_COUNT - 1; k++) {
+        ItemId item = t->aux ? (ItemId)t->aux : (ItemId)((t->item + k) % (ITEM_COUNT - 1) + 1);
+        for (int s = 0; s < 4; s++) {
+            int sx = x + dir_dx[s], sy = y + dir_dy[s];
+            if (!is_storage(w, sx, sy)) continue;
+            uint16_t *small;
+            uint32_t *big = storage_count(w, sx, sy, item, &small);
+            if (!(big ? *big : small ? *small : 0)) continue;
+            for (int i = 0; i < 4; i++) {
+                int d = (t->rot + i) & 3;
+                if (d == s || is_storage(w, x + dir_dx[d], y + dir_dy[d])) continue;
+                if (!give(w, x + dir_dx[d], y + dir_dy[d], d, item)) continue;
+                if (big) (*big)--;
+                else (*small)--;
+                t->rot = (uint8_t)((d + 1) & 3);
+                t->item = (uint8_t)(item % (ITEM_COUNT - 1));
+                t->timer = 0;
+                return;
+            }
+        }
+        if (t->aux) break;
+    }
+}
+
+int world_storage_items(const World *w, int x, int y) {
+    const Tile *t = world_tile_c(w, x, y);
+    if (!t || !storage_capacity(t->block)) return -1;
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    const Tile *o = &w->tiles[oy * WORLD_W + ox];
+    if (storage_linked(w, x, y) || o->timer >= MAX_STORAGE) return -1;
+    int n = 0;
+    for (int i = 0; i < ITEM_COUNT; i++) n += w->storages[o->timer].items[i];
+    return n;
 }
 
 int world_power_status(World *w, int x, int y, int *produced, int *needed) {
@@ -1108,13 +1471,32 @@ void world_update(World *w) {
     if (w->game_over) return;
     world_sync_unlocks(w);   /* items given by other ways (refunds, the ship) */
     if (w->power_dirty) power_rebuild(w);
+    if (w->tick % BOOST_SCAN == 0 || !shield_count) scan_projectors(w);
     memset(power_made, 0, sizeof(power_made));
     memset(power_needed, 0, sizeof(power_needed));
+    memset(battery_stored, 0, sizeof(battery_stored));
+    memset(battery_cap, 0, sizeof(battery_cap));
+    battery_count = 0;
     for (int y = 0; y < WORLD_H; y++)
         for (int x = 0; x < WORLD_W; x++) {
             Tile *t = &w->tiles[y * WORLD_W + x];
             switch (t->block) {
-                case BLOCK_CONVEYOR: conveyor_update(w, t, x, y); break;
+                case BLOCK_CONVEYOR:
+                case BLOCK_TITANIUM_CONVEYOR: conveyor_update(w, t, x, y); break;
+                case BLOCK_UNLOADER: unloader_update(w, t, x, y); break;
+                case BLOCK_SHOCK_MINE: shock_mine_update(w, t, x, y); break;
+                case BLOCK_INCINERATOR: power_use(w, x, y, block_power_use(t->block)); break;
+                case BLOCK_SOLAR_PANEL:
+                case BLOCK_LARGE_SOLAR_PANEL:
+                    if (t->part == 0) power_made[graph_of(w, x, y)] += (uint32_t)power_production(t->block);
+                    break;
+                case BLOCK_BATTERY:
+                case BLOCK_BATTERY_LARGE: if (t->part == 0) battery_update(w, t, x, y); break;
+                case BLOCK_RTG_GENERATOR: if (t->part == 0) rtg_update(w, t, x, y); break;
+                case BLOCK_MENDER:
+                case BLOCK_MEND_PROJECTOR: if (t->part == 0) mender_update(w, t, x, y); break;
+                case BLOCK_OVERDRIVE_PROJECTOR: if (t->part == 0) overdrive_update(w, t, x, y); break;
+                case BLOCK_FORCE_PROJECTOR: if (t->part == 0) force_update(w, t, x, y); break;
                 case BLOCK_ROUTER:   router_update(w, t, x, y); break;
                 case BLOCK_JUNCTION: junction_update(w, t, x, y); break;
                 case BLOCK_DRILL:
@@ -1122,7 +1504,12 @@ void world_update(World *w) {
                 case BLOCK_LASER_DRILL: if (t->part == 0) drill_update(w, t, x, y); break;
                 case BLOCK_PYRATITE_MIXER:
                 case BLOCK_PLASTANIUM_COMPRESSOR:
-                case BLOCK_PHASE_WEAVER: if (t->part == 0) crafter_update(w, t, x, y); break;
+                case BLOCK_PHASE_WEAVER:
+                case BLOCK_KILN:
+                case BLOCK_PULVERIZER:
+                case BLOCK_SURGE_SMELTER:
+                case BLOCK_BLAST_MIXER:
+                case BLOCK_SILICON_CRUCIBLE: if (t->part == 0) crafter_update(w, t, x, y); break;
                 case BLOCK_GRAPHITE_PRESS: if (t->part == 0) press_update(w, t, x, y); break;
                 case BLOCK_BRIDGE:   bridge_update(w, t, x, y); break;
                 case BLOCK_COMBUSTION_GENERATOR: generator_update(w, t, x, y); break;

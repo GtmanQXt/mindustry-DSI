@@ -27,13 +27,61 @@ OUT_DIR = os.path.join(ROOT, "dsi", "source", "nds")
 
 # Must match the enums in dsi/source/core/content.h
 FLOORS = ["stone", "sand-floor", "darksand"]          # FloorId
-ORES = [None, "ore-copper", "ore-lead", "ore-coal", "ore-titanium", "ore-thorium"]   # OreId
+ORES = [None, "ore-copper", "ore-lead", "ore-coal", "ore-titanium", "ore-thorium", "ore-scrap"]   # OreId
 ITEMS = ["copper", "lead", "sand", "coal", "graphite", "silicon",
-         "titanium", "thorium", "plastanium", "phase-fabric", "pyratite"]  # ItemId 1..11
+         "titanium", "thorium", "plastanium", "phase-fabric", "pyratite",
+         "metaglass", "scrap", "spore-pod", "blast-compound", "surge-alloy"]  # ItemId 1..16
 ITEM_COLORS = {"copper": "d99d73", "lead": "8c7fa9", "sand": "f7cba4",
                "coal": "272727", "graphite": "b2c6d2", "silicon": "53565c",
                "titanium": "8da1e3", "thorium": "f9a3c7", "plastanium": "cbd97f",
-               "phase-fabric": "f4ba6e", "pyratite": "ffaa5f"}  # Items.java
+               "phase-fabric": "f4ba6e", "pyratite": "ffaa5f", "metaglass": "ebeef5",
+               "scrap": "777777", "spore-pod": "7457ce", "blast-compound": "ff795e",
+               "surge-alloy": "f3e979"}  # Items.java
+
+# Blocks drawn from their sprites with no special code: (BlockId name,
+# sprite, size, variants). A variant is a list of layers (sprite names, or
+# (name, tint)); "item" variants are one per item (the layer tinted with the
+# item's colour), like the sorter. Must match gfx.c (generic_blocks).
+TEAM_SHARDED = "ffd37f"                               # Team.java
+BATTERY_LIGHT = ("f8c266", "fb9567")   # Battery.emptyLightColor, fullLightColor
+GENERIC = [
+    ("TITANIUM_WALL", 1, [["titanium-wall"]]),
+    ("TITANIUM_WALL_LARGE", 2, [["titanium-wall-large"]]),
+    ("PLASTANIUM_WALL", 1, [["plastanium-wall"]]),
+    ("PLASTANIUM_WALL_LARGE", 2, [["plastanium-wall-large"]]),
+    ("THORIUM_WALL", 1, [["thorium-wall"]]),
+    ("THORIUM_WALL_LARGE", 2, [["thorium-wall-large"]]),
+    ("PHASE_WALL", 1, [["phase-wall"]]),
+    ("PHASE_WALL_LARGE", 2, [["phase-wall-large"]]),
+    ("SURGE_WALL", 1, [["surge-wall"]]),
+    ("SURGE_WALL_LARGE", 2, [["surge-wall-large"]]),
+    ("DOOR", 1, [["door"], ["door-open"]]),
+    ("DOOR_LARGE", 2, [["door-large"], ["door-large-open"]]),
+    ("MENDER", 1, [["mender"], ["mender", "mender-top"]]),
+    ("MEND_PROJECTOR", 2, [["mend-projector"], ["mend-projector", "mend-projector-top"]]),
+    ("OVERDRIVE_PROJECTOR", 2, [["overdrive-projector"], ["overdrive-projector", "overdrive-projector-top"]]),
+    ("FORCE_PROJECTOR", 3, [["force-projector", ("force-projector-team", TEAM_SHARDED)],
+                            ["force-projector", ("force-projector-team", TEAM_SHARDED), "force-projector-top"]]),
+    ("SHOCK_MINE", 1, [["shock-mine", ("shock-mine-team-top", TEAM_SHARDED)]]),
+    ("CONTAINER", 2, [["container", ("container-team", TEAM_SHARDED)]]),
+    ("VAULT", 3, [["vault", ("vault-team", TEAM_SHARDED)]]),
+    ("UNLOADER", 1, "item:unloader:unloader-center"),
+    ("INVERTED_SORTER", 1, "item:inverted-sorter:"),
+    ("KILN", 2, [["kiln"], ["kiln", "kiln-top"]]),
+    ("PULVERIZER", 1, [["pulverizer", "pulverizer-rotator", "pulverizer-top"]]),
+    ("SURGE_SMELTER", 3, [["surge-smelter"], ["surge-smelter", "surge-smelter-top"]]),
+    ("BLAST_MIXER", 2, [["blast-mixer"]]),
+    ("INCINERATOR", 1, [["incinerator"]]),
+    ("SILICON_CRUCIBLE", 3, [["silicon-crucible"], ["silicon-crucible", "silicon-crucible-top"]]),
+    ("SOLAR_PANEL", 1, [["solar-panel"]]),
+    ("LARGE_SOLAR_PANEL", 3, [["solar-panel-large"]]),
+    ("BATTERY", 1, [["battery", ("battery-top", BATTERY_LIGHT[0])], ["battery", ("battery-top", BATTERY_LIGHT[1])]]),
+    ("BATTERY_LARGE", 3, [["battery-large", ("battery-large-top", BATTERY_LIGHT[0])],
+                          ["battery-large", ("battery-large-top", BATTERY_LIGHT[1])]]),
+    ("POWER_NODE_LARGE", 2, [["power-node-large"]]),
+    ("SURGE_TOWER", 2, [["surge-tower"]]),
+    ("RTG_GENERATOR", 2, [["rtg-generator"], ["rtg-generator", "rtg-generator-top"]]),
+]
 # Drills (sprite, size, item region): the item region is drawn in the marker
 # colour (palette entry SPR_PAL_MARKER), which an extended palette per item
 # turns into that item's colour on the DS
@@ -42,7 +90,6 @@ DRILLS = [("mechanical-drill", 2, "drill-item-2"), ("pneumatic-drill", 2, "drill
 MARKER = (255, 0, 255)
 # Conveyor pieces (Autotiler): (sprite index, mirrored across the belt)
 CONVEYOR_SHAPES = [(0, False), (1, False), (1, True), (2, False), (2, True), (3, False), (4, False)]
-TEAM_SHARDED = "ffd37f"                               # Team.java
 FLOOR_VARIANTS = 3
 CONVEYOR_FRAMES = 4
 DRILL_FRAMES = 8                                      # rotator: 8 steps over 90 degrees
@@ -164,6 +211,46 @@ def split16(img):
 # Compose every picture (RGBA, 16x16 or 8x8)
 # --------------------------------------------------------------------------
 
+def generic_variants(spec):
+    """The pictures (full size, RGBA) of each variant of a GENERIC entry."""
+    if isinstance(spec, str):
+        _, base_name, layer = spec.split(":")
+        base = load(find(base_name))
+        if layer:
+            over_img = load(find(layer))
+            return [base] + [over(base, tint(over_img, ITEM_COLORS[i])) for i in ITEMS]
+        # Sorter.draw(): the item's colour under the sprite; "cross" with none
+        out = [over(load(find("cross")), base)]
+        for i in ITEMS:
+            fill = Image.new("RGBA", base.size, hex_rgb(ITEM_COLORS[i]) + (255,))
+            out.append(over(fill, base))
+        return out
+    out = []
+    for layers in spec:
+        img = None
+        for layer in layers:
+            name, col = (layer, None) if isinstance(layer, str) else layer
+            im = load(find(name))
+            if col:
+                im = tint(im, col)
+            img = im if img is None else over(img, im)
+        out.append(img)
+    return out
+
+
+def build_generic():
+    """Every GENERIC block: list (per block) of variants, each a list of
+    16x16 parts in row order."""
+    out = []
+    for name, size, spec in GENERIC:
+        variants = []
+        for img in generic_variants(spec):
+            assert img.size == (32 * size, 32 * size), (name, img.size)
+            variants.append(split16(half(img)))
+        out.append(variants)
+    return out
+
+
 def build_images():
     imgs = {}
 
@@ -193,6 +280,18 @@ def build_images():
             shapes.append([base.rotate(90 * r) for r in range(4)])
         conv.append(shapes)
     imgs["conveyor"] = conv
+
+    ticonv = []
+    for fr in range(CONVEYOR_FRAMES):
+        shapes = []
+        for idx, mirror in CONVEYOR_SHAPES:
+            base = half(load(find(f"titanium-conveyor-{idx}-{fr}")))
+            if mirror:
+                base = base.transpose(Image.FLIP_TOP_BOTTOM)
+            shapes.append([base.rotate(90 * r) for r in range(4)])
+        ticonv.append(shapes)
+    imgs["ticonveyor"] = ticonv
+    imgs["generic"] = build_generic()
 
     imgs["router"] = half(load(find("router")))
     imgs["junction"] = half(load(find("junction")))
@@ -616,7 +715,9 @@ UI_ICONS = ["turret", "production", "distribution", "power", "defense", "craftin
             # Icon.lock: tech tree nodes whose objectives are not complete
             "lock",
             # the HUD's top-left buttons (HudFragment): menu, pause
-            "menu", "pause"]
+            "menu", "pause",
+            # the other categories (liquid, units, effect)
+            "liquid", "units", "effect"]
 
 LOGO_W, LOGO_H = 232, 32   # sprites/ui/logo.png (768x107) scaled down
 
@@ -697,10 +798,13 @@ def main():
         return [v for im in flatten(obj) for v in to_indices(im, pal, cache)]
 
     nitems = len(ITEMS)
+    ngeneric = len(flatten(imgs["generic"]))
     arrays = [
         ("spr_floor", [len(FLOORS), FLOOR_VARIANTS, len(ORES), 256], conv(imgs["floor"])),
         ("spr_rock", [2, 256], conv(imgs["rock"])),
         ("spr_conveyor", [CONVEYOR_FRAMES, len(CONVEYOR_SHAPES), 4, 256], conv(imgs["conveyor"])),
+        ("spr_ticonveyor", [CONVEYOR_FRAMES, len(CONVEYOR_SHAPES), 4, 256], conv(imgs["ticonveyor"])),
+        ("spr_generic", [ngeneric, 256], conv(imgs["generic"])),
         ("spr_router", [256], conv(imgs["router"])),
         ("spr_junction", [256], conv(imgs["junction"])),
         ("spr_sorter", [nitems + 1, 256], conv(imgs["sorter"])),
@@ -761,6 +865,13 @@ def main():
         h.append(f"#define SPR_HEAD32_{name.upper()} {i}\n")
     for i, name in enumerate(HEADS64):
         h.append(f"#define SPR_HEAD64_{name.upper()} {i}\n")
+    h.append("/* spr_generic: blocks drawn straight from their sprites; first part of\n"
+             " * each block, number of variants (each size*size parts) */\n")
+    first = 0
+    for (name, size, _), variants in zip(GENERIC, imgs["generic"]):
+        h.append(f"#define SPR_GEN_{name} {first}\n#define SPR_GEN_{name}_VARIANTS {len(variants)}\n")
+        first += len(variants) * size * size
+    h.append(f"#define SPR_GENERIC {first}\n")
     h.append("/* spr_ui_icons: 16x16 masks (1 = icon) */\n")
     for i, name in enumerate(UI_ICONS):
         h.append(f"#define SPR_UI_{name.upper()} {i}\n")

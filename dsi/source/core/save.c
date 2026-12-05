@@ -22,6 +22,13 @@ typedef struct {
  * blocks, bullets without the piercing mask. The same layout as World
  * otherwise; versions 4 to 6 are version 7 without the arrays added later
  * at its end. */
+/* tiles before version 9 (no liquid fields) */
+typedef struct {
+    uint8_t floor, ore, block, part, rot, item, progress, aux;
+    uint16_t timer, health;
+    uint8_t slot_item[4], slot_time[4];
+} TileV8;
+
 #define V7_ITEM_COUNT  7
 #define V7_BLOCK_COUNT 21
 typedef struct {
@@ -30,7 +37,7 @@ typedef struct {
     int8_t aim_x, aim_y;
 } BulletV7;
 typedef struct {
-    Tile tiles[WORLD_W * WORLD_H];
+    TileV8 tiles[WORLD_W * WORLD_H];
     uint32_t core_items[V7_ITEM_COUNT];
     int core_x, core_y;
     uint32_t tick;
@@ -58,10 +65,44 @@ typedef struct {
     uint8_t items_unlocked[V7_ITEM_COUNT];
 } WorldV7;
 
+/* Version 8 (the last before the arrays sized for all of Serpulo): 12
+ * items, 37 blocks, tiles without the liquid fields, no storage. */
+#define V8_ITEM_COUNT  12
+#define V8_BLOCK_COUNT 37
+typedef struct {
+    TileV8 tiles[WORLD_W * WORLD_H];
+    uint32_t core_items[V8_ITEM_COUNT];
+    int core_x, core_y;
+    uint32_t tick;
+    Unit units[MAX_UNITS];
+    Bullet bullets[MAX_BULLETS];
+    uint16_t flow[WORLD_W * WORLD_H];
+    uint8_t flow_dirty;
+    uint8_t game_over;
+    int spawn_x, spawn_y;
+    int wave;
+    int32_t wave_timer;
+    uint32_t rng;
+    int32_t goal_x, goal_y;
+    int8_t mine_x, mine_y;
+    uint8_t stack_item;
+    uint8_t stack_amount;
+    uint16_t mine_timer;
+    uint16_t respawn_timer;
+    BridgeBuffer bridges[MAX_BRIDGES];
+    uint8_t power_graph[WORLD_W * WORLD_H];
+    uint8_t power_sat[MAX_POWER_GRAPHS + 1];
+    uint8_t power_dirty;
+    uint8_t unlocked[V8_BLOCK_COUNT];
+    uint16_t research_done[V8_BLOCK_COUNT][V8_ITEM_COUNT];
+    uint8_t items_unlocked[V8_ITEM_COUNT];
+} WorldV8;
+
 /* the world is read here, so a bad file never touches the game in
  * progress (static: too big for the DS stack) */
 static union {
     World now;
+    WorldV8 v8;
     WorldV7 v7;
 } scratch;
 
@@ -124,15 +165,15 @@ static void upgrade_v4(WorldV7 *v, int version) {
     memcpy(v->items_unlocked, items, V7_ITEM_COUNT);
 }
 
-/* version 7 -> the current World (into `w`, which must not overlap `v`).
+/* version 7 -> version 8 (into `w`, which must not overlap `v`).
  * New items, blocks and bullet types were added after the old ones, so the
  * numbers stay valid. Turrets kept their target in slot_item[2], now an
  * ammo slot: they find their target again. */
-static void upgrade_v7(World *w, const WorldV7 *v) {
+static void upgrade_v7(WorldV8 *w, const WorldV7 *v) {
     memset(w, 0, sizeof(*w));
     memcpy(w->tiles, v->tiles, sizeof(w->tiles));
     for (int i = 0; i < WORLD_W * WORLD_H; i++) {
-        Tile *t = &w->tiles[i];
+        TileV8 *t = &w->tiles[i];
         if (t->part == 0 && (t->block == BLOCK_DUO || t->block == BLOCK_SCATTER || t->block == BLOCK_HAIL)) {
             t->slot_item[2] = 0;
             t->aux = 0;
@@ -176,13 +217,62 @@ static void upgrade_v7(World *w, const WorldV7 *v) {
     memcpy(w->items_unlocked, v->items_unlocked, V7_ITEM_COUNT);
 }
 
+/* version 8 -> the current World. Items and blocks keep their numbers;
+ * crafters move their output from slot_item[3] to `item`. */
+static void upgrade_v8(World *w, const WorldV8 *v) {
+    memset(w, 0, sizeof(*w));
+    for (int i = 0; i < WORLD_W * WORLD_H; i++) {
+        const TileV8 *o = &v->tiles[i];
+        Tile *t = &w->tiles[i];
+        t->floor = o->floor; t->ore = o->ore; t->block = o->block; t->part = o->part;
+        t->rot = o->rot; t->item = o->item; t->progress = o->progress; t->aux = o->aux;
+        t->timer = o->timer; t->health = o->health;
+        memcpy(t->slot_item, o->slot_item, 4);
+        memcpy(t->slot_time, o->slot_time, 4);
+        if (t->part == 0 && crafter_def(t->block)) {
+            t->item = t->slot_item[3];
+            t->slot_item[3] = 0;
+        }
+    }
+    memcpy(w->core_items, v->core_items, sizeof(v->core_items));
+    w->core_x = v->core_x;
+    w->core_y = v->core_y;
+    w->tick = v->tick;
+    memcpy(w->units, v->units, sizeof(w->units));
+    memcpy(w->bullets, v->bullets, sizeof(w->bullets));
+    memcpy(w->flow, v->flow, sizeof(w->flow));
+    w->flow_dirty = 1;
+    w->game_over = v->game_over;
+    w->spawn_x = v->spawn_x;
+    w->spawn_y = v->spawn_y;
+    w->wave = v->wave;
+    w->wave_timer = v->wave_timer;
+    w->rng = v->rng;
+    w->goal_x = v->goal_x;
+    w->goal_y = v->goal_y;
+    w->mine_x = v->mine_x;
+    w->mine_y = v->mine_y;
+    w->stack_item = v->stack_item;
+    w->stack_amount = v->stack_amount;
+    w->mine_timer = v->mine_timer;
+    w->respawn_timer = v->respawn_timer;
+    memcpy(w->bridges, v->bridges, sizeof(w->bridges));
+    memcpy(w->power_graph, v->power_graph, sizeof(w->power_graph));
+    memcpy(w->power_sat, v->power_sat, sizeof(w->power_sat));
+    w->power_dirty = 1;
+    memcpy(w->unlocked, v->unlocked, V8_BLOCK_COUNT);
+    for (int b = 0; b < V8_BLOCK_COUNT; b++) memcpy(w->research_done[b], v->research_done[b], sizeof(v->research_done[b]));
+    memcpy(w->items_unlocked, v->items_unlocked, V8_ITEM_COUNT);
+}
+
 SaveResult save_read(World *w, const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) return SAVE_NO_FILE;
     SaveHeader h;
     if (fread(&h, sizeof(h), 1, f) != 1) { fclose(f); return SAVE_BAD_FORMAT; }
     int current = h.version == SAVE_VERSION && h.size == sizeof(World);
-    int old = h.version >= 4 && h.version <= 7 && h.size == old_size(h.version) ? (int)h.version : 0;
+    int old = h.version >= 4 && h.version <= 7 && h.size == old_size(h.version) ? (int)h.version
+            : h.version == 8 && h.size == sizeof(WorldV8) ? 8 : 0;
     if (memcmp(h.magic, SAVE_MAGIC, 4) != 0 || (!current && !old)) {
         fclose(f);
         return SAVE_BAD_FORMAT;
@@ -194,9 +284,15 @@ SaveResult save_read(World *w, const char *path) {
     if (fnv1a(&scratch, h.size) != h.checksum) return SAVE_CORRUPT;
     if (old) {
         static WorldV7 v7;   /* static: too big for the DS stack */
-        v7 = scratch.v7;
-        if (old < 7) upgrade_v4(&v7, old);
-        upgrade_v7(&scratch.now, &v7);
+        static WorldV8 v8;
+        if (old < 8) {
+            v7 = scratch.v7;
+            if (old < 7) upgrade_v4(&v7, old);
+            upgrade_v7(&v8, &v7);
+        } else {
+            v8 = scratch.v8;
+        }
+        upgrade_v8(&scratch.now, &v8);
         if (old < 6) world_sync_unlocks(&scratch.now);
     }
     if (!save_validate(&scratch.now)) return SAVE_CORRUPT;
@@ -218,7 +314,8 @@ int save_validate(const World *w) {
         /* every part of a multi-tile block must point at a real origin */
         int ox = i % WORLD_W - t->part % size, oy = i / WORLD_W - t->part / size;
         if (!in_map(ox, oy) || w->tiles[oy * WORLD_W + ox].block != t->block) return 0;
-        if (t->block == BLOCK_SORTER && t->aux >= ITEM_COUNT) return 0;
+        if ((block_is_sorter(t->block) || t->block == BLOCK_UNLOADER) && t->aux >= ITEM_COUNT) return 0;
+        if (storage_capacity(t->block) && t->part == 0 && t->timer >= MAX_STORAGE) return 0;
         if (t->block == BLOCK_BRIDGE && t->part == 0 &&
             (t->timer >= MAX_BRIDGES || t->rot > 3 || t->aux > BRIDGE_RANGE))
             return 0;
@@ -243,8 +340,8 @@ int save_validate(const World *w) {
     if (w->mine_x >= WORLD_W || w->mine_y >= WORLD_H || w->stack_item >= ITEM_COUNT ||
         w->stack_amount > ALPHA_ITEM_CAPACITY)
         return 0;
-    for (int i = 0; i < ITEM_COUNT; i++)
-        if (w->core_items[i] > CORE_CAPACITY) return 0;
+    for (int i = 0; i < ITEM_SLOTS; i++)
+        if (w->core_items[i] > CORE_CAPACITY_MAX || (i >= ITEM_COUNT && w->core_items[i])) return 0;
     for (int b = 0; b < BLOCK_COUNT; b++)
         for (int i = 0; i < ITEM_COUNT; i++)
             if (w->research_done[b][i] > tech_tree[b].cost[i]) return 0;

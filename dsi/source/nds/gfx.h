@@ -16,31 +16,56 @@
 #include "sprites.h"
 
 /* One "gfx" = a 16x16 picture = four 8x8 hardware tiles (TL, TR, BL, BR).
- * Three tile sets, all built into one buffer by gfx_build_tiles():
- *   - the block set (top screen BG0, the block layer): GFX_EMPTY up to
- *     GFX_FLOOR_SET, at most 1024 tiles;
+ * gfx_build_tiles() draws every gfx into one buffer in RAM. Four ranges:
+ *   - the fixed block set (top screen BG0): GFX_EMPTY up to GFX_FLOOR_SET:
+ *     what is always in VRAM (rocks, the animated conveyors and drills);
  *   - the floor set (top screen BG1 floor, BG2 decals, BG3 items strip):
  *     GFX_FLOOR_SET up to GFX_BAR, at most 512 tiles;
- *   - the interface set (bottom screen): GFX_STRIP up to GFX_COUNT.
+ *   - the interface set (bottom screen): GFX_STRIP up to GFX_SUB_END;
+ *   - virtual gfx (GFX_VIRT up to GFX_COUNT): the other blocks and the
+ *     toolbar icons, only in RAM. main.c copies the ones on screen into
+ *     free slots of the block set (after the fixed part) or into the icon
+ *     slots of the interface set.
  * A gfx value can carry an extended palette number in bits 12..15 (drills:
  * the item they mine; toolbar icons: ICON_*). */
 #define STRIP_TILES (ITEM_COUNT + 10 + 3)
 #define STRIP_GFX   ((STRIP_TILES + 3) / 4)
+#define GFX_ICON_SLOTS (ICON_SLOTS_HUD + 1)   /* the panel's blocks and the chosen one */
+#define ICON_SLOTS_HUD 20
 enum {
     GFX_EMPTY = 0,
     GFX_ROCK,                          /* + variant (2) */
     GFX_DARK = GFX_ROCK + 2,           /* inside of a rock mass, like the original darkness */
     GFX_CONVEYOR,                      /* + shape * 4 + rotation; animated */
-    GFX_ROUTER = GFX_CONVEYOR + SPR_CONVEYOR_SHAPES * 4,
+    GFX_TICONVEYOR = GFX_CONVEYOR + SPR_CONVEYOR_SHAPES * 4,   /* titanium conveyor, the same */
+    GFX_DRILL_IDLE = GFX_TICONVEYOR + SPR_CONVEYOR_SHAPES * 4, /* + kind (mechanical, pneumatic) * 4 + part */
+    GFX_DRILL_SPIN = GFX_DRILL_IDLE + 8,   /* same, animated rotator */
+    GFX_LASER_DRILL_IDLE = GFX_DRILL_SPIN + 8,  /* + part (9) */
+    GFX_LASER_DRILL_SPIN = GFX_LASER_DRILL_IDLE + 9,
+
+    GFX_FLOOR_SET = GFX_LASER_DRILL_SPIN + 9,   /* transparent */
+    GFX_FLOOR,                         /* + (floor * variants + variant) * ORE_COUNT + ore */
+    GFX_FLOOR_DARK = GFX_FLOOR + FLOOR_COUNT * SPR_FLOOR_VARIANTS * ORE_COUNT,
+    GFX_RUBBLE1,                       /* 2x2 pieces of 16 px (32x32 decal) */
+    GFX_RUBBLE2 = GFX_RUBBLE1 + 4,     /* 2x2 */
+    GFX_RUBBLE3 = GFX_RUBBLE2 + 4,     /* 3x3 */
+    GFX_STRIP = GFX_RUBBLE3 + 9,       /* 8x8 tiles on both screens, see STRIP_* */
+
+    GFX_BAR = GFX_STRIP + STRIP_GFX,   /* panel background */
+    GFX_TAB,                           /* + category * 2 + selected: category button */
+    GFX_ROTATE = GFX_TAB + CAT_COUNT * 2,   /* rotate button */
+    GFX_HUD,                           /* + HUD_ICON_*: the HUD's buttons, white on black */
+    GFX_MENU_ICON = GFX_HUD + 4,       /* + MENU_ICON_* * 2 + selected: title menu buttons */
+    GFX_ICON_SLOT = GFX_MENU_ICON + 6 * 2,  /* + n: toolbar icons copied by main.c */
+    GFX_SUB_END = GFX_ICON_SLOT + GFX_ICON_SLOTS,
+
+    GFX_VIRT = GFX_SUB_END,
+    GFX_ROUTER = GFX_VIRT,
     GFX_JUNCTION,
     GFX_SORTER,                        /* + filter item (0 = none) */
     GFX_PRESS = GFX_SORTER + SPR_ITEMS + 1, /* + part (4) */
     GFX_WALL_COPPER = GFX_PRESS + 4,
-    GFX_DRILL_IDLE,                    /* + kind (mechanical, pneumatic) * 4 + part */
-    GFX_DRILL_SPIN = GFX_DRILL_IDLE + 8,   /* same, animated rotator */
-    GFX_LASER_DRILL_IDLE = GFX_DRILL_SPIN + 8,  /* + part (9) */
-    GFX_LASER_DRILL_SPIN = GFX_LASER_DRILL_IDLE + 9,
-    GFX_CORE = GFX_LASER_DRILL_SPIN + 9,       /* + part (9) */
+    GFX_CORE,                          /* + part (9) */
     GFX_TURRET1 = GFX_CORE + CORE_SIZE * CORE_SIZE,  /* turret bases block-1, -2 (+part), -3 (+part) */
     GFX_TURRET2,
     GFX_TURRET3 = GFX_TURRET2 + 4,
@@ -55,23 +80,11 @@ enum {
     GFX_MIXER = GFX_GENERATOR + 2,     /* + part */
     GFX_COMPRESSOR = GFX_MIXER + 4,    /* + working * 4 + part */
     GFX_WEAVER = GFX_COMPRESSOR + 8,   /* + part */
-
-    GFX_FLOOR_SET = GFX_WEAVER + 4,    /* transparent */
-    GFX_FLOOR,                         /* + (floor * variants + variant) * ORE_COUNT + ore */
-    GFX_FLOOR_DARK = GFX_FLOOR + FLOOR_COUNT * SPR_FLOOR_VARIANTS * ORE_COUNT,
-    GFX_RUBBLE1,                       /* 2x2 pieces of 16 px (32x32 decal) */
-    GFX_RUBBLE2 = GFX_RUBBLE1 + 4,     /* 2x2 */
-    GFX_RUBBLE3 = GFX_RUBBLE2 + 4,     /* 3x3 */
-    GFX_STRIP = GFX_RUBBLE3 + 9,       /* 8x8 tiles on both screens, see STRIP_* */
-
-    GFX_BAR = GFX_STRIP + STRIP_GFX,   /* panel background */
-    GFX_ICON,                          /* gfx_icon(): buildable block icons */
-    GFX_TAB = GFX_ICON + BUILDABLE_COUNT,   /* + category * 2 + selected: category button */
-    GFX_ROTATE = GFX_TAB + CAT_COUNT * 2,   /* rotate button */
-    GFX_HUD,                           /* + HUD_ICON_*: the HUD's buttons, white on black */
-    GFX_MENU_ICON = GFX_HUD + 4,       /* + MENU_ICON_* * 2 + selected: title menu buttons */
-    GFX_COUNT = GFX_MENU_ICON + 6 * 2
+    GFX_GENERIC = GFX_WEAVER + 4,      /* + SPR_GEN_*: blocks straight from their sprites */
+    GFX_ICON = GFX_GENERIC + SPR_GENERIC,   /* gfx_icon(): buildable block icons */
+    GFX_COUNT = GFX_ICON + BUILDABLE_COUNT
 };
+_Static_assert(GFX_COUNT < 4096, "gfx numbers have 12 bits");
 
 #define GFX_PAL(n)    ((n) << 12)
 #define GFX_ID(g)     ((g) & 0xfff)
@@ -81,16 +94,20 @@ enum {
  * set) and on the bottom screen (interface set), with its palette. */
 static inline uint16_t gfx_main_entry(int g, int k) {
     int id = GFX_ID(g);
-    if (id >= GFX_FLOOR_SET) id -= GFX_FLOOR_SET;
+    if (id >= GFX_FLOOR_SET) id -= GFX_FLOOR_SET;   /* floor set; virtual gfx: main.c maps them */
     return (uint16_t)((id * 4 + k) | (g & 0xf000));
 }
+/* slots of the block set for virtual gfx */
+#define GFX_BLOCK_SLOT0 GFX_FLOOR_SET
+#define GFX_BLOCK_SLOTS (256 - GFX_FLOOR_SET)
 static inline uint16_t gfx_sub_entry(int g, int k) {
     return (uint16_t)(((GFX_ID(g) - GFX_STRIP) * 4 + k) | (g & 0xf000));
 }
 
 /* toolbar icon states: the extended palette of the icon */
 enum { ICON_NORMAL = 0, ICON_LOCKED, ICON_SELECTED, ICON_STATES };
-/* gfx of a buildable block's toolbar icon in a state (ICON_*) */
+/* gfx of a buildable block's toolbar icon in a state (ICON_*) (virtual:
+ * copy it to a GFX_ICON_SLOT to show it) */
 int gfx_icon(BlockId b, int state);
 enum { HUD_ICON_MENU = 0, HUD_ICON_PAUSE, HUD_ICON_PLAY, HUD_ICON_TREE };
 enum { MENU_ICON_PLAY = 0, MENU_ICON_NEW, MENU_ICON_LOAD, MENU_ICON_SETTINGS, MENU_ICON_ABOUT, MENU_ICON_EXIT };
@@ -137,6 +154,8 @@ void gfx_build_tiles(uint8_t *out);
 int gfx_conveyor_frame(uint32_t tick);
 int gfx_drill_frame(uint32_t tick);
 const uint8_t *gfx_conveyor_data(int frame);
+int gfx_ticonveyor_frame(uint32_t tick);
+const uint8_t *gfx_ticonveyor_data(int frame);
 /* the animated rotator slot of a drill kind: first gfx and size in bytes */
 int gfx_drill_slot(int kind, int *bytes);
 const uint8_t *gfx_drill_data(int kind, int frame);

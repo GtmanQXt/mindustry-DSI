@@ -16,7 +16,7 @@ _Static_assert(BULLET_TYPE_COUNT == sizeof(spr_bullets) / sizeof(spr_bullets[0])
 _Static_assert(GFX_FLOOR_SET * 4 <= 1024, "too many tiles in the block set");
 _Static_assert((GFX_BAR - GFX_FLOOR_SET) * 4 <= 512, "too many tiles in the floor set");
 _Static_assert(STRIP_COUNT == STRIP_TILES, "strip tiles do not fit in GFX_STRIP");
-_Static_assert(ITEM_COUNT <= 16, "one extended palette per item");
+_Static_assert(ITEM_SCRAP < 16 && ITEM_THORIUM < 16, "one extended palette per minable item");
 _Static_assert(SPR_ITEMS == sizeof(spr_item_icons) / sizeof(spr_item_icons[0]), "sprites.c is out of date");
 _Static_assert(FRAME_KINDS == sizeof(spr_frames) / sizeof(spr_frames[0]), "sprites.c is out of date: run convert_sprites.py");
 
@@ -47,10 +47,35 @@ static uint8_t nearest(int r, int g, int b) {
     return idx;
 }
 
+/* Blocks drawn straight from their sprites (convert_sprites.py, GENERIC):
+ * first part in spr_generic and number of variants */
+typedef struct { uint8_t block; uint16_t first; uint8_t variants; } GenericBlock;
+#define GEN(name) { BLOCK_##name, SPR_GEN_##name, SPR_GEN_##name##_VARIANTS }
+static const GenericBlock generic_blocks[] = {
+    GEN(TITANIUM_WALL), GEN(TITANIUM_WALL_LARGE), GEN(PLASTANIUM_WALL), GEN(PLASTANIUM_WALL_LARGE),
+    GEN(THORIUM_WALL), GEN(THORIUM_WALL_LARGE), GEN(PHASE_WALL), GEN(PHASE_WALL_LARGE),
+    GEN(SURGE_WALL), GEN(SURGE_WALL_LARGE), GEN(DOOR), GEN(DOOR_LARGE),
+    GEN(MENDER), GEN(MEND_PROJECTOR), GEN(OVERDRIVE_PROJECTOR), GEN(FORCE_PROJECTOR), GEN(SHOCK_MINE),
+    GEN(CONTAINER), GEN(VAULT), GEN(UNLOADER), GEN(INVERTED_SORTER),
+    GEN(KILN), GEN(PULVERIZER), GEN(SURGE_SMELTER), GEN(BLAST_MIXER), GEN(INCINERATOR), GEN(SILICON_CRUCIBLE),
+    GEN(SOLAR_PANEL), GEN(LARGE_SOLAR_PANEL), GEN(BATTERY), GEN(BATTERY_LARGE),
+    GEN(POWER_NODE_LARGE), GEN(SURGE_TOWER), GEN(RTG_GENERATOR),
+};
+#undef GEN
+
+static const GenericBlock *generic_block(int block) {
+    for (unsigned i = 0; i < sizeof(generic_blocks) / sizeof(generic_blocks[0]); i++)
+        if (generic_blocks[i].block == block) return &generic_blocks[i];
+    return 0;
+}
+
 /* gfx (top-left part) that shows a block in the toolbar */
 static int icon_source(BlockId b) {
+    const GenericBlock *g = generic_block(b);
+    if (g) return GFX_GENERIC + g->first;
     switch (b) {
         case BLOCK_CONVEYOR:       return GFX_CONVEYOR;      /* straight, right */
+        case BLOCK_TITANIUM_CONVEYOR: return GFX_TICONVEYOR;
         case BLOCK_JUNCTION:       return GFX_JUNCTION;
         case BLOCK_ROUTER:         return GFX_ROUTER;
         case BLOCK_SORTER:         return GFX_SORTER;
@@ -180,7 +205,8 @@ static void build_toolbar(uint8_t *out) {
      * and the top-left buttons */
     uint8_t gray = nearest(22, 22, 23), accent = nearest(31, 26, 15), black = gfx_black();
     static const uint8_t cat_icon[CAT_COUNT] = {
-        SPR_UI_TURRET, SPR_UI_PRODUCTION, SPR_UI_DISTRIBUTION, SPR_UI_POWER, SPR_UI_DEFENSE, SPR_UI_CRAFTING
+        SPR_UI_TURRET, SPR_UI_PRODUCTION, SPR_UI_DISTRIBUTION, SPR_UI_LIQUID, SPR_UI_POWER, SPR_UI_DEFENSE,
+        SPR_UI_CRAFTING, SPR_UI_UNITS, SPR_UI_EFFECT
     };
     for (int cat = 0; cat < CAT_COUNT; cat++)
         for (int sel = 0; sel < 2; sel++)
@@ -303,6 +329,8 @@ void gfx_build_tiles(uint8_t *out) {
     memset(out + GFX_FLOOR_DARK * GFX_BYTES, dark, GFX_BYTES);
 
     memcpy(out + GFX_CONVEYOR * GFX_BYTES, spr_conveyor[0], GFX_CONVEYOR_ANIM_BYTES);
+    memcpy(out + GFX_TICONVEYOR * GFX_BYTES, spr_ticonveyor[0], GFX_CONVEYOR_ANIM_BYTES);
+    memcpy(out + GFX_GENERIC * GFX_BYTES, spr_generic, sizeof(spr_generic));
     put(out, GFX_ROUTER, spr_router);
     put(out, GFX_JUNCTION, spr_junction);
     for (int i = 0; i <= SPR_ITEMS; i++) put(out, GFX_SORTER + i, spr_sorter[i]);
@@ -354,6 +382,10 @@ int gfx_drill_frame(uint32_t tick) {
 
 const uint8_t *gfx_conveyor_data(int frame) { return spr_conveyor[frame][0][0]; }
 
+/* the titanium conveyor: speed 0.08 */
+int gfx_ticonveyor_frame(uint32_t tick) { return (int)((tick * 64 / 100) % SPR_CONVEYOR_FRAMES); }
+const uint8_t *gfx_ticonveyor_data(int frame) { return spr_ticonveyor[frame][0][0]; }
+
 int gfx_drill_slot(int kind, int *bytes) {
     *bytes = (kind == 2 ? 9 : 4) * GFX_BYTES;
     return kind == 2 ? GFX_LASER_DRILL_SPIN : GFX_DRILL_SPIN + kind * 4;
@@ -381,6 +413,31 @@ int gfx_floor_at(World *w, int x, int y) {
     return GFX_FLOOR + (t->floor * SPR_FLOOR_VARIANTS + v) * ORE_COUNT + t->ore;
 }
 
+static int powered(const World *w, int ox, int oy) {
+    int g = w->power_graph[oy * WORLD_W + ox];
+    return g && w->power_sat[g] > 0;
+}
+
+/* which picture of a generic block: open doors, working machines, the
+ * item of sorters and unloaders, charged batteries */
+static int generic_variant(World *w, const Tile *t, int x, int y) {
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    const Tile *o = world_tile(w, ox, oy);
+    switch (t->block) {
+        case BLOCK_DOOR: case BLOCK_DOOR_LARGE: return o->aux != 0;
+        case BLOCK_MENDER: case BLOCK_MEND_PROJECTOR: return powered(w, ox, oy);
+        case BLOCK_OVERDRIVE_PROJECTOR: return o->aux != 0;
+        case BLOCK_FORCE_PROJECTOR: return o->slot_item[0] && !o->aux;
+        case BLOCK_KILN: case BLOCK_SURGE_SMELTER: case BLOCK_SILICON_CRUCIBLE:
+            return world_crafter_working(w, ox, oy);
+        case BLOCK_BATTERY: case BLOCK_BATTERY_LARGE: return world_battery_percent(w, ox, oy) >= 50;
+        case BLOCK_RTG_GENERATOR: return world_rtg_working(w, ox, oy);
+        case BLOCK_UNLOADER: case BLOCK_INVERTED_SORTER: return o->aux;
+        default: return 0;
+    }
+}
+
 int gfx_block_at(World *w, int x, int y) {
     Tile *t = world_tile(w, x, y);
     if (!t) return GFX_EMPTY;
@@ -390,11 +447,12 @@ int gfx_block_at(World *w, int x, int y) {
                 is_rock(w, x, y + 1) && is_rock(w, x, y - 1))
                 return GFX_DARK;
             return GFX_ROCK + (int)(tile_hash(x, y) & 1);
-        case BLOCK_CONVEYOR: {
+        case BLOCK_CONVEYOR:
+        case BLOCK_TITANIUM_CONVEYOR: {
             /* sprite (0..4) + mirror -> index in CONVEYOR_SHAPES of the converter */
             static const uint8_t shape_of[5][2] = { {0, 0}, {1, 2}, {3, 4}, {5, 5}, {6, 6} };
             int flip, type = world_conveyor_blend(w, x, y, &flip);
-            return GFX_CONVEYOR + shape_of[type][flip] * 4 + t->rot;
+            return (t->block == BLOCK_CONVEYOR ? GFX_CONVEYOR : GFX_TICONVEYOR) + shape_of[type][flip] * 4 + t->rot;
         }
         case BLOCK_ROUTER:      return GFX_ROUTER;
         case BLOCK_JUNCTION:    return GFX_JUNCTION;
@@ -446,12 +504,17 @@ int gfx_block_at(World *w, int x, int y) {
             world_origin(w, x, y, &ox, &oy);
             return GFX_COMPRESSOR + world_crafter_working(w, ox, oy) * 4 + t->part;
         }
-        default:
+        default: {
             if (turret_def(t->block)) {
                 int size = block_defs[t->block].size;
                 return size == 1 ? GFX_TURRET1 : (size == 2 ? GFX_TURRET2 : GFX_TURRET3) + t->part;
             }
-            return GFX_EMPTY;
+            const GenericBlock *g = generic_block(t->block);
+            if (!g) return GFX_EMPTY;
+            int size = block_defs[t->block].size, v = generic_variant(w, t, x, y);
+            if (v >= g->variants) v = 0;
+            return GFX_GENERIC + g->first + v * size * size + t->part;
+        }
     }
 }
 
