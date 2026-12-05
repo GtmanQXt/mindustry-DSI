@@ -1110,6 +1110,131 @@ static void run_fed(int ticks, int x0, int y0, int wd, int ht) {
     while (ticks--) { gen_field(x0, y0, wd, ht, 0); world_update(&w); }
 }
 
+static uint16_t *driver_store(int x, int y) { return w.storages[world_tile(&w, x, y)->timer].items; }
+
+static int driver_count(int x, int y) {
+    int n = 0;
+    for (int i = 0; i < ITEM_COUNT; i++) n += driver_store(x, y)[i];
+    return n;
+}
+
+static void test_stack_and_driver(void) {
+    printf("cinta de plastanio e impulsor de masa\n");
+
+    /* plastanium conveyor: a loading dock, three that move the stack and
+     * the one that hands it out; fed by a conveyor, out into another */
+    flat_world();
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 9000;
+    CHECK(world_place(&w, BLOCK_CONVEYOR, 19, 20, 0) == BUILD_OK);
+    for (int x = 20; x < 25; x++) CHECK(world_place(&w, BLOCK_PLASTANIUM_CONVEYOR, x, 20, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_CONVEYOR, 25, 20, 0) == BUILD_OK);
+    int blend;
+    CHECK(world_stack_state(&w, 20, 20, &blend) == STACK_LOAD && (blend & 1) && (blend & 4));
+    CHECK(world_stack_state(&w, 22, 20, &blend) == STACK_MOVE && blend == 5);
+    CHECK(world_stack_state(&w, 24, 20, &blend) == STACK_UNLOAD && blend == 4);
+    /* only the loading dock takes items, of one kind */
+    Tile *dock = world_tile(&w, 20, 20), *mid = world_tile(&w, 22, 20);
+    CHECK(world_place(&w, BLOCK_CONVEYOR, 22, 21, 1) == BUILD_OK);   /* into the middle from below */
+    CHECK(world_stack_state(&w, 22, 20, &blend) == STACK_MOVE);
+    world_tile(&w, 22, 21)->item = ITEM_LEAD;
+    world_tile(&w, 22, 21)->progress = PROGRESS_MAX;
+    world_update(&w);
+    CHECK(mid->progress == 0 && world_tile(&w, 22, 21)->item == ITEM_LEAD);
+    world_remove(&w, 22, 21);
+    int out = 0, fed = 0, first_out = -1, dock_full = -1;
+    for (int i = 0; i < 400; i++) {
+        Tile *in = world_tile(&w, 19, 20), *o = world_tile(&w, 25, 20);
+        if (in->item == ITEM_NONE && fed < 30) { in->item = ITEM_COPPER; in->progress = PROGRESS_MAX; fed++; }
+        if (i == 5) CHECK(dock->progress >= 1 && dock->item == ITEM_COPPER);
+        int had = dock->progress;
+        world_update(&w);
+        if (had && !dock->progress && dock_full < 0) dock_full = i;   /* the first stack left */
+        if (o->item) { out++; o->item = ITEM_NONE; if (first_out < 0) first_out = i; }
+    }
+    printf("  plastanio: %d de %d objetos, el primero en el tick %d (la pila salio en el %d)\n",
+           out, fed, first_out, dock_full);
+    CHECK(fed == 30 && out == 30);
+    /* the stack goes a tile every 15 ticks (one of them in the tick it
+     * arrives): 4 hops to the end */
+    CHECK(first_out >= dock_full + 4 * 14 && first_out <= dock_full + 4 * 15);
+    /* a different item waits for the dock to be empty */
+    dock->item = ITEM_COPPER; dock->progress = 3; dock->aux = 1; dock->timer = 0;
+    Tile *in = world_tile(&w, 19, 20);
+    in->item = ITEM_LEAD; in->progress = PROGRESS_MAX;
+    world_update(&w);
+    CHECK(in->item == ITEM_LEAD && dock->progress == 3);
+
+    /* mass drivers 30 tiles apart, each powered by generators above it */
+    flat_world();
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 9000;
+    CHECK(world_place(&w, BLOCK_MASS_DRIVER, 10, 30, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_MASS_DRIVER, 40, 30, 0) == BUILD_OK);
+    gen_field(10, 28, 3, 2, 1);
+    gen_field(40, 28, 3, 2, 1);
+    CHECK(world_place(&w, BLOCK_CONVEYOR, 9, 31, 0) == BUILD_OK);    /* feeds A */
+    CHECK(world_place(&w, BLOCK_CONVEYOR, 43, 31, 0) == BUILD_OK);   /* out of B */
+    /* no link: it takes nothing */
+    in = world_tile(&w, 9, 31);
+    in->item = ITEM_COPPER; in->progress = PROGRESS_MAX;
+    run_fed(2, 10, 28, 3, 2);
+    CHECK(in->item == ITEM_COPPER && driver_count(10, 30) == 0);
+    CHECK(world_driver_configure(&w, 11, 31, 41, 32) == 1);
+    int lx, ly;
+    CHECK(world_driver_info(&w, 12, 32, &lx, &ly, 0, 0, 0) && lx == 40 && ly == 30);
+    run_fed(2, 10, 28, 3, 2);
+    CHECK(in->item == ITEM_NONE && driver_count(10, 30) == 1);
+    /* a full load: it turns to B, B turns to it, then the bolt */
+    driver_store(10, 30)[ITEM_LEAD] = 150;   /* more than one shot holds */
+    int fired = -1, got = -1, out_items = 0;
+    for (int i = 0; i < 400; i++) {
+        int before = driver_count(10, 30);
+        gen_field(10, 28, 3, 2, 0);
+        gen_field(40, 28, 3, 2, 0);
+        world_update(&w);
+        if (fired < 0 && driver_count(10, 30) < before) fired = i;
+        if (got < 0 && driver_count(40, 30) + out_items > 0) got = i;
+        Tile *o = world_tile(&w, 43, 31);
+        if (o->item) { out_items++; o->item = ITEM_NONE; }
+    }
+    int state, angle;
+    world_driver_info(&w, 10, 30, 0, 0, 0, &state, &angle);
+    printf("  impulsor: disparo en el tick %d, llega en el %d, %d objetos salieron de B\n", fired, got, out_items);
+    /* 90 degrees to turn at 5 a tick; 30 tiles at 5.5 a tick less 14 */
+    CHECK(fired >= 17 && fired <= 22);
+    CHECK(got >= fired + 38 && got <= fired + 42);
+    /* 151 items: 120 in the first shot, the rest after the reload (200) */
+    CHECK(driver_count(10, 30) + driver_count(40, 30) + out_items == 151);
+    CHECK(out_items >= 120);
+    CHECK(angle == 0);
+
+    /* a bolt that meets an enemy hurts it (75) and its items are lost */
+    flat_world();
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 9000;
+    CHECK(world_place(&w, BLOCK_MASS_DRIVER, 10, 30, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_MASS_DRIVER, 40, 30, 0) == BUILD_OK);
+    gen_field(10, 28, 3, 2, 1);
+    gen_field(40, 28, 3, 2, 1);
+    CHECK(world_driver_configure(&w, 10, 30, 40, 30) == 1);
+    driver_store(10, 30)[ITEM_COPPER] = 50;
+    Unit *d = NULL;
+    for (int i = 0; i < 120; i++) {
+        if (i == 15) d = add_dagger(25, 31);
+        if (d) { d->x = 25 * SUB_PER_TILE + 128; d->y = 31 * SUB_PER_TILE + 128; d->vx = d->vy = 0; }
+        gen_field(10, 28, 3, 2, 0);
+        gen_field(40, 28, 3, 2, 0);
+        world_update(&w);
+    }
+    printf("  impulsor contra un dagger: vida %d\n", d ? d->health : -1);
+    CHECK(d && d->health == unit_defs[UNIT_DAGGER].health - 75);
+    CHECK(driver_count(10, 30) == 0 && driver_count(40, 30) == 0);
+    /* out of range: 58 tiles (464 > 440) */
+    CHECK(world_place(&w, BLOCK_MASS_DRIVER, 2, 50, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_MASS_DRIVER, 60, 50, 0) == BUILD_OK);
+    CHECK(world_driver_configure(&w, 2, 50, 60, 50) == -1);
+    /* the same one again: unlinked */
+    CHECK(world_driver_configure(&w, 10, 30, 40, 30) == 0);
+}
+
 static void test_serpulo_rest(void) {
     printf("distribuidor, cintas blindada y de fase, multiprensa, cupula, taladro explosivo,\n"
            "reactor de impacto, reparacion y diodo\n");
@@ -2253,6 +2378,7 @@ int main(void) {
     test_new_turrets();
     test_big_turrets();
     test_serpulo_rest();
+    test_stack_and_driver();
     test_drills_and_crafters();
     test_player();
     test_bridge();

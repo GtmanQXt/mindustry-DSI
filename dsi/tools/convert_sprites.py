@@ -154,7 +154,16 @@ GENERIC = [
                             ("impact-reactor-plasma-3", "ff361b"), "impact-reactor"]]),
     ("REPAIR_POINT", 1, [["repair-point-base"]]),    # the head is a sprite
     ("DIODE", 1, "rotated:diode:diode-arrow"),       # variant = rotation
+    # StackConveyor.drawCached(): the state's region, then an edge on each
+    # side that does not join; variant = (state * 4 + rotation) * 16 + the
+    # sides joined (bit i: relative direction i)
+    ("PLASTANIUM_CONVEYOR", 1, "stack:plastanium-conveyor"),
+    # MassDriver.draw(): the base, the head turned (DRIVER_ANGLES steps
+    # counterclockwise from up, its rotation when built, so the first one is
+    # the icon); variant = angle step
+    ("MASS_DRIVER", 3, "driver:mass-driver"),
 ]
+DRIVER_ANGLES = 16
 # Drills (sprite, size, item region): the item region is drawn in the marker
 # colour (palette entry SPR_PAL_MARKER), which an extended palette per item
 # turns into that item's colour on the DS
@@ -210,7 +219,8 @@ BULLETS = [("basic", "eac1a8", "d39169", 7, 9),     # duo copper: copperAmmoFron
            ("basic", "dae1ee", "7d89d8", 15, 21),  # spectre graphite
            ("basic", "ffffff", "f595be", 16, 23),  # spectre thorium
            ("basic", "f8ad42", "f68021", 16, 21),  # spectre pyratite
-           ("basic", "ffffff", "f3e979", 4, 4)]    # foreshadow: never drawn (an instant rail)
+           ("basic", "ffffff", "f3e979", 4, 4),    # foreshadow: never drawn (an instant rail)
+           ("shell", "fff8e8", "f9c27a", 11, 13)]  # mass driver: MassDriverBolt (sprite "shell")
 TEAM_CRUX = "f25555"
 UNIT_PX = 32       # sprite canvas for units / turret heads (rotated by the DS hardware)
 # Units in UnitTypeId order (content.h), at rest and facing up, in the
@@ -362,6 +372,26 @@ def generic_variants(spec, size=1):
         _, name, arrow = spec.split(":")
         base, top = load(find(name)), load(find(arrow))
         return [over(base, top.rotate(90 * r)) for r in range(4)]
+    if isinstance(spec, str) and spec.startswith("stack:"):
+        name = spec.split(":")[1]
+        edge = load(find(name + "-edge"))
+        out = []
+        for state in range(3):
+            base = load(find(f"{name}-{state}"))
+            for r in range(4):
+                for joined in range(16):
+                    img = base.rotate(90 * r)
+                    for i in range(4):
+                        if not joined & (1 << i):
+                            img = over(img, edge.rotate(90 * ((r - i) % 4)))
+                    out.append(img)
+        return out
+    if isinstance(spec, str) and spec.startswith("driver:"):
+        name = spec.split(":")[1]
+        base, head = load(find(name + "-base")), load(find(name))
+        # the head points up in its sprite (drawn at rotation - 90)
+        return [over(base, head.rotate(360 * k / DRIVER_ANGLES, resample=Image.BICUBIC))
+                for k in range(DRIVER_ANGLES)]
     if isinstance(spec, str) and spec.startswith("conveyor:"):
         name = spec.split(":")[1]
         out = []
@@ -601,6 +631,7 @@ def build_combat(imgs):
     imgs["heads32"] = [centered(half(heads[n]), UNIT_PX) for n in HEADS32]
     imgs["heads64"] = [centered(half(heads[n]), 64) for n in HEADS64]
     imgs["spawn"] = half(load(find("spawn")))
+    imgs["stack"] = half(load(find("plastanium-conveyor-stack")))
 
     imgs["units"] = [unit_sprite(*u) for u in UNITS]
 
@@ -1051,6 +1082,7 @@ def main():
         ("spr_turret_base3", [9, 256], conv(imgs["turret_base"][2])),
         ("spr_turret_base4", [16, 256], conv(imgs["turret_base"][3])),
         ("spr_spawn", [256], conv(imgs["spawn"])),
+        ("spr_stack", [256], conv(imgs["stack"])),
         ("spr_heads32", [len(HEADS32), UNIT_PX * UNIT_PX], conv(imgs["heads32"])),
         ("spr_heads64", [len(HEADS64), 64 * 64], conv(imgs["heads64"])),
         ("spr_beams", [len(BEAMS), UNIT_PX * UNIT_PX], conv(imgs["beams"])),

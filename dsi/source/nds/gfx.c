@@ -71,6 +71,7 @@ static const GenericBlock generic_blocks[] = {
     GEN(GROUND_FACTORY), GEN(AIR_FACTORY), GEN(ADDITIVE_RECONSTRUCTOR), GEN(MULTIPLICATIVE_RECONSTRUCTOR),
     GEN(DISTRIBUTOR), GEN(ARMORED_CONVEYOR), GEN(PHASE_CONVEYOR), GEN(MULTI_PRESS), GEN(OVERDRIVE_DOME),
     GEN(BLAST_DRILL), GEN(IMPACT_REACTOR), GEN(REPAIR_POINT), GEN(DIODE),
+    GEN(PLASTANIUM_CONVEYOR), GEN(MASS_DRIVER),
 };
 #undef GEN
 
@@ -159,6 +160,7 @@ static int construct_gfx(int b, int rot, int part) {
     int size = block_defs[b].size;
     switch (b) {
         case BLOCK_CONVEYOR: case BLOCK_TITANIUM_CONVEYOR: return src + (rot & 3);
+        case BLOCK_PLASTANIUM_CONVEYOR: return src + (rot & 3) * 16;
         case BLOCK_ARMORED_CONVEYOR: case BLOCK_DIODE: case BLOCK_CONDUIT: case BLOCK_PULSE_CONDUIT:
         case BLOCK_PLATED_CONDUIT: case BLOCK_GROUND_FACTORY: case BLOCK_AIR_FACTORY:
         case BLOCK_ADDITIVE_RECONSTRUCTOR: case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
@@ -510,6 +512,16 @@ static int generic_variant(World *w, const Tile *t, int x, int y) {
         case BLOCK_OVERDRIVE_PROJECTOR: case BLOCK_OVERDRIVE_DOME: return o->aux != 0;
         case BLOCK_IMPACT_REACTOR: return world_impact_warmup(w, ox, oy) >= 30;
         case BLOCK_DIODE: return o->rot & 3;
+        case BLOCK_PLASTANIUM_CONVEYOR: {
+            int joined, state = world_stack_state(w, x, y, &joined);
+            return (state * 4 + (t->rot & 3)) * 16 + joined;
+        }
+        case BLOCK_MASS_DRIVER: {
+            /* the head's angle, in steps from up (the first variant) */
+            int angle;
+            world_driver_info(w, x, y, 0, 0, 0, 0, &angle);
+            return ((angle - 16384 + 32768 / SPR_GEN_MASS_DRIVER_VARIANTS) & 0xffff) * SPR_GEN_MASS_DRIVER_VARIANTS / 65536;
+        }
         case BLOCK_ARMORED_CONVEYOR: {
             static const uint8_t shape_of[5][2] = { {0, 0}, {1, 2}, {3, 4}, {5, 5}, {6, 6} };
             int flip, type = world_conveyor_blend(w, x, y, &flip);

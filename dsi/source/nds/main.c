@@ -85,6 +85,7 @@ static u16 *spr_item[ITEM_COUNT];
 static u16 *spr_cursor[2][2];     /* [size 1 or 2 tiles][valid] */
 static u16 *vram_unit[UNIT_TYPE_COUNT], *vram_head[BLOCK_COUNT], *vram_bullet[BULLET_TYPE_COUNT];
 static u16 *vram_bridge_seg[GFX_BRIDGE_KINDS][2];
+static u16 *vram_stack;   /* the plastanium conveyor's stack */
 static u16 *vram_shield;           /* a dot of the force projector's ring */
 static uint32_t seed = 0x4d494e44u;  /* "MIND" */
 static uint32_t frame;
@@ -401,6 +402,8 @@ static void video_init(void) {
             vram_bridge_seg[k][i] = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
             vram_copy(vram_bridge_seg[k][i], gfx_bridge_segment(k, i), 16 * 16);
         }
+    vram_stack = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
+    vram_copy(vram_stack, spr_stack, 16 * 16);
     memset(buf, 0, 64);
     for (int y = 3; y < 5; y++)
         for (int x = 3; x < 5; x++) buf[y * 8 + x] = gfx_team_color(TEAM_SHARDED);
@@ -675,6 +678,19 @@ static void draw_sprites(void) {
             Tile *t = world_tile(&world, tx, ty);
             if (!t || t->item == ITEM_NONE) continue;
             int px = tx * TILE_PX + 8, py = ty * TILE_PX + 8; /* tile centre */
+            int sdx, sdy, pct;
+            if (world_stack_pos(&world, tx, ty, &sdx, &sdy, &pct)) {
+                /* StackConveyor.draw(): the stack slides in from the tile it
+                 * came from, its item on top */
+                if (id + 1 >= MAX_SPRITES) break;
+                px += sdx * TILE_PX * (100 - pct) / 100;
+                py += sdy * TILE_PX * (100 - pct) / 100;
+                oamSet(&oamMain, id++, px - 4 - cam_x, py - 4 - cam_y, 1, 0, SpriteSize_8x8,
+                       SpriteColorFormat_256Color, spr_item[t->item], -1, false, false, false, false, false);
+                oamSet(&oamMain, id++, px - 8 - cam_x, py - 8 - cam_y, 1, 0, SpriteSize_16x16,
+                       SpriteColorFormat_256Color, vram_stack, -1, false, false, false, false, false);
+                continue;
+            }
             if (block_is_conveyor(t->block)) {
                 /* item slides from the back edge (-8) to the front edge (+8) */
                 int off = t->progress * TILE_PX / PROGRESS_MAX - 8;
@@ -860,6 +876,19 @@ static void block_info(char lines[3][24]) {
         return;
     }
     switch (t->block) {
+        case BLOCK_PLASTANIUM_CONVEYOR: {
+            static const char *state_text[3] = { "", " (carga)", " (descarga)" };
+            int joined, state = world_stack_state(&world, cur_x, cur_y, &joined);
+            snprintf(lines[1], 24, "%d %s%s", o->progress, o->progress ? item_short[o->item] : "items",
+                     state_text[state]);
+            break;
+        }
+        case BLOCK_MASS_DRIVER: {
+            int lx, ly, n, state;
+            world_driver_info(&world, ox, oy, &lx, &ly, &n, &state, 0);
+            snprintf(lines[1], 24, "%d items%s", n, lx < 0 ? " sin enlace" : state == DRIVER_ACCEPTING ? " recibe" : "");
+            break;
+        }
         case BLOCK_BRIDGE: case BLOCK_PHASE_CONVEYOR: {
             int lx, ly;
             snprintf(lines[1], 24, "%d items%s", world_bridge_items(&world, ox, oy),
@@ -1250,6 +1279,26 @@ static void try_place(int x, int y, int dragging) {
         ui_dirty = 1;
         return;
     }
+    if (!dragging && b == BLOCK_MASS_DRIVER && t && t->block == BLOCK_MASS_DRIVER) {
+        /* MassDriverBuild.onConfigureBuildTapped(): A on a mass driver
+         * chooses it, A on another one links them (again: unlinks) */
+        static int sel_x = -1, sel_y = -1;
+        int ox, oy;
+        world_origin(&world, x, y, &ox, &oy);
+        Tile *s = sel_x >= 0 ? world_tile(&world, sel_x, sel_y) : 0;
+        if (!s || s->block != BLOCK_MASS_DRIVER || s->part != 0) {
+            sel_x = ox;
+            sel_y = oy;
+            message = "Impulsor elegido: A en otro";
+        } else {
+            int r = world_driver_configure(&world, sel_x, sel_y, ox, oy);
+            message = r > 0 ? "Impulsores enlazados" : r == 0 ? "Enlace quitado" : "Fuera de alcance";
+            sel_x = sel_y = -1;
+        }
+        fx_ui_sound(FX_SOUND_BUTTON);
+        ui_dirty = 1;
+        return;
+    }
     if (!dragging && t && factory_def(t->block)) {
         /* A on a unit factory: the next unit it makes (UnitFactory.configure) */
         static char text[2][32];   /* two: the message shows again when it changes */
@@ -1292,7 +1341,7 @@ static void step_cursor(int dir, int build, int remove) {
     if (remove) {
         if (world_plan_remove(&world, nx, ny) == BUILD_OK) fx_ui_sound(FX_SOUND_BUTTON);
         ui_dirty = 1;
-    } else if (build && block_is_conveyor(build_menu[selected])) {
+    } else if (build && (block_is_conveyor(build_menu[selected]) || build_menu[selected] == BLOCK_PLASTANIUM_CONVEYOR)) {
         /* the belt follows the cursor */
         rotation = dir;
         world_rotate(&world, cur_x, cur_y, dir);

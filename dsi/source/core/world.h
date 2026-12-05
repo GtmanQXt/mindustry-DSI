@@ -104,6 +104,7 @@ typedef struct {
 
 #define FLOW_IMPASSABLE 0xffff
 
+
 /* Items in transit inside a bridge (ItemBuffer): a ring of items with the
  * tick they entered. Bridge tiles keep their slot number in Tile.timer. */
 typedef struct {
@@ -129,6 +130,18 @@ typedef struct {
 #define ITEM_SLOTS  24
 #define BLOCK_SLOTS 256
 _Static_assert(ITEM_COUNT <= ITEM_SLOTS && BLOCK_COUNT <= BLOCK_SLOTS, "raise ITEM_SLOTS / BLOCK_SLOTS");
+
+/* A mass driver's shot in flight (MassDriver.DriverBulletData): the bolt
+ * is bullets[bullet] (its pad = index + 1); `arrive` counts down the
+ * ticks until the target stops waiting for it (Time.run(timeToArrive)) */
+#define MAX_DRIVER_SHOTS 16
+#define SHOT_NO_BULLET 0xff
+typedef struct {
+    uint8_t used, bullet;
+    int8_t fx, fy, tx, ty;   /* origins of the shooter and the target */
+    uint8_t arrive, pad;
+    uint8_t items[ITEM_SLOTS];
+} DriverShot;
 
 typedef enum {
     BUILD_OK = 0,
@@ -190,8 +203,10 @@ typedef struct {
     /* the ship's build plans (BuilderComp.plans), the next one first */
     BuildPlan plans[MAX_PLANS];
     uint8_t plan_count;
+    /* mass driver shots in flight (zero in old saves: none) */
+    DriverShot shots[MAX_DRIVER_SHOTS];
     /* zero in old saves: room for later additions without a new layout */
-    uint8_t reserved[2040 - sizeof(BuildPlan) * MAX_PLANS - 1];
+    uint8_t reserved[2040 - sizeof(BuildPlan) * MAX_PLANS - 1 - sizeof(DriverShot) * MAX_DRIVER_SHOTS];
 } World;
 
 void world_generate(World *w, uint32_t seed);
@@ -307,6 +322,24 @@ int world_pump_liquid(const World *w, int x, int y, int size, int *count);
 int world_reactor_heat(const World *w, int x, int y);
 /* units walking on (x,y) go at this % of their speed (shallow water...) */
 int world_floor_speed(const World *w, int x, int y);
+
+/* blocks keeping their items in World.storages (containers, mass drivers) */
+int uses_storage(int block);
+
+/* Plastanium conveyor at (x,y): its state (STACK_*) and which sides join
+ * it (bit i: relative direction i, 0 front, 1 right, 2 back, 3 left: the
+ * edges are drawn where they do not); -1 if not one */
+int world_stack_state(World *w, int x, int y, int *blend);
+/* where its stack is drawn: from the tile it came from (dx, dy) to the
+ * centre, at `percent` of the way */
+int world_stack_pos(const World *w, int x, int y, int *dx, int *dy, int *percent);
+
+/* Mass drivers: link the one covering (x,y) to the one covering (tx,ty)
+ * (MassDriverBuild.onConfigureBuildTapped): 1 linked, 0 unlinked (the
+ * same one, or the link it had), -1 not a mass driver or out of range */
+int world_driver_configure(World *w, int x, int y, int tx, int ty);
+/* its link (origin; 0 if none), items, state and head angle (65536 a turn) */
+int world_driver_info(const World *w, int x, int y, int *lx, int *ly, int *items, int *state, int *angle);
 
 /* Bridge covering (x,y): the tile it sends to, or 0 when it has no link. */
 int world_bridge_link(const World *w, int x, int y, int *lx, int *ly);

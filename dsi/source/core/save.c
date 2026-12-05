@@ -436,7 +436,14 @@ int save_validate(const World *w) {
         int ox = i % WORLD_W - t->part % size, oy = i / WORLD_W - t->part / size;
         if (!in_map(ox, oy) || w->tiles[oy * WORLD_W + ox].block != t->block) return 0;
         if ((block_is_sorter(t->block) || t->block == BLOCK_UNLOADER) && t->aux >= ITEM_COUNT) return 0;
-        if (storage_capacity(t->block) && t->part == 0 && t->timer >= MAX_STORAGE) return 0;
+        if (uses_storage(t->block) && t->part == 0 && t->timer >= MAX_STORAGE) return 0;
+        if (t->block == BLOCK_MASS_DRIVER && t->part == 0 &&
+            (t->aux > DRIVER_SHOOTING || t->progress > DRIVER_RELOAD || t->slot_item[0] > WORLD_W ||
+             t->slot_item[1] >= WORLD_H))
+            return 0;
+        if (t->block == BLOCK_PLASTANIUM_CONVEYOR && (t->progress > STACK_CAPACITY || t->aux > 5 ||
+                                                     t->timer > STACK_RECHARGE))
+            return 0;
         if (block_is_item_bridge(t->block) && t->part == 0 &&
             (t->timer >= MAX_BRIDGES || t->rot > 3 || t->aux > bridge_range(t->block)))
             return 0;
@@ -473,6 +480,12 @@ int save_validate(const World *w) {
             if (w->bridges[i].items[k] >= ITEM_COUNT) return 0;
     for (int i = 0; i < MAX_BULLETS; i++)
         if (w->bullets[i].alive && w->bullets[i].type >= BULLET_TYPE_COUNT) return 0;
+    for (int i = 0; i < MAX_DRIVER_SHOTS; i++) {
+        const DriverShot *s = &w->shots[i];
+        if (s->used && (!in_map(s->fx, s->fy) || !in_map(s->tx, s->ty) ||
+                        (s->bullet != SHOT_NO_BULLET && s->bullet >= MAX_BULLETS)))
+            return 0;
+    }
     if (w->rebuild_count > MAX_REBUILD || w->plan_count > MAX_PLANS) return 0;
     for (int i = 0; i < w->plan_count; i++)
         if (!in_map(w->plans[i].x, w->plans[i].y) || w->plans[i].block >= BLOCK_COUNT ||

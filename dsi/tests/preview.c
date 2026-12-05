@@ -142,7 +142,20 @@ static void render(int ox, int oy, const char *path) {
         for (int tx = 0; tx < VIEW_W / 16; tx++) {
             Tile *t = world_tile(&w, ox / 16 + tx, oy / 16 + ty);
             if (!t || !t->item) continue;
-            int px = tx * 16 + 8, py = ty * 16 + 8;
+            int px = tx * 16 + 8, py = ty * 16 + 8, sdx, sdy, pct;
+            if (world_stack_pos(&w, ox / 16 + tx, oy / 16 + ty, &sdx, &sdy, &pct)) {
+                /* the plastanium conveyor's stack, as main.c draws it */
+                px += sdx * 16 * (100 - pct) / 100;
+                py += sdy * 16 * (100 - pct) / 100;
+                for (int y = 0; y < 16; y++)
+                    for (int x = 0; x < 16; x++) {
+                        uint8_t c = spr_stack[((y / 8) * 2 + x / 8) * 64 + (y % 8) * 8 + x % 8];
+                        int X = px - 8 + x, Y = py - 8 + y;
+                        if (c && X >= 0 && Y >= 0 && X < VIEW_W && Y < VIEW_H) fb[Y][X] = c;
+                    }
+                blit_item(t->item, px - 4, py - 4);
+                continue;
+            }
             if (block_is_conveyor(t->block)) {
                 int off = t->progress * 16 / PROGRESS_MAX - 8;
                 px += dir_dx[t->rot] * off;
@@ -1209,6 +1222,72 @@ static void serpulo2_scene(void) {
     render(0, 0, "preview_serpulo2.ppm");
 }
 
+/* the plastanium conveyor (a stack on its way, edges by state) and two
+ * mass drivers, one shooting at the other */
+static void driver_scene(void) {
+    memset(&w, 0, sizeof(w));
+    w.core_x = 30; w.core_y = 30;
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++) {
+            Tile *t = world_tile(&w, 30 + dx, 30 + dy);
+            t->block = BLOCK_CORE;
+            t->part = (uint8_t)((dy + 1) * 3 + dx + 1);
+        }
+    world_tile(&w, 29, 29)->health = block_defs[BLOCK_CORE].health;
+    for (int y = 0; y < WORLD_H; y++)
+        for (int x = 0; x < WORLD_W; x++)
+            world_tile(&w, x, y)->floor = (uint8_t)((x * 5 + y * 3) % 13 == 0 ? FLOOR_DARKSAND : FLOOR_STONE);
+    w.wave_timer = 1 << 30;
+    w.flow_dirty = 1;
+    w.mine_x = w.mine_y = -1;
+    w.respawn_timer = 0xffff;
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 9000;
+    /* a line of plastanium conveyors from a conveyor, turning down, into
+     * another conveyor; a second line on its own */
+    for (int x = 0; x < 2; x++) world_place(&w, BLOCK_CONVEYOR, x, 1, 0);
+    for (int x = 2; x < 9; x++) world_place(&w, BLOCK_PLASTANIUM_CONVEYOR, x, 1, 0);
+    world_place(&w, BLOCK_PLASTANIUM_CONVEYOR, 9, 1, 3);
+    world_place(&w, BLOCK_PLASTANIUM_CONVEYOR, 9, 2, 3);
+    world_place(&w, BLOCK_PLASTANIUM_CONVEYOR, 9, 3, 3);
+    world_place(&w, BLOCK_CONVEYOR, 9, 4, 3);
+    world_place(&w, BLOCK_CONVEYOR, 9, 5, 2);
+    for (int x = 2; x < 6; x++) world_place(&w, BLOCK_PLASTANIUM_CONVEYOR, x, 4, 2);
+    /* mass drivers: A at (1,7) shoots at B at (12,9); B into a conveyor */
+    world_place(&w, BLOCK_MASS_DRIVER, 1, 7, 0);
+    world_place(&w, BLOCK_MASS_DRIVER, 12, 9, 0);
+    for (int x = 1; x < 4; x++) world_place(&w, BLOCK_COMBUSTION_GENERATOR, x, 10, 0);
+    for (int x = 12; x < 15; x++) world_place(&w, BLOCK_COMBUSTION_GENERATOR, x, 12, 0);
+    for (int x = 15; x < 18; x++) world_place(&w, BLOCK_CONVEYOR, x, 10, 0);
+    world_place(&w, BLOCK_CONVEYOR, 0, 8, 0);
+    world_driver_configure(&w, 1, 7, 12, 9);
+    nrubble = 0;
+    memset(pfx, 0, sizeof(pfx));
+    memset(pbeam, 0, sizeof(pbeam));
+    int shot = 0;
+    for (int i = 0; i < 400; i++) {
+        refuel();
+        Tile *in = world_tile(&w, 0, 1), *feed = world_tile(&w, 0, 8);
+        if (in->item == ITEM_NONE) { in->item = ITEM_TITANIUM; in->progress = PROGRESS_MAX; }
+        if (feed->item == ITEM_NONE) { feed->item = (uint8_t)(i % 2 ? ITEM_COPPER : ITEM_LEAD); feed->progress = PROGRESS_MAX; }
+        world_update(&w);
+        fx_step();
+        for (int k = 0; k < MAX_BULLETS; k++)
+            if (w.bullets[k].alive && w.bullets[k].type == BULLET_DRIVER) shot = 1;
+        /* stop with the bolt half way and stacks on the belt */
+        if (shot && i > 200) {
+            int mid = 0;
+            for (int k = 0; k < MAX_BULLETS; k++)
+                if (w.bullets[k].alive && w.bullets[k].type == BULLET_DRIVER && w.bullets[k].x > 6 * SUB_PER_TILE) mid = 1;
+            if (mid) break;
+        }
+    }
+    int items, state;
+    world_driver_info(&w, 12, 9, 0, 0, &items, &state, 0);
+    printf("impulsor: disparo %s, B tiene %d items; plastanio: %d en el muelle\n", shot ? "si" : "no", items,
+           world_tile(&w, 2, 1)->progress);
+    render(0, 0, "preview_driver.ppm");
+}
+
 /* the construction system: plans (ghosts), sites at several stages, the
  * ship and a poly building, a wall being taken down and one marked for it */
 static void stage(int block, int x, int y, int flags, int steps) {
@@ -1395,6 +1474,7 @@ int main(void) {
     turrets4_scene();
     serpulo2_scene();
     construct_scene();
+    driver_scene();
     printf("preview.ppm y preview_blocks.ppm escritos; nucleo: cobre %u, plomo %u, grafito %u\n",
            (unsigned)w.core_items[ITEM_COPPER], (unsigned)w.core_items[ITEM_LEAD],
            (unsigned)w.core_items[ITEM_GRAPHITE]);

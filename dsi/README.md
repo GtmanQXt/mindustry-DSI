@@ -26,6 +26,8 @@ original, que usamos como base y referencia.
 
 ![Más bloques de Serpulo: distribuidor, cintas blindada y de fase, taladro explosivo sobre torio, reactor de impacto caliente, multiprensa, cúpula de sobrecarga, diodos entre baterías y el punto y la torreta de reparación curando a dos daggers](docs/preview_serpulo2.png)
 
+![La cinta de plastanio (un muelle de carga, pilas de 10 items en camino y la descarga en una cinta) y dos impulsores de masa: el de la izquierda acaba de disparar su carga al de la derecha, que la reparte](docs/preview_driver.png)
+
 ![Las torretas 4x4: Spectre (balas de torio), Meltdown (láser continuo, enfriado con agua) y Foreshadow (raíl) contra unidades grandes](docs/preview_turrets4.png)
 
 ![Las torretas nuevas en combate: rayos de Arc y Lancer, Salvo, Ripple, Fuse, Swarmer y Cyclone, y los taladros neumático y láser](docs/preview_turrets.png)
@@ -131,8 +133,19 @@ Lo que ya funciona:
     - **Punto y torreta de reparación**: curan a nuestras unidades dañadas cercanas con un láser.
       La torreta va más rápida con refrigerante.
     - **Diodo**: pasa energía de las baterías de atrás a las de delante, nunca al revés.
-  - Faltan (próximas fases): el impulsor de masa, la cinta de plastanio, las mejoras del núcleo, los
-    bloques de cargas (`payload`), las fábricas navales y las unidades de nivel 4 y 5.
+  - **Cinta de plastanio e impulsor de masa** (fase 7), con la lógica de `StackConveyor` y
+    `MassDriver`:
+    - **Cinta de plastanio**: la primera de una línea es el muelle de carga (acepta un solo tipo de
+      item, hasta 10); con la pila llena la pasa entera a la siguiente, que tarda 15 ticks en
+      recogerla, y la última la reparte como un enrutador. Las de en medio no aceptan items por los
+      lados. Los bordes se dibujan según el estado, como en el original.
+    - **Impulsor de masa** (3x3, alcance 55 casillas, 1,75 de energía por tick): con A se elige uno y
+      con A sobre otro se enlazan. Solo acepta items con un enlace; con 10 o más gira hacia su destino,
+      espera a que el otro gire hacia él y dispara hasta 120 items en un proyectil (recarga de 200
+      ticks). El que recibe los reparte a los bloques de alrededor. El proyectil daña a los enemigos
+      que encuentra (75) y entonces la carga se pierde.
+  - Faltan (próximas fases): las mejoras del núcleo, los bloques de cargas (`payload`), las fábricas
+    navales y las unidades de nivel 4 y 5.
 - Items: cobre, plomo, arena, carbón, grafito, silicio, titanio, torio, plastanio, tejido de fase,
   pirotita, metavidrio, chatarra (vetas nuevas), esporas, compuesto explosivo y aleación sobrecargada.
   Cadenas de producción: carbón → prensa → grafito, carbón + arena + energía → silicio,
@@ -290,6 +303,7 @@ Lo que ya funciona:
 | SELECT | Cambiar el item del clasificador |
 | A sobre un clasificador o descargador | Configurarlo con el filtro elegido |
 | A sobre una puerta | Abrirla o cerrarla |
+| A sobre un impulsor de masa (con el impulsor elegido) | Elegirlo; A sobre otro los enlaza (sobre el mismo enlace, lo quita) |
 | A sobre una fábrica de unidades | Cambiar la unidad que fabrica (el panel muestra cuál y cuánto le falta) |
 | A (tras perder) | Nueva partida en otro mapa |
 | START | Pausa: rama de tecnología, llamar la oleada ahora, guardar, cargar, opciones, salir al menú |
@@ -414,13 +428,17 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 - No está el generador térmico, porque el mapa no tiene suelos de calor. El taladro explosivo no se
   acelera con agua (en esta versión ningún taladro lo hace) y la cinta blindada no se anima, para no
   gastar ranuras fijas de la VRAM.
+- Cinta de plastanio: la pila no gira al tomar una curva y no se ven las entradas que asoman a los
+  bloques vecinos. Impulsor de masa: el cabezal se dibuja en 16 orientaciones (no gira suavemente),
+  no retrocede al disparar, guarda en cola a 2 impulsores que esperan para dispararle (los demás
+  esperan su turno) y, si el proyectil choca con una unidad, no hay explosión según su carga.
 - Los sprites se ven a la mitad de resolución (16 px por casilla) y con una paleta de 256 colores.
 
 ## Próximos pasos
 
 1. Probar la ROM en hardware real (DSi con TWiLight Menu++) y en melonDS.
 2. Probar en hardware las paletas extendidas de sprites (colores de equipo y parpadeo).
-3. Resto de bloques de Serpulo (impulsor de masa, cinta de plastanio, mejoras del núcleo, cargas).
+3. Resto de bloques de Serpulo (mejoras del núcleo, cargas).
 4. Unidades navales y de los niveles 4 y 5.
 5. Música.
 

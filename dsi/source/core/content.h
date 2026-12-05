@@ -248,6 +248,15 @@ typedef enum {
     BLOCK_CONSTRUCT3,
     BLOCK_CONSTRUCT4,
     BLOCK_CONSTRUCT5,
+    /* more of Serpulo (after the sites, so saved ids do not move) */
+    BLOCK_PLASTANIUM_CONVEYOR, /* StackConveyor: item = the stack's item, progress =
+                                  how many, timer = cooldown (STACK_*), aux = link
+                                  (0 none, 1 itself, 2 + d: came from direction d) */
+    BLOCK_MASS_DRIVER,    /* 3x3; timer = storage slot, aux = state (DRIVER_*),
+                             slot_item[0] / [1] = link x + 1 / y, slot_item[2..3] /
+                             slot_time[2..3] = shooters waiting (x + 1, y),
+                             progress = reload ticks left, liquid_amount = head
+                             angle (65536 a turn, 0 right) */
     BLOCK_COUNT
 } BlockId;
 
@@ -333,7 +342,7 @@ extern const TechContent item_tech_parent[ITEM_COUNT];   /* TechContent; 0 = not
 TechContent tech_parent(TechContent c);
 /* The tree's nodes in the original's order (the core first): children are
  * laid out in this order. */
-#define TECH_NODE_COUNT 131
+#define TECH_NODE_COUNT 133
 extern const TechContent tech_order[TECH_NODE_COUNT];
 /* Item.cost x10 (copper 0.5, lead 0.7...): weighs each item in the
  * research progress percentage */
@@ -460,6 +469,29 @@ int block_is_item_bridge(int block);
 #define BRIDGE_CAPACITY     10   /* itemCapacity: items waiting to enter the buffer */
 #define BRIDGE_MOVE_TIME     4   /* timerAccept: one item out every 4 ticks */
 #define MAX_BRIDGES         64   /* bridges with a buffer (DS memory) */
+
+/* Plastanium conveyor (StackConveyor): speed 4/60, recharge 2; the
+ * cooldown counts in 1/STACK_ONE */
+#define STACK_ONE         6000
+#define STACK_RECHARGE   (2 * STACK_ONE)
+#define STACK_SPEED        400   /* 4/60 of STACK_ONE a tick */
+#define STACK_CAPACITY      10
+enum { STACK_MOVE = 0, STACK_LOAD = 1, STACK_UNLOAD = 2 };
+
+/* Mass driver: itemCapacity 120, reload 200, range 440, minDistribute 10,
+ * rotateSpeed 5, bullet speed 5.5 and lifetime 200, consumePower(1.75) */
+#define DRIVER_CAPACITY    120
+#define DRIVER_RELOAD      200
+#define DRIVER_RANGE       WU(440)
+#define DRIVER_MIN          10
+#define DRIVER_POWER       175
+#define DRIVER_ROTATE_SPEED 910  /* 5 degrees in 1/65536 of a turn */
+#define DRIVER_NEAR        364   /* Angles.near(.., 2 degrees) */
+#define DRIVER_TRANSLATION WU(7)
+#define DRIVER_HIT_DST     WU(7)
+#define DRIVER_BOLT_SPEED  WU(5.5f)
+#define DRIVER_BOLT_LIFE   200
+enum { DRIVER_IDLE = 0, DRIVER_ACCEPTING = 1, DRIVER_SHOOTING = 2 };
 
 /* Power, in hundredths of a power unit per tick (the original's units) */
 #define GENERATOR_POWER    100   /* combustion generator powerProduction = 1 */
@@ -596,6 +628,7 @@ typedef enum {
     BULLET_SPECTRE_THORIUM,
     BULLET_SPECTRE_PYRATITE,
     BULLET_RAIL_SURGE,    /* foreshadow: RailBulletType, never spawned (an instant line) */
+    BULLET_DRIVER,        /* MassDriverBolt: carries the items (World.shots) */
     BULLET_TYPE_COUNT
 } BulletTypeId;
 

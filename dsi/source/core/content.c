@@ -233,6 +233,10 @@ const BlockDef block_defs[BLOCK_COUNT] = {
     [BLOCK_CONSTRUCT3]  = { "build3", "Construyendo", 0, 0, 3, 1, 0, CONSTRUCT_HEALTH, {0} },
     [BLOCK_CONSTRUCT4]  = { "build4", "Construyendo", 0, 0, 4, 1, 0, CONSTRUCT_HEALTH, {0} },
     [BLOCK_CONSTRUCT5]  = { "build5", "Construyendo", 0, 0, 5, 1, 0, CONSTRUCT_HEALTH, {0} },
+    [BLOCK_PLASTANIUM_CONVEYOR] = { "plastanium-conveyor", "Cinta plastanio", 1, 1, 1, 0, 1, 90,
+                            { [ITEM_PLASTANIUM] = 1, [ITEM_SILICON] = 1, [ITEM_GRAPHITE] = 1 } },
+    [BLOCK_MASS_DRIVER] = { "mass-driver", "Impulsor de masa", 1, 0, 3, 1, 0, 360,
+                            { [ITEM_TITANIUM] = 125, [ITEM_SILICON] = 75, [ITEM_LEAD] = 125, [ITEM_THORIUM] = 50 } },
 };
 
 int32_t block_build_time10(int block) {
@@ -301,6 +305,7 @@ const uint8_t block_category[BLOCK_COUNT] = {
     [BLOCK_PHASE_CONVEYOR] = CAT_DISTRIBUTION, [BLOCK_MULTI_PRESS] = CAT_CRAFTING, [BLOCK_OVERDRIVE_DOME] = CAT_EFFECT,
     [BLOCK_BLAST_DRILL] = CAT_PRODUCTION, [BLOCK_IMPACT_REACTOR] = CAT_POWER, [BLOCK_REPAIR_POINT] = CAT_UNITS,
     [BLOCK_REPAIR_TURRET] = CAT_UNITS, [BLOCK_DIODE] = CAT_POWER,
+    [BLOCK_PLASTANIUM_CONVEYOR] = CAT_DISTRIBUTION, [BLOCK_MASS_DRIVER] = CAT_DISTRIBUTION,
 };
 
 const char *const category_labels[CAT_COUNT] = {
@@ -398,12 +403,14 @@ const TechNode tech_tree[BLOCK_COUNT] = {
                               { [ITEM_COPPER] = 7200, [ITEM_LEAD] = 4100, [ITEM_SILICON] = 3000 } },
     [BLOCK_MULTIPLICATIVE_RECONSTRUCTOR] = { BLOCK_ADDITIVE_RECONSTRUCTOR,
                               { [ITEM_LEAD] = 27000, [ITEM_SILICON] = 18000, [ITEM_TITANIUM] = 13000, [ITEM_THORIUM] = 27000 } },
-    /* the rest of Serpulo; the armored and phase conveyors hang from the
-     * titanium conveyor (their parents, the plastanium conveyor and the
-     * mass driver, are not ported) */
+    /* the rest of Serpulo */
     [BLOCK_DISTRIBUTOR]   = { BLOCK_ROUTER, { [ITEM_LEAD] = 200, [ITEM_COPPER] = 200 } },
-    [BLOCK_ARMORED_CONVEYOR] = { BLOCK_TITANIUM_CONVEYOR, { [ITEM_PLASTANIUM] = 80, [ITEM_THORIUM] = 80, [ITEM_METAGLASS] = 80 } },
-    [BLOCK_PHASE_CONVEYOR] = { BLOCK_TITANIUM_CONVEYOR,
+    [BLOCK_PLASTANIUM_CONVEYOR] = { BLOCK_TITANIUM_CONVEYOR,
+                              { [ITEM_PLASTANIUM] = 80, [ITEM_SILICON] = 80, [ITEM_GRAPHITE] = 80 } },
+    [BLOCK_MASS_DRIVER]   = { BLOCK_TITANIUM_CONVEYOR,
+                              { [ITEM_TITANIUM] = 4310, [ITEM_SILICON] = 2470, [ITEM_LEAD] = 4310, [ITEM_THORIUM] = 1600 } },
+    [BLOCK_ARMORED_CONVEYOR] = { BLOCK_PLASTANIUM_CONVEYOR, { [ITEM_PLASTANIUM] = 80, [ITEM_THORIUM] = 80, [ITEM_METAGLASS] = 80 } },
+    [BLOCK_PHASE_CONVEYOR] = { BLOCK_MASS_DRIVER,
                               { [ITEM_PHASE_FABRIC] = 200, [ITEM_SILICON] = 200, [ITEM_LEAD] = 300, [ITEM_GRAPHITE] = 300 } },
     [BLOCK_MULTI_PRESS]   = { BLOCK_COAL_CENTRIFUGE,
                               { [ITEM_TITANIUM] = 3400, [ITEM_SILICON] = 800, [ITEM_LEAD] = 3400, [ITEM_GRAPHITE] = 1600 } },
@@ -514,7 +521,8 @@ const TechContent tech_order[TECH_NODE_COUNT] = {
     BLOCK_CORE,
     BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_DISTRIBUTOR, BLOCK_SORTER, BLOCK_OVERFLOW_GATE,
     BLOCK_INVERTED_SORTER, BLOCK_UNDERFLOW_GATE, BLOCK_CONTAINER, BLOCK_UNLOADER, BLOCK_VAULT,
-    BLOCK_BRIDGE, BLOCK_TITANIUM_CONVEYOR, BLOCK_PHASE_CONVEYOR, BLOCK_ARMORED_CONVEYOR,
+    BLOCK_BRIDGE, BLOCK_TITANIUM_CONVEYOR, BLOCK_MASS_DRIVER, BLOCK_PHASE_CONVEYOR, BLOCK_PLASTANIUM_CONVEYOR,
+    BLOCK_ARMORED_CONVEYOR,
     BLOCK_DRILL, BLOCK_MECHANICAL_PUMP, BLOCK_CONDUIT, BLOCK_LIQUID_JUNCTION, BLOCK_LIQUID_ROUTER,
     BLOCK_LIQUID_CONTAINER, BLOCK_LIQUID_TANK, BLOCK_BRIDGE_CONDUIT, BLOCK_PULSE_CONDUIT, BLOCK_PHASE_CONDUIT,
     BLOCK_PLATED_CONDUIT, BLOCK_ROTARY_PUMP, BLOCK_IMPULSE_PUMP,
@@ -681,6 +689,10 @@ const BulletType bullet_types[BULLET_TYPE_COUNT] = {
      * unit it goes through takes away its health from the damage left
      * (pierceDamageFactor 1) */
     [BULLET_RAIL_SURGE]       = { .damage = 1350, .ammo_multiplier = 1, .reload_percent = 100, .hits = BOTH },
+    /* MassDriverBolt (BasicBulletType(1, 75)): not against buildings; the
+     * explosion of the items it carries when it hits a unit is not ported */
+    [BULLET_DRIVER]           = { .speed = DRIVER_BOLT_SPEED, .damage = 75, .lifetime = DRIVER_BOLT_LIFE,
+                                  .ammo_multiplier = 1, .reload_percent = 100, .hits = BOTH },
 };
 
 /* fuse: ShrapnelBulletType, length = range + 10 */

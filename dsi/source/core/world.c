@@ -22,6 +22,7 @@
  */
 #include "world.h"
 #include "combat.h"
+#include "trig.h"
 
 #include <string.h>
 
@@ -260,8 +261,11 @@ static int is_power_block(int block) {
            power_production(block) || battery_capacity(block) || block_power_use(block) || mend_def(block) ||
            pump_power(block) || liquid_generator_def(block) || separator_def(block) || block == BLOCK_THORIUM_REACTOR ||
            factory_def(block) || reconstructor_def(block) || repair_def(block) || block == BLOCK_PHASE_CONVEYOR ||
-           block == BLOCK_OVERDRIVE_DOME || block == BLOCK_IMPACT_REACTOR;
+           block == BLOCK_OVERDRIVE_DOME || block == BLOCK_IMPACT_REACTOR || block == BLOCK_MASS_DRIVER;
 }
+
+/* blocks with their items in World.storages (Tile.timer = slot) */
+int uses_storage(int block) { return storage_capacity(block) || block == BLOCK_MASS_DRIVER; }
 
 static int storage_slot_free(const World *w) {
     for (int i = 0; i < MAX_STORAGE; i++)
@@ -382,7 +386,7 @@ static BuildResult can_place(const World *w, BlockId block, int x, int y, int pa
     for (int i = 0; i < ITEM_COUNT && pay; i++)
         if (w->core_items[i] < block_defs[block].cost[i]) return BUILD_NO_RESOURCES;
     if (block_is_item_bridge(block) && bridge_slot_free(w) < 0) return BUILD_LIMIT;
-    if (storage_capacity(block) && storage_slot_free(w) < 0) return BUILD_LIMIT;
+    if (uses_storage(block) && storage_slot_free(w) < 0) return BUILD_LIMIT;
     return BUILD_OK;
 }
 
@@ -439,7 +443,8 @@ static BuildResult place(World *w, BlockId block, int x, int y, int rot, int pay
         o->item = (uint8_t)world_drill_ore_tier(w, x, y, size, drill_def(block)->tier, &count);
         o->aux = (uint8_t)count;
     }
-    if (storage_capacity(block)) {
+    if (block == BLOCK_MASS_DRIVER) o->liquid_amount = 16384;   /* rotation = 90 */
+    if (uses_storage(block)) {
         int slot = storage_slot_free(w);
         memset(&w->storages[slot], 0, sizeof(StorageBuffer));
         w->storages[slot].used = 1;
@@ -455,7 +460,7 @@ static void clear_block(World *w, int x, int y) {
     int ox, oy, size = block_defs[t->block].size;
     world_origin(w, x, y, &ox, &oy);
     if (block_is_item_bridge(t->block) && t->timer < MAX_BRIDGES) w->bridges[t->timer].used = 0;
-    if (storage_capacity(t->block)) {
+    if (uses_storage(t->block)) {
         Tile *o = world_tile(w, ox, oy);
         if (o->timer < MAX_STORAGE) w->storages[o->timer].used = 0;
     }
@@ -932,6 +937,7 @@ static int outputs_items(int block) {
         case BLOCK_BRIDGE: case BLOCK_OVERFLOW_GATE: case BLOCK_UNDERFLOW_GATE:
         case BLOCK_ARMORED_CONVEYOR: case BLOCK_DISTRIBUTOR: case BLOCK_PHASE_CONVEYOR:
         case BLOCK_SILICON_SMELTER: case BLOCK_UNLOADER: case BLOCK_SEPARATOR: case BLOCK_DISASSEMBLER:
+        case BLOCK_PLASTANIUM_CONVEYOR: case BLOCK_MASS_DRIVER:
             return 1;
         default:
             return 0;
@@ -947,7 +953,7 @@ static int conveyor_blends(World *w, int x, int y, int rot, int i) {
     if (!o) return 0;
     /* ArmoredConveyor.blends(): from the sides only conveyors */
     if (i != 2 && world_tile(w, x, y)->block == BLOCK_ARMORED_CONVEYOR && !block_is_conveyor(o->block)) return 0;
-    if (block_is_conveyor(o->block))   /* only if it points at us */
+    if (block_is_conveyor(o->block) || o->block == BLOCK_PLASTANIUM_CONVEYOR)   /* only if it points at us */
         return nx + dir_dx[o->rot] == x && ny + dir_dy[o->rot] == y;
     return outputs_items(o->block);
 }
@@ -1229,6 +1235,148 @@ static int bridge_accept(World *w, Tile *t, int x, int y, int dir, ItemId item, 
 
 static int graph_of(World *w, int x, int y);
 
+/* ---- plastanium conveyor (StackConveyor) and mass driver: state ---- */
+
+static int is_stack(const Tile *t) { return t && t->block == BLOCK_PLASTANIUM_CONVEYOR; }
+
+static int stack_state_d(World *w, int x, int y, int depth);
+
+/* StackConveyor.blends() while the state is being worked out (stateMove):
+ * only stack conveyors, the one in front, those pointing at this one and
+ * an unloading one behind (it does not output rotated) */
+static int stack_blends_base(World *w, int x, int y, int rot, int i, int depth) {
+    int d = (rot - i) & 3, nx = x + dir_dx[d], ny = y + dir_dy[d];
+    Tile *o = world_tile(w, nx, ny);
+    if (!is_stack(o)) return 0;
+    if (i == 0 || o->rot == DIR_OPPOSITE(d)) return 1;
+    return i == 2 && depth > 0 && stack_state_d(w, nx, ny, depth - 1) == STACK_UNLOAD;
+}
+
+/* StackConveyorBuild.onProximityUpdate(): a loading dock at the start of
+ * a line (nothing joins it from the sides or behind), an unloading one at
+ * its end; `depth` bounds the look at the neighbours' states */
+static int stack_state_d(World *w, int x, int y, int depth) {
+    Tile *t = world_tile(w, x, y);
+    int rot = t->rot & 3;
+    if (stack_blends_base(w, x, y, rot, 1, depth) || stack_blends_base(w, x, y, rot, 3, depth)) return STACK_MOVE;
+    int front = stack_blends_base(w, x, y, rot, 0, depth), back = stack_blends_base(w, x, y, rot, 2, depth);
+    int bx = x - dir_dx[rot], by = y - dir_dy[rot];
+    if (front && (!back || (depth > 0 && is_stack(world_tile(w, bx, by)) &&
+                            stack_state_d(w, bx, by, depth - 1) == STACK_UNLOAD))) {
+        /* it cannot load while another one faces it */
+        for (int d = 0; d < 4; d++) {
+            Tile *o = world_tile(w, x + dir_dx[d], y + dir_dy[d]);
+            if (is_stack(o) && o->rot == DIR_OPPOSITE(d)) return STACK_MOVE;
+        }
+        return STACK_LOAD;
+    }
+    return !front && back ? STACK_UNLOAD : STACK_MOVE;
+}
+
+static int stack_state(World *w, int x, int y) { return stack_state_d(w, x, y, 2); }
+
+static int outputs_items(int block);
+
+int world_stack_state(World *w, int x, int y, int *blend) {
+    Tile *t = world_tile(w, x, y);
+    if (!is_stack(t)) return -1;
+    int state = stack_state(w, x, y), rot = t->rot & 3;
+    *blend = 0;
+    for (int i = 0; i < 4; i++) {
+        int b;
+        if (state == STACK_LOAD) {
+            /* a loading dock joins whatever feeds it (lookingAtEither) */
+            int d = (rot - i) & 3;
+            Tile *o = world_tile(w, x + dir_dx[d], y + dir_dy[d]);
+            int rotated = o && (block_is_conveyor(o->block) || is_stack(o));
+            b = o && (outputs_items(o->block) || is_stack(o)) &&
+                (i == 0 || !rotated || (o->rot & 3) == DIR_OPPOSITE(d));
+        } else {
+            b = stack_blends_base(w, x, y, rot, i, 2);
+        }
+        if (b) *blend |= 1 << i;
+    }
+    return state;
+}
+
+int world_stack_pos(const World *w, int x, int y, int *dx, int *dy, int *percent) {
+    const Tile *t = world_tile_c(w, x, y);
+    if (!t || t->block != BLOCK_PLASTANIUM_CONVEYOR || !t->aux || !t->progress) return 0;
+    *dx = *dy = 0;
+    *percent = 100;
+    if (t->aux >= 2) {
+        int d = (t->aux - 2) & 3, c = t->timer > STACK_ONE ? STACK_ONE : t->timer;
+        *dx = dir_dx[d];
+        *dy = dir_dy[d];
+        *percent = 100 - c * 100 / STACK_ONE;
+    }
+    return 1;
+}
+
+/* the mass driver with its origin at (x,y) */
+static Tile *driver_at(World *w, int x, int y) {
+    Tile *t = world_tile(w, x, y);
+    return t && t->block == BLOCK_MASS_DRIVER && t->part == 0 ? t : 0;
+}
+
+static int driver_in_range(int x, int y, int tx, int ty) {
+    int32_t dx = (tx - x) * SUB_PER_TILE, dy = (ty - y) * SUB_PER_TILE;
+    return dx * dx + dy * dy <= (int32_t)DRIVER_RANGE * DRIVER_RANGE;
+}
+
+static uint16_t *driver_items(World *w, const Tile *o) {
+    return o->timer < MAX_STORAGE ? w->storages[o->timer].items : 0;
+}
+
+static int driver_total(World *w, const Tile *o) {
+    uint16_t *items = driver_items(w, o);
+    int n = 0;
+    for (int i = 0; items && i < ITEM_COUNT; i++) n += items[i];
+    return n;
+}
+
+/* MassDriverBuild.linkValid() */
+static int driver_link(World *w, const Tile *o, int x, int y, int *lx, int *ly) {
+    if (!o->slot_item[0]) return 0;
+    *lx = o->slot_item[0] - 1;
+    *ly = o->slot_item[1];
+    return driver_at(w, *lx, *ly) && (*lx != x || *ly != y) && driver_in_range(x, y, *lx, *ly);
+}
+
+int world_driver_configure(World *w, int x, int y, int tx, int ty) {
+    Tile *t = world_tile(w, x, y), *u = world_tile(w, tx, ty);
+    if (!t || !u || t->block != BLOCK_MASS_DRIVER || u->block != BLOCK_MASS_DRIVER) return -1;
+    int ox, oy, px, py;
+    world_origin(w, x, y, &ox, &oy);
+    world_origin(w, tx, ty, &px, &py);
+    Tile *o = world_tile(w, ox, oy);
+    if ((ox == px && oy == py) || (o->slot_item[0] == px + 1 && o->slot_item[1] == py)) {
+        o->slot_item[0] = o->slot_item[1] = 0;
+        return 0;
+    }
+    if (!driver_in_range(ox, oy, px, py)) return -1;
+    o->slot_item[0] = (uint8_t)(px + 1);
+    o->slot_item[1] = (uint8_t)py;
+    return 1;
+}
+
+int world_driver_info(const World *w, int x, int y, int *lx, int *ly, int *items, int *state, int *angle) {
+    World *ww = (World *)w;
+    Tile *t = world_tile(ww, x, y);
+    if (!t || t->block != BLOCK_MASS_DRIVER) return 0;
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    Tile *o = world_tile(ww, ox, oy);
+    if (lx && ly) {
+        int linked = driver_link(ww, o, ox, oy, lx, ly);
+        if (!linked) *lx = *ly = -1;
+    }
+    if (items) *items = driver_total(ww, o);
+    if (state) *state = o->aux;
+    if (angle) *angle = o->liquid_amount;
+    return 1;
+}
+
 static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit, int from_sorter) {
     Tile *t = world_tile(w, x, y);
     if (!t) return 0;
@@ -1270,6 +1418,29 @@ static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit,
             uint8_t *n = &o->slot_item[item == ITEM_THORIUM ? 0 : 1];
             if (o->slot_item[0] + o->slot_item[1] >= GENERATOR_CAPACITY) return 0;
             if (commit) (*n)++;
+            return 1;
+        }
+        case BLOCK_PLASTANIUM_CONVEYOR:
+            /* StackConveyorBuild.acceptItem(): only a loading dock, not while
+             * it cools down, one kind of item, not from its front */
+            if (t->timer > STACK_RECHARGE - STACK_ONE || t->progress >= STACK_CAPACITY ||
+                (t->progress && t->item != item) || t->rot == DIR_OPPOSITE(dir) ||
+                stack_state(w, x, y) != STACK_LOAD)
+                return 0;
+            if (commit) {
+                if (!t->progress) t->aux = 1;   /* poofIn() */
+                t->item = (uint8_t)item;
+                t->progress++;
+            }
+            return 1;
+        case BLOCK_MASS_DRIVER: {
+            /* only while it has a link: items.total() < itemCapacity */
+            int ox, oy, lx, ly;
+            world_origin(w, x, y, &ox, &oy);
+            Tile *o = world_tile(w, ox, oy);
+            uint16_t *items = driver_items(w, o);
+            if (!items || driver_total(w, o) >= DRIVER_CAPACITY || !driver_link(w, o, ox, oy, &lx, &ly)) return 0;
+            if (commit) items[item]++;
             return 1;
         }
         case BLOCK_ARMORED_CONVEYOR:
@@ -1821,6 +1992,243 @@ int world_bridge_items(const World *w, int x, int y) {
     const Tile *t = world_tile_c(w, x, y);
     if (!t || !block_is_item_bridge(t->block) || t->timer >= MAX_BRIDGES) return 0;
     return w->bridges[t->timer].count;
+}
+
+/* ---- plastanium conveyor and mass driver: update ---- */
+
+/* StackConveyorBuild.updateTile(): the stack is reeled in, then a full
+ * loading dock (or any other) passes it all to an empty one in front, and
+ * the last one hands it out like a router */
+static void stack_update(World *w, Tile *t, int x, int y) {
+    if (t->timer) {
+        int dec = STACK_SPEED * world_boost(w, x, y) / 100;
+        t->timer = (uint16_t)(t->timer > dec ? t->timer - dec : 0);
+    }
+    if (!t->aux || t->timer) return;
+    if (!t->progress) { t->aux = 0; t->item = ITEM_NONE; return; }
+    int state = stack_state(w, x, y), rot = t->rot & 3;
+    if (state == STACK_UNLOAD) {
+        while (t->progress && dump_around(w, x, y, 1, &t->slot_item[0], (ItemId)t->item)) t->progress--;
+        if (!t->progress) { t->item = ITEM_NONE; t->aux = 0; }   /* poofOut() */
+    } else if (state != STACK_LOAD || t->progress >= STACK_CAPACITY) {
+        Tile *f = world_tile(w, x + dir_dx[rot], y + dir_dy[rot]);
+        if (is_stack(f) && !f->aux) {
+            f->item = t->item;
+            f->progress = t->progress;
+            f->aux = (uint8_t)(2 + DIR_OPPOSITE(rot));
+            f->timer = STACK_ONE;
+            t->item = ITEM_NONE;
+            t->progress = 0;
+            t->aux = 0;
+            t->timer = STACK_RECHARGE;
+        }
+    }
+}
+
+static int driver_sat(World *w, int x, int y) {
+    int g = graph_of(w, x, y);
+    return g ? w->power_sat[g] : 0;
+}
+
+/* angle from the driver at (x,y) to the one at (tx,ty), 65536 a turn */
+static uint16_t driver_angle(int x, int y, int tx, int ty) {
+    return (uint16_t)((trig_atan2(y - ty, tx - x) & 255) << 8);
+}
+
+static uint16_t driver_turn(uint16_t cur, uint16_t target, int speed) {
+    int diff = (int16_t)(uint16_t)(target - cur);
+    if (diff > speed) diff = speed;
+    if (diff < -speed) diff = -speed;
+    return (uint16_t)(cur + diff);
+}
+
+static int driver_near(uint16_t a, uint16_t b) {
+    int diff = (int16_t)(uint16_t)(a - b);
+    return diff <= DRIVER_NEAR && diff >= -DRIVER_NEAR;
+}
+
+/* waitingShooters (the first two): slot_item[2 + k] = x + 1, slot_time[2 + k] = y */
+static void driver_unqueue(Tile *o, int k) {
+    if (k == 0) { o->slot_item[2] = o->slot_item[3]; o->slot_time[2] = o->slot_time[3]; }
+    o->slot_item[3] = 0;
+    o->slot_time[3] = 0;
+    if (!o->slot_item[2]) o->slot_time[2] = 0;
+}
+
+static void driver_unqueue_at(Tile *o, int x, int y) {
+    for (int k = 1; k >= 0; k--)
+        if (o->slot_item[2 + k] == x + 1 && o->slot_time[2 + k] == y) driver_unqueue(o, k);
+}
+
+static void driver_queue(Tile *o, int x, int y) {
+    for (int k = 0; k < 2; k++) {
+        if (o->slot_item[2 + k] == x + 1 && o->slot_time[2 + k] == y) return;
+        if (!o->slot_item[2 + k]) {
+            o->slot_item[2 + k] = (uint8_t)(x + 1);
+            o->slot_time[2 + k] = (uint8_t)y;
+            return;
+        }
+    }
+}
+
+/* MassDriverBuild.shooterValid() */
+static int driver_shooter_valid(World *w, int x, int y, int sx, int sy) {
+    Tile *s = driver_at(w, sx, sy);
+    return s && s->slot_item[0] == x + 1 && s->slot_item[1] == y && driver_sat(w, sx, sy) > 0 &&
+           driver_in_range(x, y, sx, sy);
+}
+
+/* Building.dump(): one item to the next building around that takes one,
+ * trying the items in content order */
+static void driver_dump(World *w, Tile *o, int x, int y, uint16_t *items) {
+    for (int i = 0; i < 12; i++) {
+        int k = (o->slot_time[0] + i) % 12, nx, ny;
+        perimeter_pos(x, y, 3, k, &nx, &ny);
+        for (int item = 1; item < ITEM_COUNT; item++) {
+            if (!items[item] || !give(w, nx, ny, k / 3, (ItemId)item)) continue;
+            items[item]--;
+            o->slot_time[0] = (uint8_t)((k + 1) % 12);
+            return;
+        }
+    }
+}
+
+/* MassDriverBuild.fire(): up to itemCapacity items in one bolt */
+static void driver_fire(World *w, Tile *o, int x, int y, int lx, int ly) {
+    int slot = -1, bi = -1;
+    for (int i = 0; i < MAX_DRIVER_SHOTS && slot < 0; i++)
+        if (!w->shots[i].used) slot = i;
+    for (int i = 0; i < MAX_BULLETS && bi < 0; i++)
+        if (!w->bullets[i].alive) bi = i;
+    if (slot < 0) return;
+    o->progress = DRIVER_RELOAD;
+    o->rot = 0;
+    DriverShot *s = &w->shots[slot];
+    memset(s, 0, sizeof(*s));
+    s->used = 1;
+    s->fx = (int8_t)x; s->fy = (int8_t)y; s->tx = (int8_t)lx; s->ty = (int8_t)ly;
+    uint16_t *items = driver_items(w, o);
+    int total = 0;
+    for (int i = 1; i < ITEM_COUNT; i++) {
+        int n = items[i] < DRIVER_CAPACITY - total ? items[i] : DRIVER_CAPACITY - total;
+        s->items[i] = (uint8_t)n;
+        items[i] = (uint16_t)(items[i] - n);
+        total += n;
+    }
+    int32_t cx = x * SUB_PER_TILE + 3 * SUB_PER_TILE / 2, cy = y * SUB_PER_TILE + 3 * SUB_PER_TILE / 2;
+    int32_t dx = (lx - x) * SUB_PER_TILE, dy = (ly - y) * SUB_PER_TILE;
+    int32_t len = isqrt((uint32_t)(dx * dx + dy * dy));
+    if (len < 1) len = 1;
+    /* timeToArrive = min(bulletLifetime, dst / bulletSpeed) */
+    int arrive = len / DRIVER_BOLT_SPEED;
+    s->arrive = (uint8_t)(arrive > DRIVER_BOLT_LIFE ? DRIVER_BOLT_LIFE : arrive < 1 ? 1 : arrive);
+    s->bullet = SHOT_NO_BULLET;
+    if (bi >= 0) {
+        Bullet *b = &w->bullets[bi];
+        memset(b, 0, sizeof(*b));
+        b->alive = 1;
+        b->type = BULLET_DRIVER;
+        b->team = TEAM_SHARDED;
+        b->life = DRIVER_BOLT_LIFE;
+        b->x = cx + dx * DRIVER_TRANSLATION / len;
+        b->y = cy + dy * DRIVER_TRANSLATION / len;
+        b->vx = dx * DRIVER_BOLT_SPEED / len;
+        b->vy = dy * DRIVER_BOLT_SPEED / len;
+        b->aim_x = b->aim_y = -1;
+        b->pad = (uint8_t)(slot + 1);
+        s->bullet = (uint8_t)bi;
+    }
+    /* shootSound: the plain shot sound here */
+    world_emit(EV_SHOOT, cx + dx * DRIVER_TRANSLATION / len, cy + dy * DRIVER_TRANSLATION / len, UNIT_TYPE_COUNT + 1, 0);
+}
+
+/* MassDriverBuild.updateTile() */
+static void driver_update(World *w, Tile *o, int x, int y) {
+    uint16_t *items = driver_items(w, o);
+    if (!items) return;
+    int lx = 0, ly = 0, has_link = driver_link(w, o, x, y, &lx, &ly);
+    int eff = power_use(w, x, y, DRIVER_POWER);
+    if (o->progress) {
+        /* reloadCounter -= edelta() / reload */
+        int acc = o->rot + eff * world_boost(w, x, y) / 100;
+        while (acc >= 100 && o->progress) { o->progress--; acc -= 100; }
+        o->rot = (uint8_t)(o->progress ? acc : 0);
+    }
+    if (o->slot_item[2] && !driver_shooter_valid(w, x, y, o->slot_item[2] - 1, o->slot_time[2])) driver_unqueue(o, 0);
+    int space = DRIVER_CAPACITY - driver_total(w, o);
+    if (o->aux == DRIVER_IDLE) {
+        if (o->slot_item[2] && space >= DRIVER_MIN) o->aux = DRIVER_ACCEPTING;
+        else if (has_link) o->aux = DRIVER_SHOOTING;
+    }
+    if (o->aux == DRIVER_IDLE || o->aux == DRIVER_ACCEPTING) driver_dump(w, o, x, y, items);
+    if (eff <= 0) return;
+    int speed = DRIVER_ROTATE_SPEED * eff / 100;
+    space = DRIVER_CAPACITY - driver_total(w, o);
+    if (o->aux == DRIVER_ACCEPTING) {
+        if (!o->slot_item[2] || space < DRIVER_MIN) { o->aux = DRIVER_IDLE; return; }
+        o->liquid_amount = driver_turn(o->liquid_amount, driver_angle(x, y, o->slot_item[2] - 1, o->slot_time[2]), speed);
+    } else if (o->aux == DRIVER_SHOOTING) {
+        if (!has_link || (o->slot_item[2] && space >= DRIVER_MIN)) { o->aux = DRIVER_IDLE; return; }
+        Tile *l = driver_at(w, lx, ly);
+        uint16_t target = driver_angle(x, y, lx, ly);
+        if (DRIVER_CAPACITY - space >= DRIVER_MIN && DRIVER_CAPACITY - driver_total(w, l) >= DRIVER_MIN) {
+            driver_queue(l, x, y);
+            if (!o->progress) {
+                o->liquid_amount = driver_turn(o->liquid_amount, target, speed);
+                if (l->slot_item[2] == x + 1 && l->slot_time[2] == y && l->aux == DRIVER_ACCEPTING &&
+                    driver_near(o->liquid_amount, target) && driver_near(l->liquid_amount, (uint16_t)(target + 32768))) {
+                    driver_fire(w, o, x, y, lx, ly);
+                    o->aux = DRIVER_IDLE;
+                }
+            }
+        }
+    }
+}
+
+/* MassDriverBolt.update(): the bolt reaches its target (handlePayload);
+ * the target waits for it until timeToArrive */
+static void shots_update(World *w) {
+    for (int i = 0; i < MAX_DRIVER_SHOTS; i++) {
+        DriverShot *s = &w->shots[i];
+        if (!s->used) continue;
+        if (s->bullet != SHOT_NO_BULLET) {
+            Bullet *b = &w->bullets[s->bullet];
+            Tile *to = driver_at(w, s->tx, s->ty);
+            if (!b->alive || b->type != BULLET_DRIVER || b->pad != i + 1) {
+                s->bullet = SHOT_NO_BULLET;   /* it hit a unit or flew off: the items are lost */
+            } else if (to) {
+                int32_t half = 3 * SUB_PER_TILE / 2;
+                int32_t fx = s->fx * SUB_PER_TILE + half, fy = s->fy * SUB_PER_TILE + half;
+                int32_t tx = s->tx * SUB_PER_TILE + half, ty = s->ty * SUB_PER_TILE + half;
+                int32_t base = isqrt((uint32_t)((tx - fx) * (tx - fx) + (ty - fy) * (ty - fy)));
+                int32_t d1 = isqrt((uint32_t)((b->x - fx) * (b->x - fx) + (b->y - fy) * (b->y - fy)));
+                int32_t d2 = isqrt((uint32_t)((b->x - tx) * (b->x - tx) + (b->y - ty) * (b->y - ty)));
+                int32_t off = d1 + d2 - base;
+                if (d1 > base || (off < WU(4) && off > -WU(4) && d2 <= DRIVER_HIT_DST)) {
+                    uint16_t *items = driver_items(w, to);
+                    int total = driver_total(w, to);
+                    for (int k = 1; items && k < ITEM_COUNT && total < 2 * DRIVER_CAPACITY; k++) {
+                        int n = s->items[k] < 2 * DRIVER_CAPACITY - total ? s->items[k] : 2 * DRIVER_CAPACITY - total;
+                        items[k] = (uint16_t)(items[k] + n);
+                        total += n;
+                    }
+                    to->progress = DRIVER_RELOAD;
+                    to->rot = 0;
+                    world_emit(EV_HIT, tx, ty, 1, 0);
+                    b->alive = 0;
+                    s->bullet = SHOT_NO_BULLET;
+                }
+            }
+        }
+        if (s->arrive && --s->arrive == 0) {
+            Tile *to = driver_at(w, s->tx, s->ty);
+            if (to) {
+                driver_unqueue_at(to, s->fx, s->fy);
+                to->aux = DRIVER_IDLE;
+            }
+        }
+        if (s->bullet == SHOT_NO_BULLET && !s->arrive) s->used = 0;
+    }
 }
 
 /* ---- power ---- */
@@ -2664,6 +3072,8 @@ void world_update(World *w) {
                 case BLOCK_ARMORED_CONVEYOR:
                 case BLOCK_TITANIUM_CONVEYOR: conveyor_update(w, t, x, y); break;
                 case BLOCK_DISTRIBUTOR: if (t->part == 0) distributor_update(w, t, x, y); break;
+                case BLOCK_PLASTANIUM_CONVEYOR: stack_update(w, t, x, y); break;
+                case BLOCK_MASS_DRIVER: if (t->part == 0) driver_update(w, t, x, y); break;
                 case BLOCK_OVERDRIVE_DOME: if (t->part == 0) dome_update(w, t, x, y); break;
                 case BLOCK_IMPACT_REACTOR: if (t->part == 0) impact_update(w, t, x, y); break;
                 case BLOCK_REPAIR_POINT:
@@ -2737,6 +3147,7 @@ void world_update(World *w) {
         }
     power_settle(w);
     combat_update(w);
+    shots_update(w);
     builders_update(w);
     w->tick++;
 }
