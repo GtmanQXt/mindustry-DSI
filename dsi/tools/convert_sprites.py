@@ -162,6 +162,8 @@ GENERIC = [
     # counterclockwise from up, its rotation when built, so the first one is
     # the icon); variant = angle step
     ("MASS_DRIVER", 3, "driver:mass-driver"),
+    ("CORE_FOUNDATION", 4, [["core-foundation", ("core-foundation-team", TEAM_SHARDED)]]),
+    ("CORE_NUCLEUS", 5, [["core-nucleus", ("core-nucleus-team", TEAM_SHARDED)]]),
 ]
 DRIVER_ANGLES = 16
 # Drills (sprite, size, item region): the item region is drawn in the marker
@@ -220,7 +222,9 @@ BULLETS = [("basic", "eac1a8", "d39169", 7, 9),     # duo copper: copperAmmoFron
            ("basic", "ffffff", "f595be", 16, 23),  # spectre thorium
            ("basic", "f8ad42", "f68021", 16, 21),  # spectre pyratite
            ("basic", "ffffff", "f3e979", 4, 4),    # foreshadow: never drawn (an instant rail)
-           ("shell", "fff8e8", "f9c27a", 11, 13)]  # mass driver: MassDriverBolt (sprite "shell")
+           ("shell", "fff8e8", "f9c27a", 11, 13),  # mass driver: MassDriverBolt (sprite "shell")
+           ("bolt", "ffd27e", None, 0, 0),         # beta: as the alpha's
+           ("bolt", "ffd27e", None, 0, 0)]         # gamma
 TEAM_CRUX = "f25555"
 UNIT_PX = 32       # sprite canvas for units / turret heads (rotated by the DS hardware)
 # Units in UnitTypeId order (content.h), at rest and facing up, in the
@@ -244,7 +248,9 @@ UNITS = [("dagger", 32, "mech", [("large-weapon", 4, 2)], False),
          ("zenith", 64, "air", [("zenith-missiles", 7, -2)], True),
          ("mono", 32, "air", [], True),
          ("poly", 32, "air", [("poly-weapon", 3.75, -2.5)], True),
-         ("mega", 64, "air", [("heal-weapon-mount", 8, -6), ("heal-weapon-mount", 4, 5)], True)]
+         ("mega", 64, "air", [("heal-weapon-mount", 8, -6), ("heal-weapon-mount", 4, 5)], True),
+         ("beta", 32, "air-under", [("small-mount-weapon", 3, 1)], True),
+         ("gamma", 32, "air-under", [("small-mount-weapon", 1, 2)], True)]
 # rotating turret heads: 32x32 sprites (1x1 and 2x2 turrets), 64x64 (3x3)
 HEADS32 = ["duo", "scatter", "hail", "scorch", "arc", "lancer", "parallax", "segment", "salvo", "swarmer", "wave",
            "repair-point", "repair-turret"]

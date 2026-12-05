@@ -152,7 +152,7 @@ static void flow_field(World *w, uint16_t *out, int (*cost_fn)(World *, int, int
     pool_used = 0;
     int pending = 0;
     for (int i = 0; i < NTILES; i++)
-        if (to_spawn ? i == w->spawn_y * WORLD_W + w->spawn_x : w->tiles[i].block == BLOCK_CORE) {
+        if (to_spawn ? i == w->spawn_y * WORLD_W + w->spawn_x : block_is_core(w->tiles[i].block)) {
             dist[i] = 0;
             push(i, 0);
             pending++;
@@ -171,7 +171,7 @@ static void flow_field(World *w, uint16_t *out, int (*cost_fn)(World *, int, int
                     int nx = x + dir_dx[k], ny = y + dir_dy[k];
                     if (nx < 0 || ny < 0 || nx >= WORLD_W || ny >= WORLD_H) continue;
                     int m = ny * WORLD_W + nx;
-                    if (cost[m] < 0 || (!to_spawn && w->tiles[m].block == BLOCK_CORE)) continue;
+                    if (cost[m] < 0 || (!to_spawn && block_is_core(w->tiles[m].block))) continue;
                     uint32_t nd = d + (uint32_t)cost[m];
                     if (nd < dist[m] && pool_used < POOL) {
                         dist[m] = nd;
@@ -278,10 +278,10 @@ static void spawn_player(World *w) {
     memset(u, 0, sizeof(*u));
     u->alive = 1;
     u->team = TEAM_SHARDED;
-    u->type = UNIT_ALPHA;
-    u->health = (int16_t)unit_defs[UNIT_ALPHA].health;
-    u->x = w->core_x * SUB_PER_TILE + HALF_TILE;
-    u->y = w->core_y * SUB_PER_TILE + HALF_TILE;
+    /* CoreBlock.unitType: alpha, beta or gamma */
+    u->type = (uint8_t)world_ship_type(w);
+    u->health = (int16_t)unit_defs[u->type].health;
+    world_core_center(w, &u->x, &u->y);
     u->angle = 64;
     u->target_x = u->target_y = u->target_unit = -1;
     u->task_x = u->task_y = -1;
@@ -522,7 +522,7 @@ static int heal_building(World *w, int x, int y, int percent_x10) {
 
 static int building_damaged(World *w, int x, int y) {
     Tile *t = world_tile(w, x, y);
-    if (!is_building(t) || t->block == BLOCK_CORE || !block_defs[t->block].health) return 0;
+    if (!is_building(t) || block_is_core(t->block) || !block_defs[t->block].health) return 0;
     int ox, oy;
     world_origin(w, x, y, &ox, &oy);
     Tile *o = world_tile(w, ox, oy);
@@ -827,8 +827,8 @@ static int unit_can_stand(World *w, const Unit *u, int32_t x, int32_t y) {
     return def->legs ? leg_walkable(w, tx, ty) : tile_walkable(w, tx, ty);
 }
 
-static int32_t core_cx(World *w) { return w->core_x * SUB_PER_TILE + HALF_TILE; }
-static int32_t core_cy(World *w) { return w->core_y * SUB_PER_TILE + HALF_TILE; }
+static int32_t core_cx(World *w) { int32_t x, y; world_core_center(w, &x, &y); return x; }
+static int32_t core_cy(World *w) { int32_t x, y; world_core_center(w, &x, &y); return y; }
 static int32_t spawn_cx(World *w) { return w->spawn_x * SUB_PER_TILE + HALF_TILE; }
 static int32_t spawn_cy(World *w) { return w->spawn_y * SUB_PER_TILE + HALF_TILE; }
 
@@ -1059,7 +1059,7 @@ static void ground_update(World *w, Unit *u) {
     int crux = u->team == TEAM_CRUX;
     int32_t range = def->range;
     int32_t core_d2 = dist2(u->x, u->y, core_cx(w), core_cy(w));
-    int32_t core_r = range * 10 / 13 + CORE_SIZE * HALF_TILE;
+    int32_t core_r = range * 10 / 13 + world_core_size(w) * HALF_TILE;
     int32_t tcx, tcy;
     u->vx = u->vy = 0;
 
@@ -1171,7 +1171,7 @@ static void flying_update(World *w, Unit *u) {
     if (!target_pos(w, u, &tcx, &tcy, 0) || u->retarget == 0) {
         u->retarget = RETARGET_TIME;
         if (crux) {
-            int32_t r = def->range + CORE_SIZE * HALF_TILE;
+            int32_t r = def->range + world_core_size(w) * HALF_TILE;
             if (dist2(u->x, u->y, core_cx(w), core_cy(w)) <= r * r) target_core(w, u);
             else if (!target_flag(w, u) && (u->type == UNIT_HORIZON || !find_target(w, u, def->range, 0, def->targets)))
                 target_core(w, u);
@@ -1242,7 +1242,9 @@ int world_player_can_mine(const World *w, int x, int y) {
     const Tile *t = &w->tiles[y * WORLD_W + x];
     if (t->block != BLOCK_AIR || t->ore == ORE_NONE) return 0;   /* sand floor: playerUnmineable */
     ItemId item = content_drop((FloorId)t->floor, (OreId)t->ore);
-    return item != ITEM_NONE && item_defs[item].hardness <= ALPHA_MINE_TIER;
+    const Unit *p = &w->units[PLAYER_UNIT];
+    int type = p->alive ? p->type : world_ship_type(w);
+    return item != ITEM_NONE && item_defs[item].hardness <= unit_defs[type].mine_tier;
 }
 
 static void give_core(World *w, ItemId item, int *amount) {
@@ -1269,14 +1271,14 @@ static void player_mine(World *w, Unit *u) {
     }
     const Tile *t = world_tile(w, mx, my);
     ItemId item = content_drop((FloorId)t->floor, (OreId)t->ore);
-    w->mine_timer = (uint16_t)(w->mine_timer + ALPHA_MINE_SPEED_X10);
+    w->mine_timer = (uint16_t)(w->mine_timer + unit_defs[u->type].mine_speed);
     if (w->mine_timer < (50 + item_defs[item].hardness * 15) * 10) return;
     w->mine_timer = 0;
 
     int one = 1;
-    if (near_core && w->core_items[item] < CORE_CAPACITY) {
+    if (near_core && w->core_items[item] < world_core_capacity(w)) {
         give_core(w, item, &one);
-    } else if (w->stack_amount == 0 || (w->stack_item == item && w->stack_amount < ALPHA_ITEM_CAPACITY)) {
+    } else if (w->stack_amount == 0 || (w->stack_item == item && w->stack_amount < unit_defs[u->type].item_capacity)) {
         w->stack_item = (uint8_t)item;
         w->stack_amount++;
     }
@@ -1290,7 +1292,7 @@ static void player_update(World *w) {
         else spawn_player(w);
         return;
     }
-    const UnitDef *def = &unit_defs[UNIT_ALPHA];
+    const UnitDef *def = &unit_defs[u->type];
 
     /* fly to the goal, slowing down on arrival (omni movement) */
     int32_t dx = w->goal_x - u->x, dy = w->goal_y - u->y;
@@ -1377,7 +1379,7 @@ static void miner_update(World *w, Unit *u) {
     const UnitDef *def = &unit_defs[u->type];
     face_motion(u);
     if (u->state) {
-        int32_t stop = def->range * 2 / 3 + CORE_SIZE * HALF_TILE;
+        int32_t stop = def->range * 2 / 3 + world_core_size(w) * HALF_TILE;
         fly_to(u, core_cx(w), core_cy(w), stop - WU(4));
         if (dist2(u->x, u->y, core_cx(w), core_cy(w)) <= stop * stop) {
             int n = u->amount;
@@ -1564,7 +1566,8 @@ int world_unit_type_count(const World *w, TeamId team, int type) {
 }
 
 int combat_can_create(World *w, int type) {
-    if (world_unit_type_count(w, TEAM_SHARDED, type) >= UNIT_CAP) return 0;
+    /* unitCapModifier of the core */
+    if (world_unit_type_count(w, TEAM_SHARDED, type) >= core_unit_cap(world_core_block(w))) return 0;
     if (world_unit_count(w, TEAM_SHARDED) - (w->units[PLAYER_UNIT].alive ? 1 : 0) >= UNIT_CAP_TOTAL) return 0;
     for (int i = PLAYER_UNIT + 1; i < MAX_UNITS; i++)
         if (!w->units[i].alive) return 1;
@@ -2247,8 +2250,10 @@ void world_damage_building(World *w, int x, int y, int damage) {
 }
 
 int world_core_health(World *w) {
-    Tile *t = world_tile(w, w->core_x - 1, w->core_y - 1);
-    return t->block == BLOCK_CORE ? t->health : 0;
+    int ox, oy;
+    world_core_origin(w, &ox, &oy);
+    Tile *t = world_tile(w, ox, oy);
+    return t && block_is_core(t->block) ? t->health : 0;
 }
 
 void combat_update(World *w) {

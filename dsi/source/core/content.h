@@ -257,6 +257,8 @@ typedef enum {
                              slot_time[2..3] = shooters waiting (x + 1, y),
                              progress = reload ticks left, liquid_amount = head
                              angle (65536 a turn, 0 right) */
+    BLOCK_CORE_FOUNDATION,/* core upgrades (CoreBlock): placed over a smaller */
+    BLOCK_CORE_NUCLEUS,   /* core, which they replace at once */
     BLOCK_COUNT
 } BlockId;
 
@@ -342,7 +344,7 @@ extern const TechContent item_tech_parent[ITEM_COUNT];   /* TechContent; 0 = not
 TechContent tech_parent(TechContent c);
 /* The tree's nodes in the original's order (the core first): children are
  * laid out in this order. */
-#define TECH_NODE_COUNT 133
+#define TECH_NODE_COUNT 135
 extern const TechContent tech_order[TECH_NODE_COUNT];
 /* Item.cost x10 (copper 0.5, lead 0.7...): weighs each item in the
  * research progress percentage */
@@ -453,7 +455,12 @@ int block_is_sorter(int block);
 #define PRESS_CAPACITY      10   /* itemCapacity of the graphite press */
 #define CORE_CAPACITY     4000   /* itemCapacity of core shard */
 #define CORE_CAPACITY_MAX 1000000 /* with every storage block linked to it */
-#define CORE_SIZE            3
+#define CORE_SIZE            3   /* the shard's */
+/* the cores (CoreBlock): shard, foundation, nucleus */
+int block_is_core(int block);
+int core_capacity(int block);    /* itemCapacity */
+int core_unit(int block);        /* unitType: the player's ship */
+int core_unit_cap(int block);    /* unitCapModifier */
 #define MAX_BLOCK_SIZE       5
 
 /* Bridge conveyor (BufferedItemBridge "bridge-conveyor"); the phase
@@ -629,6 +636,8 @@ typedef enum {
     BULLET_SPECTRE_PYRATITE,
     BULLET_RAIL_SURGE,    /* foreshadow: RailBulletType, never spawned (an instant line) */
     BULLET_DRIVER,        /* MassDriverBolt: carries the items (World.shots) */
+    BULLET_BETA_BOLT,     /* LaserBoltBulletType of the beta and the gamma */
+    BULLET_GAMMA_BOLT,
     BULLET_TYPE_COUNT
 } BulletTypeId;
 
@@ -756,6 +765,8 @@ typedef enum {
     UNIT_MONO,
     UNIT_POLY,
     UNIT_MEGA,
+    UNIT_BETA,            /* the player's ship from a foundation */
+    UNIT_GAMMA,           /* from a nucleus */
     UNIT_TYPE_COUNT
 } UnitTypeId;
 
@@ -836,11 +847,10 @@ extern const UnitDef unit_defs[UNIT_TYPE_COUNT];
 #define CRAWLER_SPLASH_DAMAGE 80
 #define CRAWLER_BUILDING_DAMAGE_X100 68  /* buildingDamageMultiplier */
 
-/* Alpha mining (MinerComp): mineTier 1, mineSpeed 6.5, itemCapacity 30 */
-#define ALPHA_MINE_TIER    1
-#define ALPHA_MINE_SPEED_X10 65
+/* The player's ship mining (MinerComp): mineTier, mineSpeed, itemCapacity
+ * in its UnitDef (alpha 1, 6.5, 30; beta 1, 7, 50; gamma 2, 8, 70) */
 #define ALPHA_MINE_RANGE   WU(70)    /* UnitType.mineRange */
-#define ALPHA_ITEM_CAPACITY 30
+#define SHIP_ITEM_CAPACITY_MAX 70
 #define MINE_TRANSFER_RANGE WU(220)  /* Vars.mineTransferRange */
 #define ALPHA_RESPAWN_TIME 120       /* ticks before a new alpha leaves the core */
 

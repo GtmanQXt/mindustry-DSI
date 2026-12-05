@@ -1288,6 +1288,50 @@ static void driver_scene(void) {
     render(0, 0, "preview_driver.ppm");
 }
 
+/* the core upgrades: the shard became a foundation, then a nucleus, with a
+ * vault linked to it; the gamma it makes mines over coal */
+static void core_scene(void) {
+    memset(&w, 0, sizeof(w));
+    w.core_x = 6; w.core_y = 6;
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++) {
+            Tile *t = world_tile(&w, 6 + dx, 6 + dy);
+            t->block = BLOCK_CORE;
+            t->part = (uint8_t)((dy + 1) * 3 + dx + 1);
+        }
+    world_tile(&w, 5, 5)->health = block_defs[BLOCK_CORE].health;
+    for (int y = 0; y < WORLD_H; y++)
+        for (int x = 0; x < WORLD_W; x++)
+            world_tile(&w, x, y)->floor = (uint8_t)((x * 5 + y * 3) % 13 == 0 ? FLOOR_DARKSAND : FLOOR_STONE);
+    for (int y = 3; y < 7; y++)
+        for (int x = 12; x < 16; x++) world_tile(&w, x, y)->ore = ORE_COAL;
+    w.wave_timer = 1 << 30;
+    w.flow_dirty = 1;
+    w.mine_x = w.mine_y = -1;
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 20000;
+    int f = world_place(&w, BLOCK_CORE_FOUNDATION, 5, 5, 0);
+    int n = world_place(&w, BLOCK_CORE_NUCLEUS, 4, 4, 0);
+    world_place(&w, BLOCK_VAULT, 1, 5, 0);
+    world_place(&w, BLOCK_CONVEYOR, 9, 6, 2);
+    world_place(&w, BLOCK_CONVEYOR, 10, 6, 2);
+    nrubble = 0;
+    memset(pfx, 0, sizeof(pfx));
+    memset(pbeam, 0, sizeof(pbeam));
+    w.respawn_timer = 0;
+    world_update(&w);
+    Unit *p = &w.units[0];
+    p->x = 13 * SUB_PER_TILE; p->y = 5 * SUB_PER_TILE; p->angle = 32;
+    w.mine_x = 14; w.mine_y = 4;
+    for (int i = 0; i < 30; i++) {
+        p->x = 13 * SUB_PER_TILE; p->y = 5 * SUB_PER_TILE; p->vx = p->vy = 0;
+        world_update(&w);
+        fx_step();
+    }
+    printf("nucleo: fundacion %d, nucleo %d, bloque %d, nave %d, capacidad %u\n", f, n, world_core_block(&w),
+           p->type, (unsigned)world_core_capacity(&w));
+    render(0, 0, "preview_core.ppm");
+}
+
 /* the construction system: plans (ghosts), sites at several stages, the
  * ship and a poly building, a wall being taken down and one marked for it */
 static void stage(int block, int x, int y, int flags, int steps) {
@@ -1475,6 +1519,7 @@ int main(void) {
     serpulo2_scene();
     construct_scene();
     driver_scene();
+    core_scene();
     printf("preview.ppm y preview_blocks.ppm escritos; nucleo: cobre %u, plomo %u, grafito %u\n",
            (unsigned)w.core_items[ITEM_COPPER], (unsigned)w.core_items[ITEM_LEAD],
            (unsigned)w.core_items[ITEM_GRAPHITE]);

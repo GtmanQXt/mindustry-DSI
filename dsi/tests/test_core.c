@@ -1235,6 +1235,76 @@ static void test_stack_and_driver(void) {
     CHECK(world_driver_configure(&w, 10, 30, 40, 30) == 0);
 }
 
+static void test_core_upgrade(void) {
+    printf("mejoras del nucleo: fundacion y nucleo\n");
+    flat_world();
+    /* without the items it cannot even be planned (CoreBlock.canPlaceOn) */
+    CHECK(world_can_plan(&w, BLOCK_CORE_FOUNDATION, 9, 9) == BUILD_NO_RESOURCES);
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 3500;
+    w.core_items[ITEM_COPPER] = w.core_items[ITEM_LEAD] = 3200;
+    /* it must cover the whole shard */
+    CHECK(world_can_place(&w, BLOCK_CORE_FOUNDATION, 10, 9) == BUILD_OCCUPIED);
+    CHECK(world_can_place(&w, BLOCK_CORE_FOUNDATION, 8, 8) == BUILD_OK);
+    CHECK(world_can_place(&w, BLOCK_CORE_NUCLEUS, 7, 7) == BUILD_NO_RESOURCES);
+    /* a container touching the shard's left side; another that the
+     * foundation will touch below it */
+    CHECK(world_place(&w, BLOCK_CONTAINER, 7, 9, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_CONTAINER, 9, 13, 0) == BUILD_OK);
+    w.storages[world_tile(&w, 9, 13)->timer].items[ITEM_SAND] = 40;
+    CHECK(world_place(&w, BLOCK_CONVEYOR, 9, 12, 0) == BUILD_OK);
+    CHECK(world_can_place(&w, BLOCK_CORE_FOUNDATION, 9, 9) == BUILD_OCCUPIED);   /* the conveyor */
+    world_remove(&w, 9, 12);
+    uint32_t sand = w.core_items[ITEM_SAND];
+    /* a plan; the ship (in range) upgrades it at once */
+    Unit *p = add_player(8, 8);
+    CHECK(world_plan_build(&w, BLOCK_CORE_FOUNDATION, 9, 9, 0, 0) == BUILD_OK);
+    BuildPlan plan = w.plans[0];
+    uint32_t copper = w.core_items[ITEM_COPPER], silicon = w.core_items[ITEM_SILICON];
+    CHECK(world_work_plan(&w, &plan, 50) == PLAN_DONE);
+    CHECK(world_core_block(&w) == BLOCK_CORE_FOUNDATION && world_core_size(&w) == 4);
+    int ox, oy;
+    world_core_origin(&w, &ox, &oy);
+    CHECK(ox == 9 && oy == 9 && world_tile(&w, 12, 12)->block == BLOCK_CORE_FOUNDATION);
+    CHECK(world_core_health(&w) == 3500);
+    CHECK(w.core_items[ITEM_COPPER] == copper - 3000 && w.core_items[ITEM_SILICON] == silicon - 2000);
+    /* 9000 + the two containers (300 each); the new one's sand joins */
+    printf("  capacidad %u, arena %u\n", (unsigned)world_core_capacity(&w), (unsigned)w.core_items[ITEM_SAND]);
+    CHECK(world_core_capacity(&w) == 9000 + 2 * 300);
+    CHECK(w.core_items[ITEM_SAND] == sand + 40);
+    CHECK(world_remove(&w, 11, 11) == BUILD_PROTECTED);
+    /* the next ship from the core is a beta (the alpha flies on) */
+    CHECK(p->type == UNIT_ALPHA);
+    p->alive = 0;
+    w.respawn_timer = 0;
+    world_update(&w);
+    CHECK(p->alive && p->type == UNIT_BETA && p->health == 170);
+    int32_t cx, cy;
+    world_core_center(&w, &cx, &cy);
+    CHECK(cx == 11 * SUB_PER_TILE && cy == 11 * SUB_PER_TILE);
+    /* unitCapModifier 16 */
+    for (int i = 0; i < 16; i++) combat_spawn_unit(&w, UNIT_FLARE, 30 * SUB_PER_TILE, 30 * SUB_PER_TILE, 0);
+    CHECK(world_unit_type_count(&w, TEAM_SHARDED, UNIT_FLARE) == 16 && !combat_can_create(&w, UNIT_FLARE));
+    /* then the nucleus over the foundation: a gamma, which mines coal */
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 9000;
+    CHECK(world_place(&w, BLOCK_CORE_NUCLEUS, 8, 8, 0) == BUILD_OCCUPIED);   /* the container */
+    world_remove(&w, 7, 9);
+    CHECK(world_place(&w, BLOCK_CORE_NUCLEUS, 8, 8, 0) == BUILD_OK);
+    CHECK(world_core_block(&w) == BLOCK_CORE_NUCLEUS && world_core_health(&w) == 6000);
+    p->alive = 0;
+    w.respawn_timer = 0;
+    world_update(&w);
+    CHECK(p->type == UNIT_GAMMA && unit_defs[UNIT_GAMMA].mine_tier == 2);
+    world_tile(&w, 20, 20)->ore = ORE_COAL;
+    CHECK(world_player_can_mine(&w, 20, 20));
+    /* a crawler still finds the core (with no ship or flare to shoot it) */
+    for (int i = 0; i < MAX_UNITS; i++) w.units[i].alive = 0;
+    w.respawn_timer = 0xffff;
+    w.flow_dirty = 1;
+    Unit *c = add_unit(UNIT_CRAWLER, 30, 10);
+    for (int i = 0; i < 600 && c->alive; i++) world_update(&w);
+    CHECK(!c->alive && world_core_health(&w) < 6000);
+}
+
 static void test_serpulo_rest(void) {
     printf("distribuidor, cintas blindada y de fase, multiprensa, cupula, taladro explosivo,\n"
            "reactor de impacto, reparacion y diodo\n");
@@ -1502,11 +1572,11 @@ static void test_player(void) {
     world_tile(&w, 60, 60)->ore = ORE_LEAD;
     world_player_goal(&w, 60, 60);
     run(60 * 30);
-    CHECK(w.stack_item == ITEM_LEAD && w.stack_amount == ALPHA_ITEM_CAPACITY);
+    CHECK(w.stack_item == ITEM_LEAD && w.stack_amount == unit_defs[UNIT_ALPHA].item_capacity);
     before = w.core_items[ITEM_LEAD];
     world_player_goal(&w, 12, 12);
     run(240);
-    CHECK(w.stack_amount == 0 && w.core_items[ITEM_LEAD] == before + ALPHA_ITEM_CAPACITY);
+    CHECK(w.stack_amount == 0 && w.core_items[ITEM_LEAD] == before + unit_defs[UNIT_ALPHA].item_capacity);
 
     /* destroyed: the core builds a new one */
     d = add_dagger(13, 12);
@@ -1863,8 +1933,9 @@ static void test_tech_layout(void) {
             if (dy < 0) dy = -dy;
             CHECK(dx >= pitch || dy >= pitch);
         }
-        if (c == BLOCK_CONVEYOR || c == BLOCK_DRILL || c == BLOCK_DUO) CHECK(n[i].y < 0);
-        if (c == BLOCK_GROUND_FACTORY || c == TECH_ITEM + ITEM_COPPER) CHECK(n[i].y > 0);
+        /* the root's children: the first half up, the rest down */
+        if (c == BLOCK_CONVEYOR || c == BLOCK_CORE_FOUNDATION || c == BLOCK_DRILL) CHECK(n[i].y < 0);
+        if (c == BLOCK_DUO || c == BLOCK_GROUND_FACTORY || c == TECH_ITEM + ITEM_COPPER) CHECK(n[i].y > 0);
     }
 }
 
@@ -2379,6 +2450,7 @@ int main(void) {
     test_big_turrets();
     test_serpulo_rest();
     test_stack_and_driver();
+    test_core_upgrade();
     test_drills_and_crafters();
     test_player();
     test_bridge();

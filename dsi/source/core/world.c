@@ -160,7 +160,7 @@ void world_generate(World *w, uint32_t seed) {
     }
 
     for (int b = 0; b < BLOCK_COUNT; b++)
-        w->unlocked[b] = tech_tree[b].parent == BLOCK_CORE;
+        w->unlocked[b] = tech_tree[b].parent == BLOCK_CORE && !block_is_core(b);
 
     /* Core in the centre with a clear area around it. */
     w->core_x = WORLD_W / 2;
@@ -273,26 +273,117 @@ static int storage_slot_free(const World *w) {
     return -1;
 }
 
+static void clear_state(Tile *t);
+
+/* ---- the core (CoreBlock): core_x, core_y is a tile inside it (the
+ * shard's centre; upgrades cover the shard) ---- */
+int world_core_block(const World *w) {
+    const Tile *t = world_tile_c(w, w->core_x, w->core_y);
+    return t && block_is_core(t->block) ? t->block : BLOCK_CORE;
+}
+
+int world_core_size(const World *w) { return block_defs[world_core_block(w)].size; }
+
+void world_core_origin(const World *w, int *ox, int *oy) {
+    const Tile *t = world_tile_c(w, w->core_x, w->core_y);
+    if (t && block_is_core(t->block)) world_origin(w, w->core_x, w->core_y, ox, oy);
+    else { *ox = w->core_x - 1; *oy = w->core_y - 1; }
+}
+
+void world_core_center(const World *w, int32_t *x, int32_t *y) {
+    int ox, oy, size = world_core_size(w);
+    world_core_origin(w, &ox, &oy);
+    *x = ox * SUB_PER_TILE + size * SUB_PER_TILE / 2;
+    *y = oy * SUB_PER_TILE + size * SUB_PER_TILE / 2;
+}
+
+int world_ship_type(const World *w) { return core_unit(world_core_block(w)); }
+
 /* StorageBlock.linkedCore: a storage block touching the core is part of it */
 static int storage_linked(const World *w, int x, int y) {
     int ox, oy;
     world_origin(w, x, y, &ox, &oy);
     int size = block_defs[w->tiles[oy * WORLD_W + ox].block].size;
-    int cx0 = w->core_x - 1, cy0 = w->core_y - 1;
+    int cx0, cy0, cs = world_core_size(w);
+    world_core_origin(w, &cx0, &cy0);
     /* touching: the squares are adjacent (not only by a corner) */
-    int sx = ox + size > cx0 && ox < cx0 + CORE_SIZE, sy = oy + size > cy0 && oy < cy0 + CORE_SIZE;
-    return (sy && (ox + size == cx0 || ox == cx0 + CORE_SIZE)) || (sx && (oy + size == cy0 || oy == cy0 + CORE_SIZE));
+    int sx = ox + size > cx0 && ox < cx0 + cs, sy = oy + size > cy0 && oy < cy0 + cs;
+    return (sy && (ox + size == cx0 || ox == cx0 + cs)) || (sx && (oy + size == cy0 || oy == cy0 + cs));
 }
 
 uint32_t world_core_capacity(const World *w) {
-    uint32_t cap = CORE_CAPACITY;
-    for (int y = w->core_y - 4; y <= w->core_y + 4; y++)
-        for (int x = w->core_x - 4; x <= w->core_x + 4; x++) {
+    uint32_t cap = (uint32_t)core_capacity(world_core_block(w));
+    int cx0, cy0, cs = world_core_size(w);
+    world_core_origin(w, &cx0, &cy0);
+    for (int y = cy0 - 3; y <= cy0 + cs; y++)
+        for (int x = cx0 - 3; x <= cx0 + cs; x++) {
             const Tile *t = world_tile_c(w, x, y);
             if (t && t->part == 0 && storage_capacity(t->block) && storage_linked(w, x, y))
                 cap += (uint32_t)storage_capacity(t->block);
         }
     return cap;
+}
+
+/* CoreBlock.canPlaceOn() / canReplace(): an upgrade goes over the whole of
+ * a smaller core, on free tiles otherwise, with its items in the core */
+static BuildResult core_upgrade_check(const World *w, BlockId block, int x, int y) {
+    int size = block_defs[block].size, cx0, cy0, cs = world_core_size(w);
+    world_core_origin(w, &cx0, &cy0);
+    if (cs >= size || cx0 < x || cy0 < y || cx0 + cs > x + size || cy0 + cs > y + size) return BUILD_OCCUPIED;
+    for (int dy = 0; dy < size; dy++)
+        for (int dx = 0; dx < size; dx++) {
+            const Tile *t = world_tile_c(w, x + dx, y + dy);
+            if (!t) return BUILD_OUT_OF_BOUNDS;
+            if (t->block != BLOCK_AIR && !block_is_core(t->block)) return BUILD_OCCUPIED;
+            if (floor_defs[t->floor].deep) return BUILD_DEEP;
+        }
+    for (int i = 0; i < ITEM_COUNT; i++)
+        if (w->core_items[i] < block_defs[block].cost[i]) return BUILD_NO_RESOURCES;
+    return BUILD_OK;
+}
+
+/* CoreBlock.placeBegan(): the new core replaces the old one at once, with
+ * the old items less its requirements; storage blocks it now touches join it */
+static void core_upgrade(World *w, BlockId block, int x, int y) {
+    int cx0, cy0, cs = world_core_size(w), size = block_defs[block].size;
+    world_core_origin(w, &cx0, &cy0);
+    for (int i = 0; i < ITEM_COUNT; i++) w->core_items[i] -= block_defs[block].cost[i];
+    uint8_t was_linked[MAX_STORAGE] = {0};
+    for (int i = 0; i < WORLD_W * WORLD_H; i++) {
+        Tile *t = &w->tiles[i];
+        if (t->part == 0 && storage_capacity(t->block) && t->timer < MAX_STORAGE)
+            was_linked[t->timer] = (uint8_t)(1 + storage_linked(w, i % WORLD_W, i / WORLD_W));
+    }
+    for (int dy = 0; dy < cs; dy++)
+        for (int dx = 0; dx < cs; dx++) {
+            Tile *t = world_tile(w, cx0 + dx, cy0 + dy);
+            t->block = BLOCK_AIR;
+            t->part = 0;
+            t->health = 0;
+        }
+    for (int dy = 0; dy < size; dy++)
+        for (int dx = 0; dx < size; dx++) {
+            Tile *t = world_tile(w, x + dx, y + dy);
+            clear_state(t);
+            t->block = (uint8_t)block;
+            t->part = (uint8_t)(dy * size + dx);
+        }
+    world_tile(w, x, y)->health = block_defs[block].health;
+    uint32_t cap = world_core_capacity(w);
+    for (int i = 0; i < WORLD_W * WORLD_H; i++) {
+        Tile *t = &w->tiles[i];
+        if (t->part != 0 || !storage_capacity(t->block) || t->timer >= MAX_STORAGE || was_linked[t->timer] != 1 ||
+            !storage_linked(w, i % WORLD_W, i / WORLD_W))
+            continue;
+        for (int k = 0; k < ITEM_COUNT; k++) {
+            uint32_t v = w->core_items[k] + w->storages[t->timer].items[k];
+            w->core_items[k] = v > cap ? cap : v;
+            w->storages[t->timer].items[k] = 0;
+        }
+    }
+    w->flow_dirty = 1;
+    w->power_dirty = 1;
+    world_emit(EV_BUILT, x * SUB_PER_TILE + size * SUB_PER_TILE / 2, y * SUB_PER_TILE + size * SUB_PER_TILE / 2, size, 0);
 }
 
 /* the bridge of kind `block` `k` tiles away from (x,y) in direction d, or NULL */
@@ -366,6 +457,7 @@ int world_floor_speed(const World *w, int x, int y) {
 
 static BuildResult can_place(const World *w, BlockId block, int x, int y, int pay) {
     if (block >= BLOCK_COUNT || !block_defs[block].buildable) return BUILD_NOT_BUILDABLE;
+    if (block_is_core(block)) return core_upgrade_check(w, block, x, y);
     int size = block_defs[block].size;
     for (int dy = 0; dy < size; dy++)
         for (int dx = 0; dx < size; dx++) {
@@ -404,6 +496,7 @@ static void clear_state(Tile *t) {
 static BuildResult place(World *w, BlockId block, int x, int y, int rot, int pay) {
     BuildResult r = can_place(w, block, x, y, pay);
     if (r != BUILD_OK) return r;
+    if (block_is_core(block)) { core_upgrade(w, block, x, y); return BUILD_OK; }
     for (int i = 0; i < ITEM_COUNT && pay; i++) w->core_items[i] -= block_defs[block].cost[i];
     int size = block_defs[block].size;
     for (int dy = 0; dy < size; dy++)
@@ -479,7 +572,7 @@ static void clear_block(World *w, int x, int y) {
 BuildResult world_remove(World *w, int x, int y) {
     Tile *t = world_tile(w, x, y);
     if (!t) return BUILD_OUT_OF_BOUNDS;
-    if (t->block == BLOCK_CORE) return BUILD_PROTECTED;
+    if (block_is_core(t->block)) return BUILD_PROTECTED;
     if (!block_defs[t->block].buildable) return BUILD_NOT_BUILDABLE;
     BlockId block = (BlockId)t->block;
     /* deconstructRefundMultiplier = 0.5 in the original */
@@ -608,7 +701,7 @@ BuildResult world_plan_remove(World *w, int x, int y) {
     }
     if (removed && t->block == BLOCK_AIR) return BUILD_OK;
     /* Build.validBreak(): a building of ours (or a site) */
-    if (t->block == BLOCK_CORE) return BUILD_PROTECTED;
+    if (block_is_core(t->block)) return BUILD_PROTECTED;
     if (!block_defs[t->block].buildable && !block_is_construct(t->block)) return BUILD_NOT_BUILDABLE;
     int ox, oy;
     world_origin(w, x, y, &ox, &oy);
@@ -693,6 +786,10 @@ int world_work_plan(World *w, BuildPlan *p, int speed) {
         return PLAN_DONE;
     }
     if (!block_is_construct(t->block)) {
+        if (!breaking && block_is_core(p->block)) {
+            /* a core upgrade: CoreBlock.placeBegan() finishes it at once */
+            return place(w, (BlockId)p->block, p->x, p->y, 0, 1) == BUILD_OK ? PLAN_DONE : PLAN_INVALID;
+        }
         if (!breaking) {
             /* Build.beginPlace(), once the core has at least one of each item */
             if (can_place(w, (BlockId)p->block, p->x, p->y, 0) != BUILD_OK) return PLAN_INVALID;
@@ -705,7 +802,7 @@ int world_work_plan(World *w, BuildPlan *p, int speed) {
         } else {
             /* Build.beginBreak(): the building stops working; the site keeps
              * its health fraction */
-            if (t->part != 0 || t->block == BLOCK_CORE || !block_defs[t->block].buildable) return PLAN_INVALID;
+            if (t->part != 0 || block_is_core(t->block) || !block_defs[t->block].buildable) return PLAN_INVALID;
             int block = t->block, rot = block_defs[block].rotatable ? t->rot & 3 : 0;
             int config = block_is_sorter(block) || block == BLOCK_UNLOADER ? t->aux : 0;
             int health = block_defs[block].health ? (int)t->health * CONSTRUCT_HEALTH / block_defs[block].health
@@ -850,9 +947,9 @@ void world_destroy_block(World *w, int x, int y) {
     int ox, oy, size = block_defs[t->block].size;
     world_origin(w, x, y, &ox, &oy);
     int32_t cx = ox * SUB_PER_TILE + size * SUB_PER_TILE / 2, cy = oy * SUB_PER_TILE + size * SUB_PER_TILE / 2;
-    if (t->block == BLOCK_CORE) {
+    if (block_is_core(t->block)) {
         w->game_over = 1;   /* the core is never removed, the game just ends */
-        world_emit(EV_CORE_DESTROYED, cx, cy, size, BLOCK_CORE);
+        world_emit(EV_CORE_DESTROYED, cx, cy, size, t->block);
         return;
     }
     world_emit(EV_BLOCK_DESTROYED, cx, cy, size, t->block);
@@ -1382,6 +1479,8 @@ static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit,
     if (!t) return 0;
     switch (t->block) {
         case BLOCK_CORE:
+        case BLOCK_CORE_FOUNDATION:
+        case BLOCK_CORE_NUCLEUS:
         core:
             if (w->core_items[item] >= world_core_capacity(w)) return 0;
             if (commit) {
@@ -2657,14 +2756,14 @@ static void scan_projectors(World *w) {
  * not storage. 11 items per second. */
 static int is_storage(const World *w, int x, int y) {
     const Tile *t = world_tile_c(w, x, y);
-    return t && (t->block == BLOCK_CORE || storage_capacity(t->block));
+    return t && (block_is_core(t->block) || storage_capacity(t->block));
 }
 
 static uint32_t *storage_count(World *w, int x, int y, ItemId item, uint16_t **small) {
     Tile *t = world_tile(w, x, y);
     *small = 0;
     if (!t) return 0;
-    if (t->block == BLOCK_CORE || (storage_capacity(t->block) && storage_linked(w, x, y))) return &w->core_items[item];
+    if (block_is_core(t->block) || (storage_capacity(t->block) && storage_linked(w, x, y))) return &w->core_items[item];
     if (!storage_capacity(t->block)) return 0;
     int ox, oy;
     world_origin(w, x, y, &ox, &oy);

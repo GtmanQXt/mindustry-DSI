@@ -237,6 +237,10 @@ const BlockDef block_defs[BLOCK_COUNT] = {
                             { [ITEM_PLASTANIUM] = 1, [ITEM_SILICON] = 1, [ITEM_GRAPHITE] = 1 } },
     [BLOCK_MASS_DRIVER] = { "mass-driver", "Impulsor de masa", 1, 0, 3, 1, 0, 360,
                             { [ITEM_TITANIUM] = 125, [ITEM_SILICON] = 75, [ITEM_LEAD] = 125, [ITEM_THORIUM] = 50 } },
+    [BLOCK_CORE_FOUNDATION] = { "core-foundation", "Nucleo: Fundacion", 1, 0, 4, 1, 0, 3500,
+                            { [ITEM_COPPER] = 3000, [ITEM_LEAD] = 3000, [ITEM_SILICON] = 2000 } },
+    [BLOCK_CORE_NUCLEUS] = { "core-nucleus", "Nucleo: Nucleo", 1, 0, 5, 1, 0, 6000,
+                            { [ITEM_COPPER] = 8000, [ITEM_LEAD] = 8000, [ITEM_SILICON] = 5000, [ITEM_THORIUM] = 4000 } },
 };
 
 int32_t block_build_time10(int block) {
@@ -306,6 +310,7 @@ const uint8_t block_category[BLOCK_COUNT] = {
     [BLOCK_BLAST_DRILL] = CAT_PRODUCTION, [BLOCK_IMPACT_REACTOR] = CAT_POWER, [BLOCK_REPAIR_POINT] = CAT_UNITS,
     [BLOCK_REPAIR_TURRET] = CAT_UNITS, [BLOCK_DIODE] = CAT_POWER,
     [BLOCK_PLASTANIUM_CONVEYOR] = CAT_DISTRIBUTION, [BLOCK_MASS_DRIVER] = CAT_DISTRIBUTION,
+    [BLOCK_CORE_FOUNDATION] = CAT_EFFECT, [BLOCK_CORE_NUCLEUS] = CAT_EFFECT,
 };
 
 const char *const category_labels[CAT_COUNT] = {
@@ -405,6 +410,10 @@ const TechNode tech_tree[BLOCK_COUNT] = {
                               { [ITEM_LEAD] = 27000, [ITEM_SILICON] = 18000, [ITEM_TITANIUM] = 13000, [ITEM_THORIUM] = 27000 } },
     /* the rest of Serpulo */
     [BLOCK_DISTRIBUTOR]   = { BLOCK_ROUTER, { [ITEM_LEAD] = 200, [ITEM_COPPER] = 200 } },
+    /* researchCostMultiplier 0.07 and 0.11 */
+    [BLOCK_CORE_FOUNDATION] = { BLOCK_CORE, { [ITEM_COPPER] = 10140, [ITEM_LEAD] = 10140, [ITEM_SILICON] = 6460 } },
+    [BLOCK_CORE_NUCLEUS]  = { BLOCK_CORE_FOUNDATION,
+                              { [ITEM_COPPER] = 47310, [ITEM_LEAD] = 47310, [ITEM_SILICON] = 28080, [ITEM_THORIUM] = 21920 } },
     [BLOCK_PLASTANIUM_CONVEYOR] = { BLOCK_TITANIUM_CONVEYOR,
                               { [ITEM_PLASTANIUM] = 80, [ITEM_SILICON] = 80, [ITEM_GRAPHITE] = 80 } },
     [BLOCK_MASS_DRIVER]   = { BLOCK_TITANIUM_CONVEYOR,
@@ -523,6 +532,7 @@ const TechContent tech_order[TECH_NODE_COUNT] = {
     BLOCK_INVERTED_SORTER, BLOCK_UNDERFLOW_GATE, BLOCK_CONTAINER, BLOCK_UNLOADER, BLOCK_VAULT,
     BLOCK_BRIDGE, BLOCK_TITANIUM_CONVEYOR, BLOCK_MASS_DRIVER, BLOCK_PHASE_CONVEYOR, BLOCK_PLASTANIUM_CONVEYOR,
     BLOCK_ARMORED_CONVEYOR,
+    BLOCK_CORE_FOUNDATION, BLOCK_CORE_NUCLEUS,
     BLOCK_DRILL, BLOCK_MECHANICAL_PUMP, BLOCK_CONDUIT, BLOCK_LIQUID_JUNCTION, BLOCK_LIQUID_ROUTER,
     BLOCK_LIQUID_CONTAINER, BLOCK_LIQUID_TANK, BLOCK_BRIDGE_CONDUIT, BLOCK_PULSE_CONDUIT, BLOCK_PHASE_CONDUIT,
     BLOCK_PLATED_CONDUIT, BLOCK_ROTARY_PUMP, BLOCK_IMPULSE_PUMP,
@@ -691,6 +701,11 @@ const BulletType bullet_types[BULLET_TYPE_COUNT] = {
     [BULLET_RAIL_SURGE]       = { .damage = 1350, .ammo_multiplier = 1, .reload_percent = 100, .hits = BOTH },
     /* MassDriverBolt (BasicBulletType(1, 75)): not against buildings; the
      * explosion of the items it carries when it hits a unit is not ported */
+    /* beta: LaserBoltBulletType(3, 11); gamma: (3.5, 11), lifetime 70 */
+    [BULLET_BETA_BOLT]        = { .speed = WU(3), .damage = 11, .lifetime = 60, .ammo_multiplier = 1, .reload_percent = 100,
+                                  .hits = BOTH },
+    [BULLET_GAMMA_BOLT]       = { .speed = WU(3.5f), .damage = 11, .lifetime = 70, .ammo_multiplier = 1, .reload_percent = 100,
+                                  .hits = BOTH },
     [BULLET_DRIVER]           = { .speed = DRIVER_BOLT_SPEED, .damage = 75, .lifetime = DRIVER_BOLT_LIFE,
                                   .ammo_multiplier = 1, .reload_percent = 100, .hits = BOTH },
 };
@@ -1105,7 +1120,8 @@ const UnitDef unit_defs[UNIT_TYPE_COUNT] = {
                        .weapon = { { .kind = WEAPON_BULLET, .bullet = BULLET_FLARE, .reload = 80, .shots = FLARE_SHOTS,
                                      .inaccuracy = 3 } } },
     [UNIT_ALPHA]   = { "alpha", 150, WU(3), WU(8), 1, WU(2.5f * 60), .ai = AI_PLAYER, .targets = BOTH,
-                       .build_speed = 50, .rotate_speed = 11, .accel = ALPHA_ACCEL_X100, .drag = ALPHA_DRAG_X100, .weapon_count = 1,
+                       .build_speed = 50, .rotate_speed = 11, .accel = ALPHA_ACCEL_X100, .drag = ALPHA_DRAG_X100,
+                       .mine_tier = 1, .mine_speed = 65, .item_capacity = 30, .weapon_count = 1,
                        .weapon = { GUN(BULLET_BOLT, 17, 2.75f, 1) } },
     [UNIT_MACE]    = { "mace", 550, WU(0.5f), WU(10), 0, WU(4.2f * 13), .ai = AI_GROUND, .armor = 4, .targets = BOTH,
                        .rotate_speed = 4, .weapon_count = 1,
@@ -1156,7 +1172,33 @@ const UnitDef unit_defs[UNIT_TYPE_COUNT] = {
                                      .alternate = 1, .rotate = 1, .x = WU(8), .y = -WU(6) },
                                    { .kind = WEAPON_BULLET, .bullet = BULLET_MEGA_BOLT_SMALL, .reload = 15, .mirror = 1,
                                      .alternate = 1, .rotate = 1, .x = WU(4), .y = WU(5) } } },
+    /* beta and gamma: like the alpha (rotateSpeed 17 and 19 degrees); the
+     * beta's two shots 4 ticks apart and the gamma's spread of 2 come out
+     * together here */
+    [UNIT_BETA]    = { "beta", 170, WU(3.3f), WU(9), 1, WU(3 * 60), .ai = AI_PLAYER, .targets = BOTH,
+                       .build_speed = 75, .rotate_speed = 12, .accel = 10, .drag = 5,
+                       .mine_tier = 1, .mine_speed = 70, .item_capacity = 50, .weapon_count = 1,
+                       .weapon = { { .kind = WEAPON_BULLET, .bullet = BULLET_BETA_BOLT, .reload = 20, .shots = 2,
+                                     .mirror = 1, .alternate = 1, .x = WU(3), .y = WU(1) } } },
+    [UNIT_GAMMA]   = { "gamma", 220, WU(3.55f), WU(11), 1, WU(3.5f * 70), .ai = AI_PLAYER, .targets = BOTH,
+                       .build_speed = 100, .rotate_speed = 14, .accel = 11, .drag = 5,
+                       .mine_tier = 2, .mine_speed = 80, .item_capacity = 70, .weapon_count = 1,
+                       .weapon = { { .kind = WEAPON_BULLET, .bullet = BULLET_GAMMA_BOLT, .reload = 15, .shots = 2,
+                                     .inaccuracy = 2, .mirror = 1, .alternate = 1, .x = WU(1), .y = WU(2) } } },
 };
+
+int block_is_core(int block) {
+    return block == BLOCK_CORE || block == BLOCK_CORE_FOUNDATION || block == BLOCK_CORE_NUCLEUS;
+}
+int core_capacity(int block) {
+    return block == BLOCK_CORE_NUCLEUS ? 13000 : block == BLOCK_CORE_FOUNDATION ? 9000 : CORE_CAPACITY;
+}
+int core_unit(int block) {
+    return block == BLOCK_CORE_NUCLEUS ? UNIT_GAMMA : block == BLOCK_CORE_FOUNDATION ? UNIT_BETA : UNIT_ALPHA;
+}
+int core_unit_cap(int block) {
+    return block == BLOCK_CORE_NUCLEUS ? 24 : block == BLOCK_CORE_FOUNDATION ? 16 : UNIT_CAP;
+}
 #undef GUN
 
 const char *unit_label(int unit) {

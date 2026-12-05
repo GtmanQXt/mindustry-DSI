@@ -387,6 +387,9 @@ static void video_init(void) {
     for (int i = 0; i < UNIT_TYPE_COUNT; i++) {
         int px;
         const uint8_t *spr = gfx_unit_sprite(i, &px);
+        /* the core's ships (only the player's, one at a time) share a slot:
+         * draw_units() copies the right one in */
+        if (i == UNIT_BETA || i == UNIT_GAMMA) { vram_unit[i] = vram_unit[UNIT_ALPHA]; continue; }
         vram_unit[i] = oamAllocateGfx(&oamMain, px == 64 ? SpriteSize_64x64 : SpriteSize_32x32, SpriteColorFormat_256Color);
         vram_copy(vram_unit[i], spr, px * px);
     }
@@ -618,6 +621,13 @@ static void draw_sprites(void) {
         if (b->alive)
             put_rotated(vram_bullet[b->type], SPR_BULLET_PX, b->x / 16, b->y / 16,
                         trig_atan2(-b->vy, b->vx), 1);
+    }
+    /* the player's ship in the slot alpha, beta and gamma share */
+    static int ship_loaded = UNIT_ALPHA;
+    int ship = world.units[0].type;
+    if ((ship == UNIT_ALPHA || ship == UNIT_BETA || ship == UNIT_GAMMA) && ship != ship_loaded) {
+        vram_copy(vram_unit[UNIT_ALPHA], gfx_unit_sprite(ship, NULL), 32 * 32);
+        ship_loaded = ship;
     }
     /* flying units over ground units; the player's ship (units[0]) on top */
     for (int air = 1; air >= 0; air--)
@@ -968,7 +978,7 @@ static void block_info(char lines[3][24]) {
         if (cap && !lines[1][0])
             snprintf(lines[1], 24, "%s %d/%d", liq ? liquid_defs[liq].label : "Vacio", amount / LIQ_UNIT, cap);
     }
-    int health = t->block == BLOCK_CORE ? world_core_health(&world) : o->health;
+    int health = block_is_core(t->block) ? world_core_health(&world) : o->health;
     if (block_defs[t->block].health) snprintf(lines[lines[1][0] ? 2 : 1], 24, "Vida %d", health);
     int made, need, sat = world_power_status(&world, cur_x, cur_y, &made, &need);
     if (sat >= 0) {

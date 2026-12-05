@@ -26,6 +26,8 @@ original, que usamos como base y referencia.
 
 ![Más bloques de Serpulo: distribuidor, cintas blindada y de fase, taladro explosivo sobre torio, reactor de impacto caliente, multiprensa, cúpula de sobrecarga, diodos entre baterías y el punto y la torreta de reparación curando a dos daggers](docs/preview_serpulo2.png)
 
+![Las mejoras del núcleo: el shard pasó a Fundación y luego a Núcleo (5x5), con un almacén unido a su izquierda; la gamma que sale de él mina carbón](docs/preview_core.png)
+
 ![La cinta de plastanio (un muelle de carga, pilas de 10 items en camino y la descarga en una cinta) y dos impulsores de masa: el de la izquierda acaba de disparar su carga al de la derecha, que la reparte](docs/preview_driver.png)
 
 ![Las torretas 4x4: Spectre (balas de torio), Meltdown (láser continuo, enfriado con agua) y Foreshadow (raíl) contra unidades grandes](docs/preview_turrets4.png)
@@ -144,8 +146,16 @@ Lo que ya funciona:
       espera a que el otro gire hacia él y dispara hasta 120 items en un proyectil (recarga de 200
       ticks). El que recibe los reparte a los bloques de alrededor. El proyectil daña a los enemigos
       que encuentra (75) y entonces la carga se pierde.
-  - Faltan (próximas fases): las mejoras del núcleo, los bloques de cargas (`payload`), las fábricas
-    navales y las unidades de nivel 4 y 5.
+  - **Mejoras del núcleo** (`CoreBlock`): **Fundación** (4x4, 3500 de vida, 9000 de capacidad; cobre 3000,
+    plomo 3000, silicio 2000) y **Núcleo** (5x5, 6000 de vida, 13000 de capacidad; además 4000 de torio).
+    Se colocan encima del núcleo actual, que tiene que quedar cubierto entero, y lo sustituyen al
+    momento, sin obra (`canReplace` + `placeBegan`): se cobra el costo y los almacenes que ahora lo tocan
+    se le unen. El núcleo nuevo da otra nave (la actual sigue volando hasta que la destruyan) y sube el
+    límite de unidades por tipo (8 → 16 → 24).
+    - **Beta** (170 de vida, minería de nivel 1, carga 50) y **gamma** (220 de vida, nivel 2, así que
+      también mina carbón y arena; carga 70), con dos cañones alternos y la misma bala que la alpha.
+  - Faltan (próximas fases): los bloques de cargas (`payload`), las fábricas navales y las unidades de
+    nivel 4 y 5.
 - Items: cobre, plomo, arena, carbón, grafito, silicio, titanio, torio, plastanio, tejido de fase,
   pirotita, metavidrio, chatarra (vetas nuevas), esporas, compuesto explosivo y aleación sobrecargada.
   Cadenas de producción: carbón → prensa → grafito, carbón + arena + energía → silicio,
@@ -193,7 +203,7 @@ Lo que ya funciona:
     con lo que se acerque. El **mono** mina cobre o plomo (lo que menos tenga el núcleo) y lo lleva al
     núcleo; el **poly** construye contigo y reconstruye lo que el enemigo te destruye y el **mega**
     repara edificios dañados. Las balas de nova, poly y mega curan nuestros edificios al tocarlos.
-  - **Tu nave alpha** (`UnitTypes.alpha`, 150 de vida): sale del núcleo y vuela hacia el cursor.
+  - **Tu nave alpha** (`UnitTypes.alpha`, 150 de vida; beta o gamma con un núcleo mejorado): sale del núcleo y vuela hacia el cursor.
     - Dispara sola al enemigo más cercano, como con los controles de móvil del original.
     - Si dejas el cursor sobre cobre o plomo sin construir encima, lo **mina** (la nave es de nivel 1, así
       que no puede con el carbón). Cerca del núcleo el mineral va directo a él; lejos, la nave carga hasta 30.
@@ -399,6 +409,8 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
   por bloques de `SaveIO`; sirve solo para la misma versión del juego, no para mapas del original.
 - Cada casilla de cinta lleva un solo item, no una cola de hasta 4.
 - La nave alpha no tiene el autoguiado (`homingPower`) de sus balas.
+- Alpha, beta y gamma comparten un hueco de la memoria de sprites (está llena): solo se dibuja la nave
+  del jugador, que es la única de esos tipos.
 - Las unidades no tienen animación de piernas; las de patas (atrax, spiroct) usan otro campo de rutas
   en vez de patas de verdad. No se ve la unidad dentro de la fábrica, solo el porcentaje en el panel.
 - No hay unidades navales ni de los niveles 4 y 5; de `Waves.java` faltan los grupos de esas unidades y
@@ -438,7 +450,7 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 
 1. Probar la ROM en hardware real (DSi con TWiLight Menu++) y en melonDS.
 2. Probar en hardware las paletas extendidas de sprites (colores de equipo y parpadeo).
-3. Resto de bloques de Serpulo (mejoras del núcleo, cargas).
+3. Resto de bloques de Serpulo (generador térmico, muros de chatarra, iluminador, cargas).
 4. Unidades navales y de los niveles 4 y 5.
 5. Música.
 

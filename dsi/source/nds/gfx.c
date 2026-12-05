@@ -71,7 +71,7 @@ static const GenericBlock generic_blocks[] = {
     GEN(GROUND_FACTORY), GEN(AIR_FACTORY), GEN(ADDITIVE_RECONSTRUCTOR), GEN(MULTIPLICATIVE_RECONSTRUCTOR),
     GEN(DISTRIBUTOR), GEN(ARMORED_CONVEYOR), GEN(PHASE_CONVEYOR), GEN(MULTI_PRESS), GEN(OVERDRIVE_DOME),
     GEN(BLAST_DRILL), GEN(IMPACT_REACTOR), GEN(REPAIR_POINT), GEN(DIODE),
-    GEN(PLASTANIUM_CONVEYOR), GEN(MASS_DRIVER),
+    GEN(PLASTANIUM_CONVEYOR), GEN(MASS_DRIVER), GEN(CORE_FOUNDATION), GEN(CORE_NUCLEUS),
 };
 #undef GEN
 
@@ -349,7 +349,9 @@ uint8_t gfx_minimap_color(World *w, int x, int y) {
     switch (t->block) {
         case BLOCK_AIR: break;
         case BLOCK_ROCK: return lut[C_ROCK];
-        case BLOCK_CORE: return lut[C_CORE];
+        case BLOCK_CORE:
+        case BLOCK_CORE_FOUNDATION:
+        case BLOCK_CORE_NUCLEUS: return lut[C_CORE];
         case BLOCK_SPAWN: return lut[C_SPAWN];
         default: return lut[C_TEAM];
     }
@@ -700,7 +702,7 @@ const uint8_t *gfx_unit_sprite(int unit_type, int *size_px) {
     static const uint8_t index[UNIT_TYPE_COUNT] = {
         SPR_UNIT_DAGGER, SPR_UNIT_CRAWLER, SPR_UNIT_FLARE, SPR_UNIT_ALPHA, SPR_UNIT_MACE, SPR_UNIT_FORTRESS,
         SPR_UNIT_NOVA, SPR_UNIT_PULSAR, SPR_UNIT_QUASAR, SPR_UNIT_ATRAX, SPR_UNIT_SPIROCT, SPR_UNIT_HORIZON,
-        SPR_UNIT_ZENITH, SPR_UNIT_MONO, SPR_UNIT_POLY, SPR_UNIT_MEGA,
+        SPR_UNIT_ZENITH, SPR_UNIT_MONO, SPR_UNIT_POLY, SPR_UNIT_MEGA, SPR_UNIT_BETA, SPR_UNIT_GAMMA,
     };
     if (size_px) *size_px = unit_px[unit_type];
     return unit_px[unit_type] == 64 ? spr_units64[index[unit_type]] : spr_units32[index[unit_type]];

@@ -146,7 +146,7 @@ void fx_event(const WorldEvent *e, int cam_x, int cam_y) {
     int px = e->x / 16, py = e->y / 16;   /* sub -> pixels (16 px per tile) */
     switch (e->type) {
         case EV_SHOOT: {
-            int sfx = e->arg == UNIT_TYPE_COUNT ? SFX_SHOOT_DUO : e->arg == UNIT_ALPHA ? SFX_SHOOT_ALPHA : SFX_SHOOT;
+            int sfx = e->arg == UNIT_TYPE_COUNT ? SFX_SHOOT_DUO : (e->arg == UNIT_ALPHA || e->arg == UNIT_BETA || e->arg == UNIT_GAMMA) ? SFX_SHOOT_ALPHA : SFX_SHOOT;
             play(sfx, px, py, cam_x, cam_y, 90);
             break;
         }

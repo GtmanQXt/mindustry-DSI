@@ -272,6 +272,14 @@ int world_door_open(const World *w, int x, int y);
 int world_toggle_door(World *w, int x, int y);
 int world_solid(const World *w, int x, int y);
 
+/* The core (shard, foundation or nucleus) covering (core_x, core_y): its
+ * block, size, origin, centre (sub) and the ship it makes */
+int world_core_block(const World *w);
+int world_core_size(const World *w);
+void world_core_origin(const World *w, int *ox, int *oy);
+void world_core_center(const World *w, int32_t *x, int32_t *y);
+int world_ship_type(const World *w);
+
 /* Items the core can hold: the shard's, plus storage blocks touching it. */
 uint32_t world_core_capacity(const World *w);
 /* items in a storage block not linked to the core, -1 otherwise */

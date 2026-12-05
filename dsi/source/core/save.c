@@ -497,7 +497,7 @@ int save_validate(const World *w) {
             !block_defs[w->rebuild[i].block].buildable || w->rebuild[i].rot > 3)
             return 0;
     if (w->mine_x >= WORLD_W || w->mine_y >= WORLD_H || w->stack_item >= ITEM_COUNT ||
-        w->stack_amount > ALPHA_ITEM_CAPACITY)
+        w->stack_amount > SHIP_ITEM_CAPACITY_MAX)
         return 0;
     for (int i = 0; i < ITEM_SLOTS; i++)
         if (w->core_items[i] > CORE_CAPACITY_MAX || (i >= ITEM_COUNT && w->core_items[i])) return 0;
