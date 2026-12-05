@@ -1425,6 +1425,45 @@ static void tier4_scene(void) {
     render(0, 0, "preview_tier4.ppm");
 }
 
+/* tier 5: the tetrative reconstructor and an oct of ours, a reign and a
+ * corvus firing its laser, and a crux toxopid and eclipse */
+static void tier5_scene(void) {
+    memset(&w, 0, sizeof(w));
+    w.core_x = 60; w.core_y = 60;
+    for (int y = 0; y < WORLD_H; y++)
+        for (int x = 0; x < WORLD_W; x++)
+            world_tile(&w, x, y)->floor = (uint8_t)((x * 5 + y * 3) % 13 == 0 ? FLOOR_DARKSAND : FLOOR_STONE);
+    w.wave_timer = 1 << 30;
+    w.mine_x = w.mine_y = -1;
+    w.respawn_timer = 0xffff;
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 9000;
+    world_place(&w, BLOCK_TETRATIVE_RECONSTRUCTOR, 0, 0, 0);
+    static const struct { int type, team, x, y, angle; } units[] = {
+        { UNIT_OCT, TEAM_SHARDED, 5, 14, 64 },
+        { UNIT_REIGN, TEAM_SHARDED, 13, 4, 0 }, { UNIT_CORVUS, TEAM_SHARDED, 12, 13, 0 },
+        { UNIT_TOXOPID, TEAM_CRUX, 20, 4, 150 }, { UNIT_ECLIPSE, TEAM_CRUX, 20, 13, 128 },
+    };
+    for (unsigned i = 0; i < sizeof(units) / sizeof(units[0]); i++) {
+        Unit *u = &w.units[i + 1];
+        memset(u, 0, sizeof(*u));
+        u->alive = 1;
+        u->type = (uint8_t)units[i].type;
+        u->team = (uint8_t)units[i].team;
+        u->health = (int16_t)unit_defs[u->type].health;
+        u->x = units[i].x * SUB_PER_TILE;
+        u->y = units[i].y * SUB_PER_TILE;
+        u->angle = (uint8_t)units[i].angle;
+        u->target_unit = -1;
+        u->target_x = u->target_y = -1;
+    }
+    nrubble = 0;
+    memset(pfx, 0, sizeof(pfx));
+    memset(pbeam, 0, sizeof(pbeam));
+    world_emit_beam(BEAM_HEAL_LASER, 12 * SUB_PER_TILE, 13 * SUB_PER_TILE, 12 * SUB_PER_TILE + WU(96), 13 * SUB_PER_TILE);
+    fx_step();
+    render(0, 0, "preview_tier5.ppm");
+}
+
 /* the construction system: plans (ghosts), sites at several stages, the
  * ship and a poly building, a wall being taken down and one marked for it */
 static void stage(int block, int x, int y, int flags, int steps) {
@@ -1615,6 +1654,7 @@ int main(void) {
     core_scene();
     thermal_scene();
     tier4_scene();
+    tier5_scene();
     printf("preview.ppm y preview_blocks.ppm escritos; nucleo: cobre %u, plomo %u, grafito %u\n",
            (unsigned)w.core_items[ITEM_COPPER], (unsigned)w.core_items[ITEM_LEAD],
            (unsigned)w.core_items[ITEM_GRAPHITE]);

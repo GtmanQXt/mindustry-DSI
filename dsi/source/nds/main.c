@@ -1006,7 +1006,7 @@ static void block_info(char lines[3][24]) {
             break;
         case BLOCK_GROUND_FACTORY: case BLOCK_AIR_FACTORY:
         case BLOCK_ADDITIVE_RECONSTRUCTOR: case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
-        case BLOCK_EXPONENTIAL_RECONSTRUCTOR: {
+        case BLOCK_EXPONENTIAL_RECONSTRUCTOR: case BLOCK_TETRATIVE_RECONSTRUCTOR: {
             /* the unit it makes (or holds) and how far along */
             int unit = world_factory_unit(&world, ox, oy);
             if (unit >= 0) snprintf(lines[1], 24, "%s %d%%", unit_label(unit), world_factory_progress(&world, ox, oy));

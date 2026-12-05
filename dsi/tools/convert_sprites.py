@@ -172,6 +172,7 @@ GENERIC = [
     ("SCRAP_WALL_HUGE", 3, [[f"scrap-wall-huge{v}"] for v in range(1, 4)]),
     ("SCRAP_WALL_GIGANTIC", 4, [["scrap-wall-gigantic"]]),
     ("EXPONENTIAL_RECONSTRUCTOR", 7, "unit:exponential-reconstructor:reconstructor"),
+    ("TETRATIVE_RECONSTRUCTOR", 9, "unit:tetrative-reconstructor:reconstructor"),
 ]
 DRIVER_ANGLES = 16
 # Drills (sprite, size, item region): the item region is drawn in the marker
@@ -238,7 +239,12 @@ BULLETS = [("basic", "eac1a8", "d39169", 7, 9),     # duo copper: copperAmmoFron
            ("shell", "bf92f9", "6d56bf", 12, 12),  # arkyid: Pal.sapBullet / sapBulletBack
            ("missile", "fff8e8", "f9c27a", 8, 8),  # antumbra
            ("basic", "fff8e8", "f9c27a", 12, 18),  # antumbra
-           ("shell", "ffffff", "98ffa9", 12, 12)]  # quad: large-bomb, Pal.heal
+           ("shell", "ffffff", "98ffa9", 12, 12),  # quad: large-bomb, Pal.heal
+           ("basic", "fff8e8", "f9c27a", 12, 22),  # reign (14 x 33, shorter here)
+           ("basic", "fff8e8", "f9c27a", 8, 8),    # its fragments
+           ("shell", "bf92f9", "6d56bf", 14, 14),  # toxopid cannon: Pal.sapBullet / sapBulletBack
+           ("shell", "bf92f9", "6d56bf", 11, 11),  # its fragments
+           ("shell", "fff8e8", "f9c27a", 8, 10)]   # eclipse flak
 TEAM_CRUX = "f25555"
 UNIT_PX = 32       # sprite canvas for units / turret heads (rotated by the DS hardware)
 # Units in UnitTypeId order (content.h), at rest and facing up, in the
@@ -272,7 +278,15 @@ UNITS = [("dagger", 32, "mech", [("large-weapon", 4, 2)], False),
                                    ("large-purple-mount", 9, -7)], True),
          ("antumbra", 128, "air", [("missiles-mount", 17, 8), ("missiles-mount", 17, -8), ("large-bullet-mount", 10, 2)],
           True),
-         ("quad", 128, "air", [], True)]
+         ("quad", 128, "air", [], True),
+         # tier 5: eclipse and oct are bigger than 128 px at half size, so
+         # they are drawn smaller (the last value: their scale)
+         ("reign", 128, "mech", [("reign-weapon", 21.5, 1)], True),
+         ("corvus", 128, "legs4", [], True),
+         ("toxopid", 128, "legs8", [("large-purple-mount", 11, -5), ("toxopid-cannon", 0, -14)], True),
+         ("eclipse", 128, "air", [("large-laser-mount", 18, 5), ("large-artillery", 11, 27),
+                                  ("large-artillery", 20, -13)], True, 0.75),
+         ("oct", 128, "air", [], True, 0.62)]
 # rotating turret heads: 32x32 sprites (1x1 and 2x2 turrets), 64x64 (3x3)
 HEADS32 = ["duo", "scatter", "hail", "scorch", "arc", "lancer", "parallax", "segment", "salvo", "swarmer", "wave",
            "repair-point", "repair-turret"]
@@ -691,9 +705,10 @@ def build_combat(imgs):
     imgs["beams"] = [beam_sprite(*b) for b in BEAMS]
 
 
-def unit_sprite(name, px, kind, weapons, cell):
-    """UnitType.draw() at rest, 4 px per world unit, then halved."""
-    big = 256
+def unit_sprite(name, px, kind, weapons, cell, scale=1.0):
+    """UnitType.draw() at rest, 4 px per world unit, then halved (and
+    scaled down by `scale` when it does not fit the canvas)."""
+    big = int(math.ceil(256 / scale / 2)) * 2
     canvas = Image.new("RGBA", (big, big), (0, 0, 0, 0))
 
     def put(img, dx=0, dy=0):
@@ -715,7 +730,8 @@ def unit_sprite(name, px, kind, weapons, cell):
         n = int(kind[4:])
         leg, foot = load(find(name + "-leg")), load(find(name + "-foot"))
         length = leg.size[0]
-        angles = [45, 135, 225, 315] if n == 4 else [30, 90, 150, 210, 270, 330]
+        angles = {4: [45, 135, 225, 315], 6: [30, 90, 150, 210, 270, 330],
+                  8: [22.5 + 45 * k for k in range(8)]}[n]
         for a in angles:
             r = math.radians(a)
             cx, cy = math.cos(r), -math.sin(r)
@@ -728,7 +744,10 @@ def unit_sprite(name, px, kind, weapons, cell):
         put_weapons()
     if cell:
         put(tint(load(find(name + "-cell")), TEAM_SHARDED))
-    full = canvas.crop(((big - 2 * px) // 2, (big - 2 * px) // 2, (big + 2 * px) // 2, (big + 2 * px) // 2))
+    side = int(round(2 * px / scale))
+    full = canvas.crop(((big - side) // 2, (big - side) // 2, (big + side) // 2, (big + side) // 2))
+    if side != 2 * px:
+        full = full.resize((2 * px, 2 * px), Image.LANCZOS)
     return half(full)
 
 

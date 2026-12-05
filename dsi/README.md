@@ -32,6 +32,8 @@ original, que usamos como base y referencia.
 
 ![El nivel 4: un scepter con su escudo, un arkyid, una antumbra y un quad enemigos, y una vela disparando su láser continuo](docs/preview_tier4.png)
 
+![El nivel 5: el reconstructor tetrativo, un oct con su campo de fuerza, un reign, un corvus disparando su láser y un toxopid y un eclipse enemigos](docs/preview_tier5.png)
+
 ![La cinta de plastanio (un muelle de carga, pilas de 10 items en camino y la descarga en una cinta) y dos impulsores de masa: el de la izquierda acaba de disparar su carga al de la derecha, que la reparte](docs/preview_driver.png)
 
 ![Las torretas 4x4: Spectre (balas de torio), Meltdown (láser continuo, enfriado con agua) y Foreshadow (raíl) contra unidades grandes](docs/preview_turrets4.png)
@@ -179,8 +181,26 @@ Lo que ya funciona:
     - **Quad** (6000, aérea): sobrevuela en círculos soltando bombas que dañan enemigos y curan
       edificios propios; prefiere baterías y fábricas.
     - En las oleadas aparecen scepter (desde la 41), vela (100) y antumbra (120), como en `Waves.java`.
-  - Faltan (próximas fases): las unidades de nivel 5 (reconstructor tetrativo), los bloques de cargas
-    (`payload`), las fábricas navales y la lógica.
+  - **Reconstructor tetrativo** (9x9; fase 11): mejora unidades de nivel 4 al 5 en 4 minutos con
+    silicio 1000, plastanio 600, aleación sobrecargada 500 y tejido de fase 350, 25 de energía por tick y
+    3 de criofluido por tick. Antumbra → eclipse, arkyid → toxopid, scepter → reign, quad → oct y
+    vela → corvus. Su investigación pide, por ejemplo, 199000 de plomo (cobrado de cien en cien).
+    - **Reign** (24000 de vida, blindaje 30): dos cañones alternos cuyas balas atraviesan hasta 10
+      enemigos, con daño de área y 3 fragmentos en cada impacto.
+    - **Corvus** (18000, patas): carga 80 ticks sin moverse y dispara un láser de 460 (57 casillas)
+      que hace 560 de daño, suelta relámpagos cada 35 unidades a lo largo y cura un 25 % a los
+      edificios propios que toca.
+    - **Toxopid** (22000, patas): dos escopetas de metralla (2 líneas de 110 abiertas 17°) y un cañón
+      de artillería con relámpagos que se parte en 9 fragmentos explosivos.
+    - **Eclipse** (22000, aérea): dos láseres de 115 y cuatro cañones de flak; prefiere atacar
+      reactores y baterías.
+    - **Oct** (24000, aérea, sin armas; `DefenderAI`): sigue a la unidad aliada con más vida (si no,
+      se queda junto al núcleo), con un **campo de fuerza** de 140 de radio que absorbe las balas
+      enemigas (hasta 7000, se recarga 4 por tick y, si se rompe, tarda 8 s más) y un **campo de
+      reparación** que da 130 de vida cada 2 s a las unidades aliadas cercanas.
+    - En las oleadas aparecen reign (desde la 81), corvus (145, con 100 de escudo) y toxopid (210,
+      con 1000), como en `Waves.java`.
+  - Faltan (próximas fases): los bloques de cargas (`payload`), las fábricas navales y la lógica.
 - Items: cobre, plomo, arena, carbón, grafito, silicio, titanio, torio, plastanio, tejido de fase,
   pirotita, metavidrio, chatarra (vetas nuevas), esporas, compuesto explosivo y aleación sobrecargada.
   Cadenas de producción: carbón → prensa → grafito, carbón + arena + energía → silicio,
@@ -438,14 +458,18 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
   del jugador, que es la única de esos tipos.
 - Las unidades no tienen animación de piernas; las de patas (atrax, spiroct) usan otro campo de rutas
   en vez de patas de verdad. No se ve la unidad dentro de la fábrica, solo el porcentaje en el panel.
-- No hay unidades navales ni de nivel 5; de `Waves.java` faltan los grupos de esas unidades y
-  los efectos de estado (`overdrive`, `boss`).
+- No hay unidades navales; de `Waves.java` faltan los grupos de esas unidades y los efectos de
+  estado (`overdrive`, `boss`).
 - Las unidades de 128 px se dibujan como 4 sprites de 64x64 que giran juntos, guardados en una caché
   de 6 huecos: si hay más de 6 tipos grandes distintos en pantalla a la vez, el resto no se dibuja.
 - Nivel 4: el scepter no dispara relámpagos durante el vuelo de la bala (`intervalBullet`) ni
   escalona sus disparos; la vela no se eleva sobre los bloques ni frena al disparar, y no tiene el
   rayo de reparación; las patas del arkyid no hacen daño al pisar; el quad no carga bloques
   (`payload`). El exponencial no da unidades navales (sei, aegires).
+- Nivel 5: el eclipse y el oct miden más de 128 px a media resolución, así que se dibujan más
+  pequeños (al 75 % y al 62 %). El corvus recarga en 255 ticks en vez de 350 (el contador es de 8
+  bits); el toxopid no hace daño al pisar ni aplica `sapped`; el oct no carga bloques ni construye.
+  El tetrativo no da unidades navales (omura, navanax).
 - El láser del quasar y el relámpago del pulsar solo dañan enemigos (no curan edificios), y las
   unidades no tienen órdenes: siempre hacen lo de su IA por defecto.
 - El cruce guarda un item por dirección (el original, hasta 6) y tarda lo mismo que una casilla de cinta.
@@ -482,7 +506,7 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 1. Probar la ROM en hardware real (DSi con TWiLight Menu++) y en melonDS.
 2. Probar en hardware las paletas extendidas de sprites (colores de equipo y parpadeo).
 3. Resto de bloques de Serpulo (cargas).
-4. Unidades de nivel 5, navales y lógica.
+4. Unidades navales y lógica.
 5. Música.
 
 ## Licencia y créditos

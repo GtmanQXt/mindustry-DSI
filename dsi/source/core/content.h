@@ -269,6 +269,7 @@ typedef enum {
     BLOCK_SCRAP_WALL_HUGE,
     BLOCK_SCRAP_WALL_GIGANTIC,
     BLOCK_EXPONENTIAL_RECONSTRUCTOR,
+    BLOCK_TETRATIVE_RECONSTRUCTOR,
     BLOCK_COUNT
 } BlockId;
 
@@ -356,7 +357,7 @@ TechContent tech_parent(TechContent c);
 /* The tree's nodes in the original's order (the core first): children are
  * laid out in this order. */
 #define THERMAL_POWER 180   /* ThermalGenerator.powerProduction 1.8 per unit of heat */
-#define TECH_NODE_COUNT 141
+#define TECH_NODE_COUNT 142
 extern const TechContent tech_order[TECH_NODE_COUNT];
 /* Item.cost x10 (copper 0.5, lead 0.7...): weighs each item in the
  * research progress percentage */
@@ -656,6 +657,11 @@ typedef enum {
     BULLET_ANTUMBRA_MISSILE,
     BULLET_ANTUMBRA_BULLET,
     BULLET_QUAD_BOMB,     /* stays where it drops; heals our buildings around */
+    BULLET_REIGN,         /* pierces, bursts into fragments where it ends */
+    BULLET_REIGN_FRAG,
+    BULLET_TOXOPID_SHELL, /* ArtilleryBulletType with 9 fragments */
+    BULLET_TOXOPID_FRAG,
+    BULLET_ECLIPSE_FLAK,
     BULLET_TYPE_COUNT
 } BulletTypeId;
 
@@ -793,6 +799,11 @@ typedef enum {
     UNIT_ARKYID,
     UNIT_ANTUMBRA,
     UNIT_QUAD,
+    UNIT_REIGN,           /* tier 5 (tetrative reconstructor) */
+    UNIT_CORVUS,
+    UNIT_TOXOPID,
+    UNIT_ECLIPSE,
+    UNIT_OCT,
     UNIT_TYPE_COUNT
 } UnitTypeId;
 
@@ -804,7 +815,8 @@ typedef enum {
     AI_PLAYER,            /* the alpha, steered by the player */
     AI_MINER,             /* MinerAI (mono): mines copper or lead for the core */
     AI_BUILDER,           /* BuilderAI with the rebuild command (poly) */
-    AI_REPAIR             /* RepairAI (mega): heals damaged buildings */
+    AI_REPAIR,            /* RepairAI (mega): heals damaged buildings */
+    AI_DEFENDER           /* DefenderAI (oct): follows the strongest of its team, else the core */
 } UnitAi;
 
 typedef enum {
@@ -812,8 +824,9 @@ typedef enum {
     WEAPON_LIGHTNING,     /* LightningBulletType: damage, length = segments */
     WEAPON_LASER,         /* LaserBulletType: damage along `length` (sub) */
     WEAPON_SAP,           /* SapBulletType: hits the target within `length`, heals the shooter */
-    WEAPON_CONTINUOUS     /* ContinuousLaserBulletType: `shots` pulses of damage along `length`,
-                             one every CONTINUOUS_INTERVAL ticks, after CONTINUOUS_CHARGE */
+    WEAPON_CONTINUOUS,    /* ContinuousLaserBulletType: `shots` pulses of damage along `length`,
+                             one every CONTINUOUS_INTERVAL ticks, after `charge` (0 = CONTINUOUS_CHARGE) */
+    WEAPON_SHRAPNEL       /* ShrapnelBulletType: an instant line of `damage` along `length` */
 } WeaponKind;
 
 typedef struct {
@@ -828,6 +841,10 @@ typedef struct {
     uint8_t rotate;       /* turns on its own: fires whatever way the unit faces */
     uint8_t heal;         /* lasers: healPercent x10 on our buildings */
     uint8_t sap;          /* SapBulletType.sapStrength x100 */
+    uint8_t spread;       /* ShootSpread: binary degrees between the `shots` */
+    uint8_t charge;       /* continuous: ticks of charge before it fires (shoot.firstShotDelay) */
+    uint8_t lightning;    /* continuous: lightning bolts of this damage along the beam */
+    uint8_t stop;         /* shootStatus unmoving: the unit stands still while it fires */
     int x, y;             /* sub, from the centre: across and along the facing */
     int damage, length;   /* bullets: length = maxRange (0 = how far the bullet goes) */
 } WeaponDef;
@@ -855,6 +872,7 @@ typedef struct {
     uint8_t build_speed;  /* x100 */
     uint8_t weapon_count;
     uint8_t shield_field; /* ShieldRegenFieldAbility (scepter) */
+    uint8_t force_field;  /* ForceFieldAbility + RepairFieldAbility (oct) */
     WeaponDef weapon[MAX_WEAPONS];
 } UnitDef;
 /* ShieldRegenFieldAbility(25, 250, 60, 60): every second, our units around
@@ -863,6 +881,18 @@ typedef struct {
 #define SHIELD_FIELD_MAX    250
 #define SHIELD_FIELD_RELOAD 60
 #define SHIELD_FIELD_RANGE  WU(60)
+/* oct: ForceFieldAbility(140, 4, 7000, 60 * 8): a shield of radius 140
+ * around it takes the enemy bullets that come in, up to 7000 (the unit's
+ * own shield, which also covers its health); it regains 4 a tick, and
+ * once broken it falls to -8 * 60 * 4 first. RepairFieldAbility(130, 120,
+ * 140): every 2 s, our units within 140 get 130 of health. */
+#define FORCE_FIELD_RADIUS  WU(140)
+#define FORCE_FIELD_MAX     7000
+#define FORCE_FIELD_REGEN   4
+#define FORCE_FIELD_COOLDOWN (60 * 8)
+#define REPAIR_FIELD_AMOUNT 130
+#define REPAIR_FIELD_RELOAD 120
+#define REPAIR_FIELD_RANGE  WU(140)
 
 extern const UnitDef unit_defs[UNIT_TYPE_COUNT];
 
@@ -924,7 +954,7 @@ typedef struct {
     uint16_t amount[4], capacity[4];   /* over 255: kept in the timers of parts 1-4 */
     uint16_t time, power;
     uint8_t liquid;       /* consumeLiquid: LiquidId, and how much per tick (x100) */
-    uint8_t liquid_use;
+    uint16_t liquid_use;
     uint8_t count;
     uint8_t from[7], to[7];
 } ReconstructorDef;

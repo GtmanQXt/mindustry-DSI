@@ -2552,6 +2552,108 @@ static void test_tier4(void) {
     CHECK(!g->alive && best > 1000);
 }
 
+static void test_tier5(void) {
+    printf("reconstructor tetrativo y unidades de nivel 5\n");
+    /* the tetrative reconstructor: an antumbra in, items, cryofluid and 25
+     * power a tick; an eclipse out after 4 minutes */
+    flat_world();
+    give_all();
+    CHECK(world_place(&w, BLOCK_TETRATIVE_RECONSTRUCTOR, 20, 20, 0) == BUILD_OK);
+    give_all();   /* it took all the lead */
+    for (int k = 0; k < 5; k++) {
+        for (int dy = 0; dy < 2; dy++)
+            for (int dx = 0; dx < 2; dx++) world_tile(&w, 18 + dx, 20 + 2 * k + dy)->floor = FLOOR_MAGMAROCK;
+        CHECK(world_place(&w, BLOCK_THERMAL_GENERATOR, 18, 20 + 2 * k, 0) == BUILD_OK);
+    }
+    Tile *r = world_tile(&w, 20, 20);
+    const uint16_t need[4] = { 1000, 600, 500, 350 };
+    for (int i = 0; i < 4; i++) world_tile(&w, 21 + i, 20)->timer = need[i];
+    CHECK(world_unit_block_items(&w, 28, 28, 3) == 350);
+    r->progress = UNIT_ANTUMBRA + 1;
+    int t;
+    for (t = 0; t < 60 * 260 && !alive_of(TEAM_SHARDED, UNIT_ECLIPSE); t++) {
+        if (r->liquid_amount < 300 * LIQ_UNIT) { r->liquid = LIQUID_CRYOFLUID; r->liquid_amount = 1800 * LIQ_UNIT; }
+        run(1);
+    }
+    printf("  eclipse en %d s\n", t / 60);
+    CHECK(alive_of(TEAM_SHARDED, UNIT_ECLIPSE) == 1 && t >= 60 * 240 - 2 && t <= 60 * 240 + 5);
+    for (int i = 0; i < 4; i++) CHECK(world_unit_block_items(&w, 20, 20, i) == 0);
+    CHECK(reconstructor_upgrade(BLOCK_TETRATIVE_RECONSTRUCTOR, UNIT_SCEPTER) == UNIT_REIGN &&
+          reconstructor_upgrade(BLOCK_TETRATIVE_RECONSTRUCTOR, UNIT_VELA) == UNIT_CORVUS &&
+          reconstructor_upgrade(BLOCK_TETRATIVE_RECONSTRUCTOR, UNIT_ARKYID) == UNIT_TOXOPID &&
+          reconstructor_upgrade(BLOCK_TETRATIVE_RECONSTRUCTOR, UNIT_QUAD) == UNIT_OCT &&
+          reconstructor_upgrade(BLOCK_TETRATIVE_RECONSTRUCTOR, UNIT_DAGGER) < 0);
+
+    /* research in hundreds; wave groups of Waves.java */
+    flat_world();
+    for (int b = 0; b < BLOCK_COUNT; b++) w.unlocked[b] = 1;
+    w.unlocked[BLOCK_TETRATIVE_RECONSTRUCTOR] = 0;
+    for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 150;
+    CHECK(world_research(&w, BLOCK_TETRATIVE_RECONSTRUCTOR) == RESEARCH_PROGRESS);
+    CHECK(world_research_left(&w, BLOCK_TETRATIVE_RECONSTRUCTOR, ITEM_LEAD) == 199000 - 100 &&
+          world_research_left(&w, BLOCK_TETRATIVE_RECONSTRUCTOR, ITEM_SURGE_ALLOY) == 33000 - 150);   /* under 65535: one by one */
+    int reign = 0, corvus = 0, toxopid = 0;
+    for (int i = 0; i < spawn_group_count; i++) {
+        const SpawnGroup *g = &spawn_groups[i];
+        if (g->type == UNIT_REIGN) reign = spawn_group_units(g, 81) == 1 && spawn_group_units(g, 80) == 0;
+        if (g->type == UNIT_CORVUS) corvus = spawn_group_units(g, 145) == 1 && spawn_group_shield(g, 145) == 100;
+        if (g->type == UNIT_TOXOPID) toxopid = spawn_group_units(g, 210) == 1 && spawn_group_shield(g, 210) == 1000;
+    }
+    CHECK(reign && corvus && toxopid);
+
+    /* every tier 5 unit of ours beats a crux mace in front of it */
+    static const UnitTypeId fighters[] = { UNIT_REIGN, UNIT_TOXOPID, UNIT_ECLIPSE };
+    for (int k = 0; k < 3; k++) {
+        flat_world();
+        w.spawn_x = 60; w.spawn_y = 30;
+        Unit *u = add_unit(fighters[k], 30, 30);
+        u->team = TEAM_SHARDED;
+        u->angle = 0;
+        Unit *e = add_unit(UNIT_MACE, 37, 30);
+        for (t = 0; t < 900 && e->alive; t++) run(1);
+        printf("  %s contra mace: %d ticks\n", unit_label(fighters[k]), t);
+        CHECK(!e->alive && u->alive);
+    }
+
+    /* the corvus charges 80 ticks standing still, then its laser (560) */
+    flat_world();
+    w.spawn_x = 60; w.spawn_y = 30;
+    Unit *c = add_unit(UNIT_CORVUS, 20, 30);
+    c->team = TEAM_SHARDED;
+    c->angle = 0;
+    Unit *f = add_unit(UNIT_FORTRESS, 60, 30);   /* 40 tiles away: inside its 460 */
+    f->target_unit = -1;
+    int32_t cx0 = 0;
+    int fired = -1, moved = 0;
+    int32_t fx = f->x, fy = f->y;
+    for (t = 0; t < 200 && f->alive; t++) {
+        f->x = fx; f->y = fy;   /* it would walk off the line during the charge */
+        run(1);
+        if (c->burst && !cx0) cx0 = c->x;
+        if (cx0 && c->burst && c->x != cx0) moved = 1;
+        if (fired < 0 && f->health < unit_defs[UNIT_FORTRESS].health) fired = t;
+    }
+    printf("  corvus: el laser llega a los %d ticks\n", fired);
+    CHECK(fired >= 80 && fired <= 90 && !moved);
+
+    /* the oct: its field heals our units and takes the enemy bullets */
+    flat_world();
+    w.spawn_x = 60; w.spawn_y = 60;
+    Unit *o = add_unit(UNIT_OCT, 30, 30), *d = add_unit(UNIT_DAGGER, 32, 30);
+    o->team = d->team = TEAM_SHARDED;
+    d->health = 30;
+    run(REPAIR_FIELD_RELOAD + 1);
+    printf("  oct: escudo %d, dagger curado a %d\n", o->shield, d->health);
+    CHECK(o->shield >= FORCE_FIELD_REGEN * REPAIR_FIELD_RELOAD && d->health == unit_defs[UNIT_DAGGER].health);
+    CHECK(o->task_x == (int8_t)(d - w.units));
+    int before = o->shield;
+    Unit *e = add_unit(UNIT_DAGGER, 38, 30);
+    for (t = 0; t < 120; t++) run(1);
+    printf("  oct: escudo %d tras recibir disparos, dagger %d\n", o->shield, d->health);
+    CHECK(o->shield < before + FORCE_FIELD_REGEN * 120 && d->health == unit_defs[UNIT_DAGGER].health);
+    (void)e;
+}
+
 int main(void) {
     printf("sizeof(World) = %u bytes\n", (unsigned)sizeof(World));
     test_generate();
@@ -2582,6 +2684,7 @@ int main(void) {
     test_core_upgrade();
     test_thermal_and_scrap();
     test_tier4();
+    test_tier5();
     test_drills_and_crafters();
     test_player();
     test_bridge();

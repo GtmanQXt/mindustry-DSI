@@ -255,6 +255,9 @@ const BlockDef block_defs[BLOCK_COUNT] = {
     [BLOCK_EXPONENTIAL_RECONSTRUCTOR] = { "exponential-reconstructor", "Reconstr. expon.", 1, 1, 7, 1, 0, 1960,
                             { [ITEM_LEAD] = 2000, [ITEM_SILICON] = 1000, [ITEM_TITANIUM] = 2000, [ITEM_THORIUM] = 750,
                               [ITEM_PLASTANIUM] = 450, [ITEM_PHASE_FABRIC] = 600 } },
+    [BLOCK_TETRATIVE_RECONSTRUCTOR] = { "tetrative-reconstructor", "Reconstr. tetrat.", 1, 1, 9, 1, 0, 3240,
+                            { [ITEM_LEAD] = 4000, [ITEM_SILICON] = 3000, [ITEM_THORIUM] = 1000, [ITEM_PLASTANIUM] = 600,
+                              [ITEM_PHASE_FABRIC] = 600, [ITEM_SURGE_ALLOY] = 800 } },
 };
 
 int32_t block_build_time10(int block) {
@@ -329,7 +332,7 @@ const uint8_t block_category[BLOCK_COUNT] = {
     [BLOCK_CORE_FOUNDATION] = CAT_EFFECT, [BLOCK_CORE_NUCLEUS] = CAT_EFFECT,
     [BLOCK_THERMAL_GENERATOR] = CAT_POWER, [BLOCK_SCRAP_WALL] = CAT_DEFENSE, [BLOCK_SCRAP_WALL_LARGE] = CAT_DEFENSE,
     [BLOCK_SCRAP_WALL_HUGE] = CAT_DEFENSE, [BLOCK_SCRAP_WALL_GIGANTIC] = CAT_DEFENSE,
-    [BLOCK_EXPONENTIAL_RECONSTRUCTOR] = CAT_UNITS,
+    [BLOCK_EXPONENTIAL_RECONSTRUCTOR] = CAT_UNITS, [BLOCK_TETRATIVE_RECONSTRUCTOR] = CAT_UNITS,
 };
 
 const char *const category_labels[CAT_COUNT] = {
@@ -434,6 +437,9 @@ const TechNode tech_tree[BLOCK_COUNT] = {
     [BLOCK_EXPONENTIAL_RECONSTRUCTOR] = { BLOCK_MULTIPLICATIVE_RECONSTRUCTOR,
                               { [ITEM_LEAD] = 92000, [ITEM_SILICON] = 43000, [ITEM_TITANIUM] = 92000, [ITEM_THORIUM] = 31000,
                                 [ITEM_PLASTANIUM] = 18000, [ITEM_PHASE_FABRIC] = 24000 } },
+    [BLOCK_TETRATIVE_RECONSTRUCTOR] = { BLOCK_EXPONENTIAL_RECONSTRUCTOR,
+                              { [ITEM_LEAD] = 199000, [ITEM_SILICON] = 145000, [ITEM_THORIUM] = 43000,
+                                [ITEM_PLASTANIUM] = 24000, [ITEM_PHASE_FABRIC] = 24000, [ITEM_SURGE_ALLOY] = 33000 } },
     /* the rest of Serpulo */
     [BLOCK_DISTRIBUTOR]   = { BLOCK_ROUTER, { [ITEM_LEAD] = 200, [ITEM_COPPER] = 200 } },
     /* researchCostMultiplier 0.07 and 0.11 */
@@ -585,7 +591,7 @@ const TechContent tech_order[TECH_NODE_COUNT] = {
     BLOCK_ARC, BLOCK_SCORCH, BLOCK_WAVE, BLOCK_PARALLAX, BLOCK_SEGMENT, BLOCK_TSUNAMI, BLOCK_LANCER,
     BLOCK_MELTDOWN, BLOCK_FORESHADOW, BLOCK_SHOCK_MINE,
     BLOCK_GROUND_FACTORY, BLOCK_AIR_FACTORY, BLOCK_ADDITIVE_RECONSTRUCTOR, BLOCK_MULTIPLICATIVE_RECONSTRUCTOR,
-    BLOCK_EXPONENTIAL_RECONSTRUCTOR,
+    BLOCK_EXPONENTIAL_RECONSTRUCTOR, BLOCK_TETRATIVE_RECONSTRUCTOR,
     TECH_ITEM + ITEM_COPPER, TECH_LIQUID + LIQUID_WATER, TECH_ITEM + ITEM_LEAD, TECH_ITEM + ITEM_TITANIUM,
     TECH_LIQUID + LIQUID_CRYOFLUID, TECH_ITEM + ITEM_THORIUM,
     TECH_ITEM + ITEM_SURGE_ALLOY, TECH_ITEM + ITEM_PHASE_FABRIC, TECH_ITEM + ITEM_METAGLASS,
@@ -760,6 +766,31 @@ const BulletType bullet_types[BULLET_TYPE_COUNT] = {
      * 80 on the ground, healPercent 15 */
     [BULLET_QUAD_BOMB]        = { .speed = 0, .damage = 0, .lifetime = 70, .ammo_multiplier = 1, .reload_percent = 100,
                                   .splash_hits = HITS_GROUND, .splash_damage = 220, .splash_radius = WU(80), .heal = 150 },
+    /* reign: BasicBulletType(13, 80), pierceCap 10, splash 18 in 13 and
+     * 3 fragments BasicBulletType(9, 20) (pierceCap 3, splash 15 in 10) at
+     * every hit */
+    [BULLET_REIGN]            = { .speed = WU(13), .damage = 80, .lifetime = 15, .ammo_multiplier = 1, .reload_percent = 100,
+                                  .hits = BOTH, .pierce = 1, .pierce_cap = 10, .splash_hits = BOTH, .splash_damage = 18,
+                                  .splash_radius = WU(13), .frag = BULLET_REIGN_FRAG, .frag_count = 3 },
+    [BULLET_REIGN_FRAG]       = { .speed = WU(9), .damage = 20, .lifetime = 20, .ammo_multiplier = 1, .reload_percent = 100,
+                                  .hits = BOTH, .pierce = 1, .pierce_cap = 3, .splash_hits = BOTH, .splash_damage = 15,
+                                  .splash_radius = WU(10) },
+    /* toxopid cannon: ArtilleryBulletType(3, 50) that collides with ground
+     * units, splash 75 in 80, lightning 5 x 20 and 9 fragments
+     * ArtilleryBulletType(2.3, 30): splash 40 in 70, lightning 2 x 5. The
+     * sapped status is not ported. */
+    [BULLET_TOXOPID_SHELL]    = { .speed = WU(3), .damage = 50, .lifetime = 80, .ammo_multiplier = 1, .reload_percent = 100,
+                                  .hits = HITS_GROUND, .splash_hits = HITS_GROUND, .splash_damage = 75,
+                                  .splash_radius = WU(80), .scale_life = 1, .knockback = 80, .lightning = 5,
+                                  .lightning_length = 20, .lightning_damage = 50, .frag = BULLET_TOXOPID_FRAG,
+                                  .frag_count = 9 },
+    [BULLET_TOXOPID_FRAG]     = { .speed = WU(2.3f), .damage = 30, .lifetime = 90, .ammo_multiplier = 1, .reload_percent = 100,
+                                  .splash_hits = HITS_GROUND, .splash_damage = 40, .splash_radius = WU(70), .knockback = 80,
+                                  .lightning = 2, .lightning_length = 5, .lightning_damage = 30 },
+    /* eclipse: FlakBulletType(4, 15) with collidesGround, splash 65 in 25 */
+    [BULLET_ECLIPSE_FLAK]     = { .speed = WU(4), .damage = 15, .lifetime = 47, .ammo_multiplier = 1, .reload_percent = 100,
+                                  .hits = BOTH, .splash_hits = BOTH, .splash_damage = 65, .splash_radius = WU(25),
+                                  .flak = 1 },
 };
 
 /* fuse: ShrapnelBulletType, length = range + 10 */
@@ -1077,6 +1108,7 @@ int liquid_capacity(int block) {
         case BLOCK_WAVE:             return 10;
         case BLOCK_TSUNAMI:          return 40;
         case BLOCK_EXPONENTIAL_RECONSTRUCTOR: return 600;
+        case BLOCK_TETRATIVE_RECONSTRUCTOR:   return 1800;   /* consumeLiquid 3: liquidCapacity 3 * 60 * 10 */
         default:
             /* turrets with coolant: Turret.liquidCapacity = 20 */
             return turret_def(block) && turret_def(block)->coolant ? 20 : 0;
@@ -1280,6 +1312,41 @@ const UnitDef unit_defs[UNIT_TYPE_COUNT] = {
     [UNIT_QUAD]    = { "quad", 6000, WU(1.2f), WU(36), 1, WU(140), .ai = AI_FLYING, .armor = 10, .targets = HITS_GROUND,
                        .rotate_speed = 1, .accel = 5, .drag = 2, .circle = 1, .build_speed = 250, .weapon_count = 1,
                        .weapon = { { .kind = WEAPON_BULLET, .bullet = BULLET_QUAD_BOMB, .reload = 55, .length = WU(30) } } },
+    /* tier 5. Reign: two big guns firing in turn */
+    [UNIT_REIGN]   = { "reign", 24000, WU(0.4f), WU(30), 0, WU(13 * 15), .ai = AI_GROUND, .armor = 30, .targets = BOTH,
+                       .rotate_speed = 1, .weapon_count = 1,
+                       .weapon = { { .kind = WEAPON_BULLET, .bullet = BULLET_REIGN, .reload = 9, .mirror = 1,
+                                     .alternate = 1, .x = WU(21.5f), .y = WU(1) } } },
+    /* corvus: after 80 ticks of charge, a LaserBulletType of 560 along 460
+     * with lightning (50) every 35 along it; healPercent 25 on our
+     * buildings. It stands still while it fires (unmoving). Its reload of
+     * 350 does not fit the 8-bit counter: 255. */
+    [UNIT_CORVUS]  = { "corvus", 18000, WU(0.3f), WU(29), 0, WU(460), .ai = AI_GROUND, .legs = 1, .armor = 14,
+                       .targets = BOTH, .rotate_speed = 1, .weapon_count = 1,
+                       .weapon = { { .kind = WEAPON_CONTINUOUS, .reload = 255, .shots = 1, .charge = 80, .stop = 1,
+                                     .damage = 560, .length = WU(460), .heal = 250, .lightning = 50 } } },
+    /* toxopid: two shotguns (ShootSpread(2, 17)) and the cannon; the
+     * splash of its legs is not ported */
+    [UNIT_TOXOPID] = { "toxopid", 22000, WU(0.5f), WU(26), 0, WU(3 * 80), .ai = AI_GROUND, .legs = 1, .armor = 22,
+                       .targets = BOTH, .rotate_speed = 1, .weapon_count = 2,
+                       .weapon = { { .kind = WEAPON_SHRAPNEL, .reload = 30, .shots = 2, .spread = DEG(17), .mirror = 1,
+                                     .alternate = 1, .rotate = 1, .x = WU(11), .y = -WU(5), .damage = 110,
+                                     .length = WU(90) },
+                                   { .kind = WEAPON_BULLET, .bullet = BULLET_TOXOPID_SHELL, .reload = 210, .rotate = 1,
+                                     .y = -WU(14) } } },
+    /* eclipse: two lasers and four flak guns */
+    [UNIT_ECLIPSE] = { "eclipse", 22000, WU(0.54f), WU(58), 1, WU(230), .ai = AI_FLYING, .armor = 22, .targets = BOTH,
+                       .rotate_speed = 1, .accel = 4, .drag = 4, .weapon_count = 3,
+                       .weapon = { { .kind = WEAPON_LASER, .reload = 45, .mirror = 1, .alternate = 1, .rotate = 1,
+                                     .x = WU(18), .y = WU(5), .damage = 115, .length = WU(230) },
+                                   { .kind = WEAPON_BULLET, .bullet = BULLET_ECLIPSE_FLAK, .reload = 9, .mirror = 1,
+                                     .alternate = 1, .rotate = 1, .x = WU(11), .y = WU(27) },
+                                   { .kind = WEAPON_BULLET, .bullet = BULLET_ECLIPSE_FLAK, .reload = 12, .mirror = 1,
+                                     .alternate = 1, .rotate = 1, .x = WU(20), .y = -WU(13) } } },
+    /* oct: no weapons; a force field and a repair field for the units it
+     * follows (DefenderAI). Carrying payloads and building are not ported. */
+    [UNIT_OCT]     = { "oct", 24000, WU(0.8f), WU(66), 1, WU(140), .ai = AI_DEFENDER, .armor = 20, .targets = 0,
+                       .rotate_speed = 1, .accel = 4, .drag = 2, .force_field = 1 },
 };
 
 int block_is_core(int block) {
@@ -1300,7 +1367,7 @@ const char *unit_label(int unit) {
     static const char *const labels[UNIT_TYPE_COUNT] = {
         "Dagger", "Crawler", "Flare", "Alpha", "Mace", "Fortress", "Nova", "Pulsar", "Quasar", "Atrax", "Spiroct",
         "Horizon", "Zenith", "Mono", "Poly", "Mega", "Beta", "Gamma", "Scepter", "Vela", "Arkyid", "Antumbra",
-        "Quad",
+        "Quad", "Reign", "Corvus", "Toxopid", "Eclipse", "Oct",
     };
     return unit >= 0 && unit < UNIT_TYPE_COUNT ? labels[unit] : "";
 }
@@ -1340,10 +1407,19 @@ static const ReconstructorDef exponential = {
     .from = { UNIT_ZENITH, UNIT_SPIROCT, UNIT_FORTRESS, UNIT_MEGA, UNIT_QUASAR },
     .to   = { UNIT_ANTUMBRA, UNIT_ARKYID, UNIT_SCEPTER, UNIT_QUAD, UNIT_VELA },
 };
+/* the original also turns sei into omura and aegires into navanax (naval) */
+static const ReconstructorDef tetrative = {
+    .items = { ITEM_SILICON, ITEM_PLASTANIUM, ITEM_SURGE_ALLOY, ITEM_PHASE_FABRIC }, .amount = { 1000, 600, 500, 350 },
+    .capacity = { 2000, 1200, 1000, 700 }, .time = 60 * 60 * 4, .power = 2500,
+    .liquid = LIQUID_CRYOFLUID, .liquid_use = 300, .count = 5,
+    .from = { UNIT_ANTUMBRA, UNIT_ARKYID, UNIT_SCEPTER, UNIT_QUAD, UNIT_VELA },
+    .to   = { UNIT_ECLIPSE, UNIT_TOXOPID, UNIT_REIGN, UNIT_OCT, UNIT_CORVUS },
+};
 const ReconstructorDef *reconstructor_def(int block) {
     return block == BLOCK_ADDITIVE_RECONSTRUCTOR ? &additive
          : block == BLOCK_MULTIPLICATIVE_RECONSTRUCTOR ? &multiplicative
-         : block == BLOCK_EXPONENTIAL_RECONSTRUCTOR ? &exponential : 0;
+         : block == BLOCK_EXPONENTIAL_RECONSTRUCTOR ? &exponential
+         : block == BLOCK_TETRATIVE_RECONSTRUCTOR ? &tetrative : 0;
 }
 int reconstructor_upgrade(int block, int unit) {
     const ReconstructorDef *r = reconstructor_def(block);
@@ -1353,8 +1429,7 @@ int reconstructor_upgrade(int block, int unit) {
 }
 
 #define NEVER 1000000
-/* Waves.java default groups for the unit types of this port (reign,
- * corvus and toxopid are left out). The "effect"
+/* Waves.java default groups for the unit types of this port. The "effect"
  * (overdrive) and "items" of some groups are not ported. */
 const SpawnGroup spawn_groups[] = {
     /* type        begin end   amount spacing max scaling shieldScaling shields */
@@ -1383,6 +1458,9 @@ const SpawnGroup spawn_groups[] = {
     { UNIT_SCEPTER, 41, NEVER, 1, 30, 100, 10, 30, 0 },
     { UNIT_ANTUMBRA, 120, NEVER, 1, 40, 100, 10, 30, 0 },
     { UNIT_VELA,    100, NEVER, 1, 30, 100, 10, 30, 0 },
+    { UNIT_REIGN,    81, NEVER, 1, 40, 100, 10, 30, 0 },
+    { UNIT_CORVUS,  145, NEVER, 1, 35, 100, 10, 30, 100 },
+    { UNIT_TOXOPID, 210, NEVER, 1, 35, 100, 10, 35, 1000 },
 };
 const int spawn_group_count = (int)(sizeof(spawn_groups) / sizeof(spawn_groups[0]));
 

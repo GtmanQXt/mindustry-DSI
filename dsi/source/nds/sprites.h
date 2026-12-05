@@ -55,7 +55,12 @@
 #define SPR_UNIT_ARKYID 2   /* 128 px */
 #define SPR_UNIT_ANTUMBRA 3   /* 128 px */
 #define SPR_UNIT_QUAD 4   /* 128 px */
-#define SPR_UNIT_PX_LIST { 32, 32, 32, 32, 32, 32, 32, 32, 64, 32, 64, 32, 64, 32, 32, 64, 32, 32, 128, 128, 128, 128, 128 }
+#define SPR_UNIT_REIGN 5   /* 128 px */
+#define SPR_UNIT_CORVUS 6   /* 128 px */
+#define SPR_UNIT_TOXOPID 7   /* 128 px */
+#define SPR_UNIT_ECLIPSE 8   /* 128 px */
+#define SPR_UNIT_OCT 9   /* 128 px */
+#define SPR_UNIT_PX_LIST { 32, 32, 32, 32, 32, 32, 32, 32, 64, 32, 64, 32, 64, 32, 32, 64, 32, 32, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128 }
 #define SPR_HEAD32_DUO 0
 #define SPR_HEAD32_SCATTER 1
 #define SPR_HEAD32_HAIL 2
@@ -240,7 +245,9 @@
 #define SPR_GEN_SCRAP_WALL_GIGANTIC_VARIANTS 1
 #define SPR_GEN_EXPONENTIAL_RECONSTRUCTOR 1340
 #define SPR_GEN_EXPONENTIAL_RECONSTRUCTOR_VARIANTS 4
-#define SPR_GENERIC 1536
+#define SPR_GEN_TETRATIVE_RECONSTRUCTOR 1536
+#define SPR_GEN_TETRATIVE_RECONSTRUCTOR_VARIANTS 4
+#define SPR_GENERIC 1860
 /* spr_ui_icons: 16x16 masks (1 = icon) */
 #define SPR_UI_TURRET 0
 #define SPR_UI_PRODUCTION 1
@@ -270,7 +277,7 @@ extern const uint8_t spr_hot_floor[3][3][256];
 extern const uint8_t spr_rock[2][256];
 extern const uint8_t spr_conveyor[4][7][4][256];
 extern const uint8_t spr_ticonveyor[4][7][4][256];
-extern const uint8_t spr_generic[1536][256];
+extern const uint8_t spr_generic[1860][256];
 extern const uint8_t spr_router[256];
 extern const uint8_t spr_junction[256];
 extern const uint8_t spr_sorter[17][256];
@@ -303,8 +310,8 @@ extern const uint8_t spr_heads64[7][4096];
 extern const uint8_t spr_beams[12][1024];
 extern const uint8_t spr_units32[14][1024];
 extern const uint8_t spr_units64[4][4096];
-extern const uint8_t spr_units128[5][4][4096];
-extern const uint8_t spr_bullets[55][256];
+extern const uint8_t spr_units128[10][4][4096];
+extern const uint8_t spr_bullets[60][256];
 extern const uint8_t spr_fx_explosion[8][4096];
 extern const uint8_t spr_fx_hit[4][256];
 extern const uint8_t spr_rubble1[4][256];

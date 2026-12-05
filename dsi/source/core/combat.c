@@ -419,6 +419,9 @@ static int flagged(int block, int type) {
         return block == BLOCK_COMBUSTION_GENERATOR || block == BLOCK_STEAM_GENERATOR ||
                block == BLOCK_DIFFERENTIAL_GENERATOR || block == BLOCK_THORIUM_REACTOR || block == BLOCK_IMPACT_REACTOR ||
                block == BLOCK_RTG_GENERATOR || block == BLOCK_THERMAL_GENERATOR || power_production(block);
+    /* eclipse: reactors, batteries (then the core) */
+    if (type == UNIT_ECLIPSE)
+        return block == BLOCK_THORIUM_REACTOR || block == BLOCK_IMPACT_REACTOR || battery_capacity(block);
     if (type == UNIT_QUAD)
         return battery_capacity(block) || crafter_def(block) || factory_def(block) || reconstructor_def(block) ||
                separator_def(block) || block == BLOCK_GRAPHITE_PRESS || block == BLOCK_SILICON_SMELTER;
@@ -715,6 +718,12 @@ static void bullet_home(World *w, Bullet *b, const BulletType *bt) {
     b->vy = -trig_sin(a) * speed / TRIG_ONE;
 }
 
+/* the units with a force field this tick (see bullet_update) */
+#define MAX_FIELD_UNITS 8
+static uint8_t field_units[MAX_FIELD_UNITS];
+static int field_count;
+
+static int field_absorb(World *w, const Bullet *b, int damage);
 static int tile_walkable(World *w, int x, int y);
 static int unit_can_stand(World *w, const Unit *u, int32_t x, int32_t y);
 
@@ -759,6 +768,11 @@ static void bullet_update(World *w, Bullet *b) {
                 break;
             }
         }
+    }
+    if (field_count && field_absorb(w, b, bt->damage)) {
+        world_emit(EV_HIT, b->x, b->y, 0, 0);
+        b->alive = 0;
+        return;
     }
     for (int i = 0; bt->hits && i < MAX_UNITS; i++) {
         Unit *u = &w->units[i];
@@ -1001,7 +1015,8 @@ static void weapon_shoot(World *w, Unit *u, const WeaponDef *wd, int side, int32
     int aim_x = u->target_unit >= 0 ? -1 : u->target_x, aim_y = u->target_unit >= 0 ? -1 : u->target_y;
     world_emit(EV_SHOOT, bx, by, u->type, 0);
     for (int k = 0; k < shots; k++) {
-        int angle = aim;
+        /* ShootSpread: the shots fan out `spread` apart around the aim */
+        int angle = aim + (2 * k - (shots - 1)) * wd->spread / 2;
         if (wd->inaccuracy) angle += rnd(w, 2 * wd->inaccuracy + 1) - wd->inaccuracy;
         angle &= 255;
         switch (wd->kind) {
@@ -1017,6 +1032,11 @@ static void weapon_shoot(World *w, Unit *u, const WeaponDef *wd, int side, int32
                 break;
             case WEAPON_SAP:
                 sap(w, u, wd, bx, by);
+                break;
+            case WEAPON_SHRAPNEL:
+                line_damage(w, u->team, bx, by, angle, wd->length, wd->damage, def->targets, 0, WU(6));
+                world_emit_beam(BEAM_SHRAPNEL, bx, by, bx + trig_cos(angle) * (wd->length / 16) / TRIG_ONE * 16,
+                                by - trig_sin(angle) * (wd->length / 16) / TRIG_ONE * 16);
                 break;
             default: {
                 const BulletType *bt = &bullet_types[wd->bullet];
@@ -1065,8 +1085,24 @@ static void unit_laser_update(World *w, Unit *u, const WeaponDef *wd) {
             int32_t py = u->y - trig_sin(u->angle) * (d / 16) / TRIG_ONE * 16;
             heal_building(w, px / SUB_PER_TILE, py / SUB_PER_TILE, wd->heal);
         }
+    /* LaserBulletType.lightningSpacing (corvus): a bolt every 35 along
+     * the beam, lightningAngleRand 40 (28 binary degrees), length 5 + random(15) */
+    if (wd->lightning)
+        for (int32_t d = WU(35); d < len; d += WU(35)) {
+            int32_t px = u->x + trig_cos(u->angle) * (d / 16) / TRIG_ONE * 16;
+            int32_t py = u->y - trig_sin(u->angle) * (d / 16) / TRIG_ONE * 16;
+            int a = (u->angle + rnd(w, 2 * 28 + 1) - 28) & 255;
+            lightning(w, u->team, px, py, a, wd->lightning, 5 + rnd(w, 16), unit_defs[u->type].targets, 0,
+                      BEAM_HEAL_LIGHTNING);
+        }
     world_emit_beam(BEAM_HEAL_LASER, u->x, u->y, u->x + trig_cos(u->angle) * (len / 16) / TRIG_ONE * 16,
                     u->y - trig_sin(u->angle) * (len / 16) / TRIG_ONE * 16);
+}
+
+/* shootStatus unmoving (corvus): it stands still from the charge on */
+static int unit_firing_still(const Unit *u) {
+    const UnitDef *def = &unit_defs[u->type];
+    return def->weapon_count && def->weapon[0].stop && u->burst;
 }
 
 /* the unit's weapons: each reloads on its own; mirrored ones fire from
@@ -1093,7 +1129,7 @@ static void weapons_update(World *w, Unit *u, int has_target, int32_t tx, int32_
         if (wd->kind == WEAPON_CONTINUOUS) {
             /* the charge, then the pulses (see unit_laser_update) */
             u->burst = wd->shots;
-            u->burst_timer = CONTINUOUS_CHARGE;
+            u->burst_timer = wd->charge ? wd->charge : CONTINUOUS_CHARGE;
             *reload = wd->reload;
             world_emit(EV_SHOOT, u->x, u->y, u->type, 0);
             continue;
@@ -1151,7 +1187,8 @@ static void ground_update(World *w, Unit *u) {
     /* move along the path field unless close enough to the core (ours:
      * towards the enemy spawn) */
     int moving_angle = -1;
-    if (crux ? core_d2 > (range / 2) * (range / 2) : ally_should_move(w, u)) {
+    int still = unit_firing_still(u);
+    if (!still && (crux ? core_d2 > (range / 2) * (range / 2) : ally_should_move(w, u))) {
         int bx, by;
         moving_angle = follow_path(w, u, &bx, &by);
         if (bx >= 0 && crux) {     /* a building blocks the way: shoot it */
@@ -1165,7 +1202,8 @@ static void ground_update(World *w, Unit *u) {
     int has_target = target_pos(w, u, &tcx, &tcy, 0) &&
                      dist2(u->x, u->y, tcx, tcy) <= (range + SUB_PER_TILE) * (range + SUB_PER_TILE);
     if (has_target) aim_point(w, u, &tcx, &tcy);
-    if (has_target) u->angle = turn_towards(u->angle, angle_to(u->x, u->y, tcx, tcy), def->rotate_speed);
+    if (still) ;
+    else if (has_target) u->angle = turn_towards(u->angle, angle_to(u->x, u->y, tcx, tcy), def->rotate_speed);
     else if (moving_angle >= 0) u->angle = turn_towards(u->angle, moving_angle, def->rotate_speed);
     weapons_update(w, u, has_target, tcx, tcy);
 }
@@ -1546,6 +1584,83 @@ static void builder_update(World *w, Unit *u) {
     int r = world_work_plan(w, p, def->build_speed);
     if (p == &own && (r == PLAN_DONE || r == PLAN_INVALID)) drop_plan(w);
     if (r == PLAN_WORKING && (w->tick + (int)(u - w->units)) % 6 == 0) world_emit_beam(BEAM_BUILD, u->x, u->y, cx, cy);
+}
+
+/* DefenderAI (oct): follows the unit of its team with the most health
+ * (within 400, others of its type left out; closer ones score a little
+ * better), else stays by the core. The unit followed is kept in task_x. */
+#define DEFENDER_RANGE WU(400)
+static void defender_update(World *w, Unit *u) {
+    const UnitDef *def = &unit_defs[u->type];
+    int self = (int)(u - w->units);
+    if (u->task_x >= 0 && (!w->units[u->task_x].alive || w->units[u->task_x].team != u->team)) u->task_x = -1;
+    if (u->retarget == 0) {
+        u->retarget = RETARGET_TIME;
+        int best = -1;
+        int32_t best_score = INT32_MAX;
+        for (int k = 0; k < MAX_UNITS; k++) {
+            Unit *o = &w->units[k];
+            if (k == self || !o->alive || o->team != u->team || o->type == u->type) continue;
+            int32_t d2 = dist2(u->x, u->y, o->x, o->y);
+            if (d2 > DEFENDER_RANGE * DEFENDER_RANGE) continue;
+            /* -maxHealth + dst2 / 6400 (world units) */
+            int32_t score = -unit_defs[o->type].health + d2 / (WU(1) * WU(1)) / 6400;
+            if (score < best_score) { best_score = score; best = k; }
+        }
+        u->task_x = (int8_t)best;
+    } else {
+        u->retarget--;
+    }
+    int32_t gx, gy, stop;
+    if (u->task_x >= 0) {
+        Unit *o = &w->units[u->task_x];
+        gx = o->x;
+        gy = o->y;
+        stop = unit_defs[o->type].hit_size / 2 * 11 / 10 + def->hit_size / 2 + WU(15);
+    } else if (u->team == TEAM_SHARDED) {
+        gx = core_cx(w);
+        gy = core_cy(w);
+        stop = world_core_size(w) * HALF_TILE + def->hit_size / 2 + WU(15);
+    } else {
+        gx = spawn_cx(w);
+        gy = spawn_cy(w);
+        stop = WU(15);
+    }
+    fly_to(u, gx, gy, stop);
+    u->angle = turn_towards(u->angle, angle_to(u->x, u->y, gx, gy), def->rotate_speed);
+}
+
+/* ForceFieldAbility regen and RepairFieldAbility (oct) */
+static void force_field_update(World *w, Unit *u, int index) {
+    if (u->shield < FORCE_FIELD_MAX) {
+        int s = u->shield + FORCE_FIELD_REGEN;
+        u->shield = (int16_t)(s > FORCE_FIELD_MAX ? FORCE_FIELD_MAX : s);
+    }
+    if ((w->tick + (uint32_t)index) % REPAIR_FIELD_RELOAD) return;
+    for (int k = 0; k < MAX_UNITS; k++) {
+        Unit *o = &w->units[k];
+        if (!o->alive || o->team != u->team || o->health >= unit_defs[o->type].health ||
+            dist2(o->x, o->y, u->x, u->y) > REPAIR_FIELD_RANGE * REPAIR_FIELD_RANGE)
+            continue;
+        heal_unit(o, REPAIR_FIELD_AMOUNT);
+    }
+}
+
+/* ForceFieldAbility: a bullet of the other team inside the field is
+ * absorbed while the shield holds; the hit that breaks it sends the shield
+ * down by cooldown * regen */
+static int field_absorb(World *w, const Bullet *b, int damage) {
+    for (int i = 0; i < field_count; i++) {
+        Unit *u = &w->units[field_units[i]];
+        if (!u->alive || u->team == b->team || u->shield <= 0 ||
+            dist2(u->x, u->y, b->x, b->y) > FORCE_FIELD_RADIUS * FORCE_FIELD_RADIUS)
+            continue;
+        int s = u->shield - damage;
+        if (s <= 0) s -= FORCE_FIELD_COOLDOWN * FORCE_FIELD_REGEN;
+        u->shield = (int16_t)s;
+        return 1;
+    }
+    return 0;
 }
 
 /* RepairAI: flies to the closest damaged building of ours and heals it
@@ -2355,13 +2470,18 @@ void combat_update(World *w) {
             case AI_MINER:   miner_update(w, u); break;
             case AI_BUILDER: builder_update(w, u); break;
             case AI_REPAIR:  repair_update(w, u); break;
+            case AI_DEFENDER: defender_update(w, u); break;
             default:         ground_update(w, u); break;
         }
         if (u->alive && unit_defs[u->type].shield_field && (w->tick + (uint32_t)i) % SHIELD_FIELD_RELOAD == 0)
             shield_field(w, u);
+        if (u->alive && unit_defs[u->type].force_field) force_field_update(w, u, i);
         if (w->game_over) return;
     }
     separate_units(w);
+    field_count = 0;
+    for (int i = 0; i < MAX_UNITS && field_count < MAX_FIELD_UNITS; i++)
+        if (w->units[i].alive && unit_defs[w->units[i].type].force_field) field_units[field_count++] = (uint8_t)i;
     for (int i = 0; i < MAX_BULLETS; i++)
         if (w->bullets[i].alive) bullet_update(w, &w->bullets[i]);
 }

@@ -74,6 +74,7 @@ static const GenericBlock generic_blocks[] = {
     GEN(BLAST_DRILL), GEN(IMPACT_REACTOR), GEN(REPAIR_POINT), GEN(DIODE),
     GEN(PLASTANIUM_CONVEYOR), GEN(MASS_DRIVER), GEN(CORE_FOUNDATION), GEN(CORE_NUCLEUS),
     GEN(THERMAL_GENERATOR), GEN(SCRAP_WALL), GEN(SCRAP_WALL_LARGE), GEN(SCRAP_WALL_HUGE), GEN(SCRAP_WALL_GIGANTIC),
+    GEN(EXPONENTIAL_RECONSTRUCTOR), GEN(TETRATIVE_RECONSTRUCTOR),
 };
 #undef GEN
 
@@ -166,7 +167,7 @@ static int construct_gfx(int b, int rot, int part) {
         case BLOCK_ARMORED_CONVEYOR: case BLOCK_DIODE: case BLOCK_CONDUIT: case BLOCK_PULSE_CONDUIT:
         case BLOCK_PLATED_CONDUIT: case BLOCK_GROUND_FACTORY: case BLOCK_AIR_FACTORY:
         case BLOCK_ADDITIVE_RECONSTRUCTOR: case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
-        case BLOCK_EXPONENTIAL_RECONSTRUCTOR:
+        case BLOCK_EXPONENTIAL_RECONSTRUCTOR: case BLOCK_TETRATIVE_RECONSTRUCTOR:
             return src + (rot & 3) * size * size + part;
         default: return src + part;
     }
@@ -566,7 +567,7 @@ static int generic_variant(World *w, const Tile *t, int x, int y) {
         /* unit blocks: the side the unit leaves by */
         case BLOCK_GROUND_FACTORY: case BLOCK_AIR_FACTORY:
         case BLOCK_ADDITIVE_RECONSTRUCTOR: case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
-        case BLOCK_EXPONENTIAL_RECONSTRUCTOR:
+        case BLOCK_EXPONENTIAL_RECONSTRUCTOR: case BLOCK_TETRATIVE_RECONSTRUCTOR:
             return o->rot & 3;
         default: return 0;
     }
@@ -717,6 +718,7 @@ const uint8_t *gfx_unit_sprite(int unit_type, int *size_px) {
         SPR_UNIT_NOVA, SPR_UNIT_PULSAR, SPR_UNIT_QUASAR, SPR_UNIT_ATRAX, SPR_UNIT_SPIROCT, SPR_UNIT_HORIZON,
         SPR_UNIT_ZENITH, SPR_UNIT_MONO, SPR_UNIT_POLY, SPR_UNIT_MEGA, SPR_UNIT_BETA, SPR_UNIT_GAMMA,
         SPR_UNIT_SCEPTER, SPR_UNIT_VELA, SPR_UNIT_ARKYID, SPR_UNIT_ANTUMBRA, SPR_UNIT_QUAD,
+        SPR_UNIT_REIGN, SPR_UNIT_CORVUS, SPR_UNIT_TOXOPID, SPR_UNIT_ECLIPSE, SPR_UNIT_OCT,
     };
     if (size_px) *size_px = unit_px[unit_type];
     /* 128 px: four 64x64 quarters one after the other */

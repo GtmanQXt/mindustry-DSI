@@ -1549,6 +1549,7 @@ static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit,
         case BLOCK_ADDITIVE_RECONSTRUCTOR:
         case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
         case BLOCK_EXPONENTIAL_RECONSTRUCTOR:
+        case BLOCK_TETRATIVE_RECONSTRUCTOR:
             return unit_block_accept(w, x, y, item, commit);
         case BLOCK_INCINERATOR:
             /* Incinerator: burns everything while it has power */
@@ -1831,6 +1832,7 @@ static int liquid_target(World *w, int x, int y, int dir, int liquid, Tile **tan
                 case BLOCK_THORIUM_REACTOR:
                 case BLOCK_IMPACT_REACTOR:
                 case BLOCK_EXPONENTIAL_RECONSTRUCTOR:
+                case BLOCK_TETRATIVE_RECONSTRUCTOR:
                     if (liquid != LIQUID_CRYOFLUID) return 0;
                     break;
                 case BLOCK_REPAIR_TURRET:
@@ -3065,7 +3067,9 @@ static int unit_block_slot(int block, int i, int *capacity) {
 
 /* items in slot i of a unit block (origin ox, oy): slot_item, or for the
  * exponential reconstructor (more than 255) the timer of part i + 1 */
-static int big_slots(int block) { return block == BLOCK_EXPONENTIAL_RECONSTRUCTOR; }
+static int big_slots(int block) {
+    return block == BLOCK_EXPONENTIAL_RECONSTRUCTOR || block == BLOCK_TETRATIVE_RECONSTRUCTOR;
+}
 static int unit_slot_get(World *w, int ox, int oy, int i) {
     Tile *o = world_tile(w, ox, oy);
     return big_slots(o->block) ? world_tile(w, ox + 1 + i, oy)->timer : o->slot_item[i];
@@ -3320,7 +3324,8 @@ void world_update(World *w) {
                 case BLOCK_AIR_FACTORY: if (t->part == 0) factory_update(w, t, x, y); break;
                 case BLOCK_ADDITIVE_RECONSTRUCTOR:
                 case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
-                case BLOCK_EXPONENTIAL_RECONSTRUCTOR: if (t->part == 0) reconstructor_update(w, t, x, y); break;
+                case BLOCK_EXPONENTIAL_RECONSTRUCTOR:
+                case BLOCK_TETRATIVE_RECONSTRUCTOR: if (t->part == 0) reconstructor_update(w, t, x, y); break;
                 default:
                     if (t->part == 0 && turret_def(t->block)) turret_update(w, t, x, y);
                     break;
