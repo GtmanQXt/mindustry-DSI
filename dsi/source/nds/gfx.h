@@ -89,8 +89,11 @@ enum {
 _Static_assert(GFX_COUNT < 4096, "gfx numbers have 12 bits");
 
 #define GFX_PAL(n)    ((n) << 12)
-/* the extended palette of construction sites (a block no drill mines) */
+/* extended palettes of the construction system (items no drill mines):
+ * sites (the unbuilt part), build plans and plans to take a block down */
 #define GFX_PAL_GHOST 15
+#define GFX_PAL_PLAN  14
+#define GFX_PAL_BREAK 12
 #define GFX_EXT_PALS  16
 #define GFX_ID(g)     ((g) & 0xfff)
 #define GFX_PAL_OF(g) (((g) >> 12) & 15)
@@ -169,6 +172,11 @@ const uint8_t *gfx_drill_data(int kind, int frame);
 /* Which gfx to show for the floor and block layers at a world tile. */
 int gfx_floor_at(World *w, int x, int y);
 int gfx_block_at(World *w, int x, int y);
+/* The ship's plans over a view of tw x th tiles from (x0,y0): the plan
+ * index + 1 of each tile (0 = none), in row order. Then the block layer of
+ * a tile with that plan over it (Block.drawPlan, drawBreaking). */
+void gfx_plan_map(World *w, int x0, int y0, int tw, int th, uint8_t *out);
+int gfx_block_planned(World *w, int x, int y, int plan);
 
 /* Minimap: palette entry for a world tile, and team colours for units. */
 uint8_t gfx_minimap_color(World *w, int x, int y);

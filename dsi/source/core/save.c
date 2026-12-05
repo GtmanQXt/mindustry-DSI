@@ -475,7 +475,10 @@ int save_validate(const World *w) {
         if (w->bullets[i].alive && w->bullets[i].type >= BULLET_TYPE_COUNT) return 0;
     if (w->rebuild_count > MAX_REBUILD || w->plan_count > MAX_PLANS) return 0;
     for (int i = 0; i < w->plan_count; i++)
-        if (!in_map(w->plans[i].x, w->plans[i].y)) return 0;
+        if (!in_map(w->plans[i].x, w->plans[i].y) || w->plans[i].block >= BLOCK_COUNT ||
+            w->plans[i].config >= ITEM_COUNT ||
+            (!(w->plans[i].flags & PLAN_BREAKING) && !block_defs[w->plans[i].block].buildable))
+            return 0;
     for (int i = 0; i < w->rebuild_count; i++)
         if (!in_map(w->rebuild[i].x, w->rebuild[i].y) || w->rebuild[i].block >= BLOCK_COUNT ||
             !block_defs[w->rebuild[i].block].buildable || w->rebuild[i].rot > 3)

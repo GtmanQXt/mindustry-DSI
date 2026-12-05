@@ -53,7 +53,16 @@ typedef struct {
 /* Duo: `rot` is the turret head angle (binary degrees, 64 = up). */
 
 #define MAX_UNITS   96
-#define MAX_PLANS   64      /* construction sites at once */
+#define MAX_PLANS   250     /* the ship's build plans */
+
+/* BuildPlan: a block to build (or, PLAN_BREAKING, the building at x,y to
+ * take down) in the ship's queue. It is only a plan until the ship comes
+ * in range and begins it (Build.beginPlace / beginBreak): then the tiles
+ * become a construction site. */
+#define PLAN_ROT      3
+#define PLAN_BREAKING 4
+#define PLAN_STUCK    8      /* it could not go on last time (BuildPlan.stuck) */
+typedef struct { int8_t x, y; uint8_t block, flags, config; } BuildPlan;
 #define MAX_BULLETS 128
 
 typedef struct {
@@ -178,12 +187,11 @@ typedef struct {
      * (TeamData.plans), the oldest first */
     struct { int8_t x, y; uint8_t block, rot; } rebuild[MAX_REBUILD];
     uint8_t rebuild_count;
-    /* construction sites (origin tiles) in the order the builders take
-     * them (Builder.plans): the ship builds the first one in its range */
-    struct { int8_t x, y; } plans[MAX_PLANS];
+    /* the ship's build plans (BuilderComp.plans), the next one first */
+    BuildPlan plans[MAX_PLANS];
     uint8_t plan_count;
     /* zero in old saves: room for later additions without a new layout */
-    uint8_t reserved[2040 - 2 * MAX_PLANS - 1];
+    uint8_t reserved[2040 - sizeof(BuildPlan) * MAX_PLANS - 1];
 } World;
 
 void world_generate(World *w, uint32_t seed);
@@ -210,28 +218,33 @@ BuildResult world_can_place(const World *w, BlockId block, int x, int y);
 BuildResult world_place(World *w, BlockId block, int x, int y, int rot);
 BuildResult world_remove(World *w, int x, int y);
 
-/* The construction system (ConstructBlock, BuilderComp): the player's
- * placements become construction sites that builder units finish over
- * time, paying the items as the work goes on; removing a block takes it
- * down the same way and gives back half. world_place / world_remove above
- * are instant (map setup, tests).
- *   world_can_plan: like world_can_place, but the core need not have the
- *   items yet (the site waits for them)
- *   world_plan_build: puts a site there (config: the sorter's filter)
- *   world_plan_remove: takes the block down; on a site being built, the
- *   work goes back and the items paid come back (half) */
+/* The construction system (ConstructBlock, BuilderComp, InputHandler).
+ * world_place / world_remove above are instant (map setup, tests).
+ *   world_can_plan: InputHandler.validPlace(): the tiles are free (or a
+ *   site of that block), with no other plan over them; the core need not
+ *   have the items
+ *   world_plan_build: adds a plan at the end of the ship's queue (one at
+ *   the same place is replaced); config: the sorter's filter
+ *   world_plan_remove: on a plan, takes it out of the queue; on a building
+ *   or a site, adds a plan to take it down (Build.validBreak)
+ *   world_plan_at: the plan over (x,y), -1 if none */
 BuildResult world_can_plan(const World *w, BlockId block, int x, int y);
 BuildResult world_plan_build(World *w, BlockId block, int x, int y, int rot, int config);
 BuildResult world_plan_remove(World *w, int x, int y);
-/* One tick of work on the site covering (x,y) by a builder with
- * buildSpeed `speed` (x100). Returns 0 when it cannot go on (no items, no
- * site), 1 while it works, 2 when it is finished. */
-int world_build_step(World *w, int x, int y, int speed);
-/* the site covering (x,y): its block, progress 0..100 and whether it is
+int world_plan_at(const World *w, int x, int y);
+/* A builder works on a plan for a tick (BuilderComp.updateBuildLogic()):
+ * begins it if it is not a site yet, then builds or takes it down with
+ * buildSpeed `speed` (x100), paying the items as the work goes on (or
+ * giving half back). */
+enum { PLAN_INVALID = -1, PLAN_WAITING = 0, PLAN_WORKING = 1, PLAN_DONE = 2 };
+int world_work_plan(World *w, BuildPlan *p, int speed);
+/* the same on the site covering (x,y) (breaking: take it down) */
+int world_build_step(World *w, int x, int y, int speed, int breaking);
+/* the site covering (x,y): its block, progress 0..100 and whether it was
  * being taken down; 0 when there is no site */
 int world_construct_info(const World *w, int x, int y, int *block, int *percent, int *breaking);
-/* the site the ship works on (origin), 0 if none */
-int world_build_current(const World *w, int *x, int *y);
+/* the plan the ship is working on now (index), -1 if none in range */
+int world_build_current(const World *w);
 void world_rotate(World *w, int x, int y, int rot);
 
 /* Set the item a sorter lets through (ITEM_NONE: send everything aside),

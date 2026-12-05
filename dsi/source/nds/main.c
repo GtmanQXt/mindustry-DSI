@@ -497,10 +497,12 @@ static void animate_tiles(void) {
 /* Rewrite the visible part of both maps. ~1800 halfword writes. */
 static void draw_map(void) {
     int tx0 = cam_x / TILE_PX, ty0 = cam_y / TILE_PX;
+    static uint8_t plans[VIEW_TH * VIEW_TW];
+    gfx_plan_map(&world, tx0, ty0, VIEW_TW, VIEW_TH, plans);
     for (int ty = ty0; ty < ty0 + VIEW_TH; ty++)
         for (int tx = tx0; tx < tx0 + VIEW_TW; tx++) {
             put_gfx(map_floor, tx, ty, gfx_floor_at(&world, tx, ty));
-            put_gfx(map_block, tx, ty, gfx_block_at(&world, tx, ty));
+            put_gfx(map_block, tx, ty, gfx_block_planned(&world, tx, ty, plans[(ty - ty0) * VIEW_TW + tx - tx0] - 1));
         }
     fx_draw_decals(cam_x, cam_y);
     bgSetScroll(bg_floor, cam_x, cam_y);
@@ -832,6 +834,15 @@ static void draw_sub_sprites(void) {
 static void block_info(char lines[3][24]) {
     for (int i = 0; i < 3; i++) lines[i][0] = 0;
     Tile *t = world_tile(&world, cur_x, cur_y);
+    int plan = world_plan_at(&world, cur_x, cur_y);
+    if (plan >= 0 && t && !block_is_construct(t->block)) {
+        /* a plan (BuildPlan): what it will be, and whether it waits */
+        const BuildPlan *p = &world.plans[plan];
+        int breaking = p->flags & PLAN_BREAKING;
+        snprintf(lines[0], 24, "%s", block_defs[breaking ? t->block : p->block].label);
+        snprintf(lines[1], 24, "%s", breaking ? "Plan: desmontar" : p->flags & PLAN_STUCK ? "Plan (sin items)" : "Plan");
+        return;
+    }
     if (!t || t->block == BLOCK_AIR || t->block == BLOCK_ROCK) return;
     int ox, oy;
     world_origin(&world, cur_x, cur_y, &ox, &oy);
@@ -1259,13 +1270,12 @@ static void try_place(int x, int y, int dragging) {
         ui_dirty = 1;
         return;
     }
-    /* a construction site: the ship builds it (the place sound comes when
-     * it is finished) */
+    /* a plan for the ship (the place sound comes when it is built) */
     BuildResult r = world_plan_build(&world, b, x, y, rotation, configurable ? sorter_filter : 0);
     if (r == BUILD_OK) fx_ui_sound(FX_SOUND_BUTTON);
     if (!(dragging && r == BUILD_OCCUPIED))
         message = r != BUILD_OK ? build_result_text(r)
-                : world_can_place(&world, b, x, y) == BUILD_NO_RESOURCES ? "En obra (faltan materiales)" : "En obra";
+                : world_can_place(&world, b, x, y) == BUILD_NO_RESOURCES ? "Plan (faltan materiales)" : "Plan";
     ui_dirty = 1;
 }
 
@@ -1295,9 +1305,11 @@ static void step_cursor(int dir, int build, int remove) {
 }
 
 static void remove_at_cursor(void) {
+    int had_plan = world_plan_at(&world, cur_x, cur_y) >= 0;
+    Tile *t = world_tile(&world, cur_x, cur_y);
     message = build_result_text(world_plan_remove(&world, cur_x, cur_y));
     if (message == build_result_text(BUILD_OK)) {
-        message = "Desmontando";
+        message = t && t->block != BLOCK_AIR ? "Para desmontar" : had_plan ? "Plan quitado" : "Quitado";
         fx_ui_sound(FX_SOUND_BUTTON);
     }
     ui_dirty = 1;

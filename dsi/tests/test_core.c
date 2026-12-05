@@ -2076,50 +2076,58 @@ static void test_support_units(void) {
 }
 
 static void test_construction(void) {
-    printf("construccion: obras, pago gradual, desmontaje\n");
+    printf("construccion: planes, obras, pago gradual, desmontaje\n");
     flat_world();
     w.core_items[ITEM_COPPER] = 200;
     add_player(14, 14);
-    /* Duo: 35 copper -> buildTime 17.5 ticks; the alpha (buildSpeed 0.5): 35 ticks */
-    CHECK(world_can_place(&w, BLOCK_DUO, 15, 15) == BUILD_OK);
+    /* a plan is not a building: nothing there, nothing paid yet */
     CHECK(world_plan_build(&w, BLOCK_DUO, 15, 15, 0, 0) == BUILD_OK);
-    CHECK(world_tile(&w, 15, 15)->block == BLOCK_CONSTRUCT1 && w.core_items[ITEM_COPPER] == 200);
-    CHECK(w.plan_count == 1);
+    CHECK(world_tile(&w, 15, 15)->block == BLOCK_AIR && w.plan_count == 1 && world_plan_at(&w, 15, 15) == 0);
+    CHECK(world_can_plan(&w, BLOCK_DUO, 15, 15) == BUILD_OK);            /* the same place: replaced */
+    CHECK(world_can_plan(&w, BLOCK_GRAPHITE_PRESS, 14, 14) == BUILD_OCCUPIED);   /* over the plan */
+    /* Duo: 35 copper -> buildTime 17.5 ticks; the alpha (buildSpeed 0.5): 35 ticks */
     run(20);
     int block, pct, breaking;
     CHECK(world_construct_info(&w, 15, 15, &block, &pct, &breaking) && block == BLOCK_DUO && !breaking);
     printf("  Duo en 20 ticks: %d%%, cobre %u\n", pct, (unsigned)w.core_items[ITEM_COPPER]);
     CHECK(pct >= 50 && pct <= 62 && w.core_items[ITEM_COPPER] < 185 && w.core_items[ITEM_COPPER] > 165);
-    run(16);
+    run(17);
     CHECK(world_tile(&w, 15, 15)->block == BLOCK_DUO && w.core_items[ITEM_COPPER] == 165 && w.plan_count == 0);
     CHECK(world_tile(&w, 15, 15)->health == block_defs[BLOCK_DUO].health);
 
     /* a copper wall: buildCostMultiplier 6 -> 36 ticks */
     CHECK(world_plan_build(&w, BLOCK_WALL_COPPER, 16, 15, 0, 0) == BUILD_OK);
-    run(34);
+    run(35);
     CHECK(world_tile(&w, 16, 15)->block == BLOCK_CONSTRUCT1);
     run(3);
     CHECK(world_tile(&w, 16, 15)->block == BLOCK_WALL_COPPER && w.core_items[ITEM_COPPER] == 159);
 
-    /* taking the Duo down gives half back (rounded): 18 copper */
+    /* taking the Duo down: a plan; then a site that goes back, half the
+     * items back (rounded): 18 copper */
     CHECK(world_plan_remove(&w, 15, 15) == BUILD_OK);
-    CHECK(world_construct_info(&w, 15, 15, &block, &pct, &breaking) && breaking && pct == 100);
+    CHECK(world_tile(&w, 15, 15)->block == BLOCK_DUO && (w.plans[0].flags & PLAN_BREAKING));
+    run(2);
+    CHECK(world_construct_info(&w, 15, 15, &block, &pct, &breaking) && breaking && pct >= 90);
     run(40);
-    CHECK(world_tile(&w, 15, 15)->block == BLOCK_AIR && w.core_items[ITEM_COPPER] == 159 + 18);
+    CHECK(world_tile(&w, 15, 15)->block == BLOCK_AIR && w.core_items[ITEM_COPPER] == 159 + 18 && w.plan_count == 0);
     CHECK(world_plan_remove(&w, 10, 10) == BUILD_PROTECTED);
 
-    /* no items: the site waits, and goes on when they come */
+    /* B on a plan takes it out of the queue */
+    CHECK(world_plan_build(&w, BLOCK_DUO, 50, 50, 0, 0) == BUILD_OK);
+    CHECK(world_plan_remove(&w, 50, 50) == BUILD_OK && w.plan_count == 0);
+
+    /* no items: it stays a plan (BuildPlan.stuck), and is begun when they come */
     w.core_items[ITEM_COPPER] = 0;
     CHECK(world_can_place(&w, BLOCK_DUO, 15, 15) == BUILD_NO_RESOURCES);
     CHECK(world_can_plan(&w, BLOCK_DUO, 15, 15) == BUILD_OK);
     CHECK(world_plan_build(&w, BLOCK_DUO, 15, 15, 0, 0) == BUILD_OK);
     run(100);
-    CHECK(world_construct_info(&w, 15, 15, 0, &pct, 0) && pct == 0);
+    CHECK(world_tile(&w, 15, 15)->block == BLOCK_AIR && (w.plans[0].flags & PLAN_STUCK));
     w.core_items[ITEM_COPPER] = 100;
     run(40);
     CHECK(world_tile(&w, 15, 15)->block == BLOCK_DUO && w.core_items[ITEM_COPPER] == 65);
 
-    /* cancelled halfway: the work goes back, half of what was paid returns */
+    /* taken down halfway built: the work goes back, half of what was paid returns */
     CHECK(world_plan_build(&w, BLOCK_DUO, 17, 15, 0, 0) == BUILD_OK);
     run(18);
     int paid = 65 - (int)w.core_items[ITEM_COPPER];
@@ -2127,53 +2135,75 @@ static void test_construction(void) {
     CHECK(world_plan_remove(&w, 17, 15) == BUILD_OK);
     run(40);
     CHECK(world_tile(&w, 17, 15)->block == BLOCK_AIR);
-    printf("  Duo cancelado: pago %d, devuelve %d\n", paid, (int)w.core_items[ITEM_COPPER] - (65 - paid));
+    printf("  Duo desmontado a medias: pago %d, devuelve %d\n", paid, (int)w.core_items[ITEM_COPPER] - (65 - paid));
     CHECK((int)w.core_items[ITEM_COPPER] == 65 - paid + (paid + 1) / 2);
 
-    /* a site out of the ship's range waits; a nearer one, placed later, goes first */
+    /* a plan out of the ship's range waits (still a plan); a nearer one,
+     * placed later, goes first */
     w.core_items[ITEM_COPPER] = 500;
     w.core_items[ITEM_LEAD] = 500;
     CHECK(world_plan_build(&w, BLOCK_CONVEYOR, 55, 55, 0, 0) == BUILD_OK);
     CHECK(world_plan_build(&w, BLOCK_SORTER, 14, 17, 0, ITEM_LEAD) == BUILD_OK);
     run(30);
     CHECK(world_tile(&w, 14, 17)->block == BLOCK_SORTER && world_tile(&w, 14, 17)->aux == ITEM_LEAD);
-    CHECK(world_tile(&w, 55, 55)->block == BLOCK_CONSTRUCT1 && w.plan_count == 1);
+    CHECK(world_tile(&w, 55, 55)->block == BLOCK_AIR && w.plan_count == 1);
     world_player_goal(&w, 52, 52);
     run(60 * 4);
     CHECK(world_tile(&w, 55, 55)->block == BLOCK_CONVEYOR && w.plan_count == 0);
 
-    /* the enemy destroys a site: it is gone, and the poly will build it again */
-    CHECK(world_plan_build(&w, BLOCK_DUO, 30, 30, 0, 0) == BUILD_OK);
-    world_damage_building(&w, 30, 30, 100);
-    CHECK(world_tile(&w, 30, 30)->block == BLOCK_AIR);
-    run(1);
-    CHECK(w.plan_count == 0 && w.rebuild_count == 1 && w.rebuild[0].block == BLOCK_DUO);
+    /* a rotation plan turns what is there */
+    CHECK(world_plan_build(&w, BLOCK_CONVEYOR, 55, 55, 1, 0) == BUILD_OK);
+    run(2);
+    CHECK(world_tile(&w, 55, 55)->rot == 1 && w.plan_count == 0);
 
-    /* a damaged site makes a damaged block: the health fraction stays */
-    w.rebuild_count = 0;
+    /* the enemy destroys a site: the plan is still there, the ship begins it again */
     world_player_goal(&w, 14, 14);
     run(60 * 3);
+    CHECK(world_plan_build(&w, BLOCK_DUO, 18, 18, 0, 0) == BUILD_OK);
+    run(10);
+    CHECK(world_tile(&w, 18, 18)->block == BLOCK_CONSTRUCT1);
+    world_damage_building(&w, 18, 18, 100);
+    CHECK(world_tile(&w, 18, 18)->block == BLOCK_AIR && w.plan_count == 1 && w.rebuild_count == 1);
+    run(40);
+    CHECK(world_tile(&w, 18, 18)->block == BLOCK_DUO);
+    w.rebuild_count = 0;
+
+    /* a damaged site makes a damaged block: the health fraction stays */
     CHECK(world_plan_build(&w, BLOCK_WALL_COPPER, 15, 16, 0, 0) == BUILD_OK);
+    run(2);
     world_tile(&w, 15, 16)->health = 5;
     run(40);
     CHECK(world_tile(&w, 15, 16)->block == BLOCK_WALL_COPPER &&
           world_tile(&w, 15, 16)->health == block_defs[BLOCK_WALL_COPPER].health / 2);
 
-    /* 2x2 and bigger: one site for the whole block */
-    w.core_items[ITEM_COPPER] = 500;
-    CHECK(world_plan_build(&w, BLOCK_GRAPHITE_PRESS, 18, 17, 0, 0) == BUILD_OK);
-    CHECK(world_tile(&w, 19, 18)->block == BLOCK_CONSTRUCT2 && world_tile(&w, 19, 18)->part == 3);
-    CHECK(world_plan_build(&w, BLOCK_CONVEYOR, 19, 18, 0, 0) == BUILD_OCCUPIED);
+    /* a site left without a plan stays; the same block there takes it up again */
+    CHECK(world_plan_build(&w, BLOCK_GRAPHITE_PRESS, 18, 15, 0, 0) == BUILD_OK);
+    run(40);
+    CHECK(world_construct_info(&w, 19, 16, &block, &pct, 0) && block == BLOCK_GRAPHITE_PRESS && pct > 10);
+    CHECK(world_tile(&w, 19, 16)->part == 3);
+    int was = pct;
+    w.plan_count = 0;
+    run(60);
+    CHECK(world_construct_info(&w, 18, 15, 0, &pct, 0) && pct == was);
+    CHECK(world_can_plan(&w, BLOCK_CONVEYOR, 19, 16) == BUILD_OCCUPIED);
+    CHECK(world_plan_build(&w, BLOCK_GRAPHITE_PRESS, 18, 15, 0, 0) == BUILD_OK);
     run(60 * 3);
-    CHECK(world_tile(&w, 18, 17)->block == BLOCK_GRAPHITE_PRESS);
+    CHECK(world_tile(&w, 18, 15)->block == BLOCK_GRAPHITE_PRESS);
 
-    /* with no ship, the poly builds the sites itself (BuilderAI) */
-    flat_world();
+    /* a poly helps the ship (BuilderAI): 0.5 + 0.4 */
     w.core_items[ITEM_COPPER] = 500;
-    CHECK(combat_spawn_unit(&w, UNIT_POLY, 12 * SUB_PER_TILE, 12 * SUB_PER_TILE, 0));
-    CHECK(world_plan_build(&w, BLOCK_DUO, 25, 12, 0, 0) == BUILD_OK);
+    CHECK(combat_spawn_unit(&w, UNIT_POLY, 14 * SUB_PER_TILE, 14 * SUB_PER_TILE, 0));
+    CHECK(world_plan_build(&w, BLOCK_DUO, 13, 17, 0, 0) == BUILD_OK);
+    run(22);
+    CHECK(world_tile(&w, 13, 17)->block == BLOCK_DUO);
+
+    /* the poly builds again what the enemy destroyed (RebuildAI) */
+    world_damage_building(&w, 13, 17, 10000);
+    CHECK(w.rebuild_count == 1);
+    w.units[PLAYER_UNIT].alive = 0;
+    w.respawn_timer = 0xffff;
     run(60 * 5);
-    CHECK(world_tile(&w, 25, 12)->block == BLOCK_DUO);
+    CHECK(world_tile(&w, 13, 17)->block == BLOCK_DUO && w.rebuild_count == 0);
 }
 
 static void test_new_enemies(void) {

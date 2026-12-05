@@ -177,6 +177,17 @@ static uint16_t bar_bgr, lit_bgr;
 
 void gfx_ext_palette_main(uint16_t *pal, int item) {
     memcpy(pal, spr_palette, 256 * sizeof(uint16_t));
+    if (item == GFX_PAL_PLAN || item == GFX_PAL_BREAK) {
+        /* drawPlan: the block faded and whitened; drawBreaking: in Pal.remove (e55454) */
+        for (int i = 1; i < 256; i++) {
+            uint16_t v = pal[i];
+            int r = v & 31, g = (v >> 5) & 31, b = (v >> 10) & 31;
+            if (item == GFX_PAL_PLAN) { r = (r + 2 * 24) / 3; g = (g + 2 * 24) / 3; b = (b + 2 * 26) / 3; }
+            else { r = (r + 28) / 2; g = (g + 10) / 2; b = (b + 10) / 2; }
+            pal[i] = (uint16_t)(r | (g << 5) | (b << 10));
+        }
+        return;
+    }
     if (item == GFX_PAL_GHOST) {
         /* ConstructBlock's look: the block dimmed into the team colour
          * (Pal.accent ffd37f), as the build shader shows the unbuilt part */
@@ -622,6 +633,33 @@ int gfx_block_at(World *w, int x, int y) {
             return GFX_GENERIC + g->first + v * size * size + t->part;
         }
     }
+}
+
+void gfx_plan_map(World *w, int x0, int y0, int tw, int th, uint8_t *out) {
+    memset(out, 0, (size_t)(tw * th));
+    for (int i = 0; i < w->plan_count; i++) {
+        const BuildPlan *p = &w->plans[i];
+        const Tile *t = world_tile(w, p->x, p->y);
+        int size = (p->flags & PLAN_BREAKING) ? (t ? block_defs[t->block].size : 1) : block_defs[p->block].size;
+        for (int dy = 0; dy < size; dy++)
+            for (int dx = 0; dx < size; dx++) {
+                int x = p->x + dx - x0, y = p->y + dy - y0;
+                if (x >= 0 && y >= 0 && x < tw && y < th) out[y * tw + x] = (uint8_t)(i + 1);
+            }
+    }
+}
+
+int gfx_block_planned(World *w, int x, int y, int plan) {
+    int g = gfx_block_at(w, x, y);
+    if (plan < 0 || plan >= w->plan_count) return g;
+    const BuildPlan *p = &w->plans[plan];
+    const Tile *t = world_tile(w, x, y);
+    if (!t) return g;
+    if (p->flags & PLAN_BREAKING) return g ? GFX_ID(g) | GFX_PAL(GFX_PAL_BREAK) : g;
+    if (block_is_construct(t->block)) return g;   /* the site shows its progress */
+    int size = block_defs[p->block].size;
+    int part = (y - p->y) * size + (x - p->x);
+    return construct_gfx(p->block, p->flags & PLAN_ROT, part) | GFX_PAL(GFX_PAL_PLAN);
 }
 
 const uint8_t *gfx_item_sprite(ItemId item) { return spr_items[item - 1]; }

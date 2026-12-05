@@ -125,9 +125,11 @@ static void render(int ox, int oy, const char *path) {
                 blit_tiles(dfb, &tiles[(base + py * k + px) * GFX_BYTES], 16,
                            r->x - 8 * k + px * 16 - ox, r->y - 8 * k + py * 16 - oy);
     }
+    static uint8_t plans[(VIEW_H / 16) * (VIEW_W / 16)];
+    gfx_plan_map(&w, ox / 16, oy / 16, VIEW_W / 16, VIEW_H / 16, plans);
     for (int ty = 0; ty < VIEW_H / 16; ty++)
         for (int tx = 0; tx < VIEW_W / 16; tx++) {
-            int g = gfx_block_at(&w, ox / 16 + tx, oy / 16 + ty);
+            int g = gfx_block_planned(&w, ox / 16 + tx, oy / 16 + ty, plans[ty * (VIEW_W / 16) + tx] - 1);
             if (!g) continue;
             blit_gfx(g, tx * 16, ty * 16);
             for (int y = 0; y < 16; y++)   /* blocks hide the decals under them */
@@ -1207,10 +1209,11 @@ static void serpulo2_scene(void) {
     render(0, 0, "preview_serpulo2.ppm");
 }
 
-/* the construction system: sites at several stages, the ship and a poly
- * building, a wall being taken down */
-static void stage(int x, int y, int steps) {
-    while (steps-- > 0) world_build_step(&w, x, y, 100);
+/* the construction system: plans (ghosts), sites at several stages, the
+ * ship and a poly building, a wall being taken down and one marked for it */
+static void stage(int block, int x, int y, int flags, int steps) {
+    BuildPlan p = { (int8_t)x, (int8_t)y, (uint8_t)block, (uint8_t)flags, 0 };
+    while (steps-- > 0) world_work_plan(&w, &p, 100);
 }
 
 static void construct_scene(void) {
@@ -1233,36 +1236,35 @@ static void construct_scene(void) {
     w.mine_x = w.mine_y = -1;
     w.respawn_timer = 0;
     for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 9000;
-    /* a belt: the first pieces built, the rest still plans */
-    for (int x = 4; x < 13; x++) world_plan_build(&w, BLOCK_CONVEYOR, x, 15, 0, 0);
-    for (int x = 4; x < 8; x++) stage(x, 15, 1000);
-    world_plan_build(&w, BLOCK_LASER_DRILL, 15, 2, 0, 0);
-    stage(15, 2, 50);
+    for (int x = 4; x < 13; x++) world_place(&w, BLOCK_CONVEYOR, x, 15, 0);
+    /* sites, part built */
+    stage(BLOCK_LASER_DRILL, 15, 2, 0, 50);
+    stage(BLOCK_THORIUM_REACTOR, 9, 2, 0, 500);
+    stage(BLOCK_SALVO, 5, 3, 0, 100);
+    stage(BLOCK_GROUND_FACTORY, 19, 9, 0, 120);
+    /* a wall coming down, and one marked to be taken down */
+    world_place(&w, BLOCK_TITANIUM_WALL_LARGE, 5, 9, 0);
+    stage(BLOCK_AIR, 5, 9, PLAN_BREAKING, 80);
+    world_place(&w, BLOCK_TITANIUM_WALL_LARGE, 5, 12, 0);
+    /* the ship's queue: the reactor first, then plans not begun */
     world_plan_build(&w, BLOCK_THORIUM_REACTOR, 9, 2, 0, 0);
-    stage(9, 2, 500);
-    world_plan_build(&w, BLOCK_SALVO, 5, 3, 0, 0);
-    stage(5, 3, 100);
     world_plan_build(&w, BLOCK_GROUND_FACTORY, 19, 9, 0, 0);
-    stage(19, 9, 120);
     world_plan_build(&w, BLOCK_DUO, 13, 9, 0, 0);
     world_plan_build(&w, BLOCK_KILN, 9, 9, 0, 0);
-    stage(9, 9, 40);
-    /* a wall coming down */
-    world_place(&w, BLOCK_TITANIUM_WALL_LARGE, 5, 9, 0);
-    world_plan_remove(&w, 5, 9);
-    stage(5, 9, 80);
+    for (int x = 13; x < 18; x++) world_plan_build(&w, BLOCK_CONVEYOR, x, 15, 0, 0);
+    world_plan_remove(&w, 5, 12);
     world_update(&w);   /* the ship leaves the core */
     Unit *p = &w.units[PLAYER_UNIT];
     p->x = 12 * SUB_PER_TILE; p->y = 12 * SUB_PER_TILE;
     world_player_goal(&w, 12, 12);
-    combat_spawn_unit(&w, UNIT_POLY, 18 * SUB_PER_TILE, 6 * SUB_PER_TILE, 0);
+    combat_spawn_unit(&w, UNIT_POLY, 13 * SUB_PER_TILE, 6 * SUB_PER_TILE, 0);
     nrubble = 0;
     memset(pfx, 0, sizeof(pfx));
     memset(pbeam, 0, sizeof(pbeam));
     for (int i = 0; i < 13; i++) { world_update(&w); fx_step(); }
     int b, pct, br;
-    world_construct_info(&w, 13, 9, &b, &pct, &br);
-    printf("construccion: obras en la lista %d, Duo al %d%%\n", w.plan_count, pct);
+    world_construct_info(&w, 9, 2, &b, &pct, &br);
+    printf("construccion: %d planes, reactor al %d%%\n", w.plan_count, pct);
     render(0, 0, "preview_construct.ppm");
 }
 

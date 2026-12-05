@@ -22,7 +22,7 @@ original, que usamos como base y referencia.
 
 ![Unidades: fábrica terrestre, aérea y reconstructores, todas las unidades nuestras (naranja) y del enemigo (rojo), y los rayos de sap, láser curativo y relámpago curativo](docs/preview_units.png)
 
-![El sistema de construcción: obras a medias que se llenan de abajo arriba (lo que falta, en color de plano), la nave y un poly construyendo con su rayo, y un muro desmontándose](docs/preview_construct.png)
+![El sistema de construcción: planes en la cola (claros), obras a medias que se llenan de abajo arriba, la nave y un poly construyendo con su rayo, un muro desmontándose y otro marcado en rojo para desmontar](docs/preview_construct.png)
 
 ![Más bloques de Serpulo: distribuidor, cintas blindada y de fase, taladro explosivo sobre torio, reactor de impacto caliente, multiprensa, cúpula de sobrecarga, diodos entre baterías y el punto y la torreta de reparación curando a dos daggers](docs/preview_serpulo2.png)
 
@@ -137,25 +137,30 @@ Lo que ya funciona:
   pirotita, metavidrio, chatarra (vetas nuevas), esporas, compuesto explosivo y aleación sobrecargada.
   Cadenas de producción: carbón → prensa → grafito, carbón + arena + energía → silicio,
   titanio → plastanio, torio + arena → tejido de fase y carbón + plomo + arena → pirotita.
-- **Construcción** (fase 6), como `ConstructBlock` y `BuilderComp` del original:
-  - Al colocar un bloque aparece una **obra** («Construyendo», 10 de vida) que tu nave alpha construye
-    desde cerca (alcance de 220 unidades, como `buildingRange`) a su velocidad del original (`buildSpeed`
-    0,5), con un rayo amarillo.
-  - Cada bloque tarda su `buildTime`: la suma de `Item.cost` × cantidad de sus materiales (los muros ×6,
-    el enrutador ×4, el cruce, los clasificadores, las compuertas y el distribuidor ×3). Una Duo tarda
-    35 ticks; un reactor de torio, 25 segundos.
-  - Los materiales **se pagan poco a poco** mientras avanza la obra. Se puede colocar sin tenerlos: la
-    obra espera, y la nave pasa a otra que sí pueda avanzar (`shouldSkip`). Las obras fuera de su alcance
-    esperan a que se acerque.
-  - **Quitar** un bloque lo **desmonta** con el mismo tiempo y devuelve la mitad
-    (`deconstructRefundMultiplier`); en una obra a medias, deshace el trabajo y devuelve la mitad de lo pagado.
-  - La obra se dibuja como el bloque en color de plano y se va llenando **de abajo arriba**, fila a fila
-    (el original lo hace píxel a píxel con un shader). El bloque terminado conserva la fracción de vida
-    de la obra.
-  - Los **poly** ayudan con la obra de la nave (`BuilderAI`) o construyen solos la primera de la lista, y
-    con la lista vacía vuelven a levantar lo que destruyó el enemigo. Si el enemigo destruye una obra, la
-    apuntan para reconstruirla.
-  - Hasta 64 obras a la vez.
+- **Construcción** (fase 6), como `BuilderComp`, `ConstructBlock`, `Build` e `InputHandler` del original:
+  - Con A pones un **plan** (`BuildPlan`) en la cola de tu nave: se ve el bloque en claro, como un
+    fantasma, todavía no es un edificio (los enemigos no lo atacan) y no cuesta nada. B sobre un plan lo
+    quita de la cola; sobre un bloque, lo marca en rojo para desmontarlo (sigue funcionando hasta entonces).
+    Un plan en el mismo sitio sustituye al anterior, y uno sobre el mismo bloque girado solo lo gira.
+  - La nave trabaja el primer plan de la cola que tiene a su alcance (220 unidades, `buildingRange`) y
+    merece la pena (`shouldSkip`: salta los que esperan materiales que el núcleo no tiene); los anteriores
+    pasan al final de la cola. Al llegar a él lo **empieza** (`beginPlace`): si el núcleo tiene al menos
+    uno de cada material, el plan se convierte en una **obra** («Construyendo», 10 de vida); si no, se
+    queda como plan atascado (`stuck`).
+  - La obra avanza a la velocidad de la nave (`buildSpeed` 0,5), con un rayo amarillo, durante el
+    `buildTime` del bloque: la suma de `Item.cost` × cantidad de sus materiales (los muros ×6, el enrutador
+    ×4, el cruce, los clasificadores, las compuertas y el distribuidor ×3). Una Duo tarda 35 ticks; un
+    reactor de torio, 25 segundos. Los materiales **se pagan poco a poco**; si se acaba alguno, espera.
+  - **Desmontar** (`beginBreak`): el bloque se vuelve una obra que va hacia atrás con el mismo tiempo y
+    devuelve la mitad (`deconstructRefundMultiplier`); en una obra a medias, deshace el trabajo y devuelve
+    la mitad de lo pagado. La obra conserva la fracción de vida del bloque, y al revés al terminar.
+  - Una obra sin plan se queda como está; poner el mismo bloque encima la retoma. Si el enemigo destruye
+    una obra, el plan sigue en la cola y la nave la empieza otra vez.
+  - Las obras se dibujan con la parte hecha normal y el resto en color de plano, llenándose **de abajo
+    arriba** fila a fila (el original lo hace píxel a píxel con un shader).
+  - Los **poly** ayudan con el plan de la nave (`BuilderAI`) y, si la nave no construye, levantan de
+    nuevo lo que destruyó el enemigo (`RebuildAI`).
+  - Hasta 250 planes en la cola.
 - **Combate**:
   - Oleadas cada 2 minutos (la primera a los 4). Qué sale, cuántos y con cuánto escudo sigue los grupos
     de `Waves.java` del original para las unidades que hay:
@@ -277,9 +282,9 @@ Lo que ya funciona:
 | Tocar ▶ en el recuadro de oleada | Llamar la siguiente oleada ya |
 | Tocar el botón del árbol | Abrir el árbol: arrástralo, toca un nodo para ver qué pide y «Investigar» para pagarlo; la cruceta y A también sirven; B o «Atrás» vuelve |
 | Cruceta | Mover el cursor (tu nave lo sigue y mina el mineral que haya debajo) |
-| A | Poner una obra del bloque elegido; tu nave la construye (el taladro 2x2 se coloca desde la esquina superior izquierda) |
+| A | Poner un plan del bloque elegido; tu nave lo construye al llegar (el taladro 2x2 se coloca desde la esquina superior izquierda) |
 | Mantener A + cruceta | Tender cintas siguiendo el cursor |
-| B (o mantener B + cruceta) | Desmontar bloques (devuelve el 50 %) o deshacer obras |
+| B (o mantener B + cruceta) | Quitar planes, o marcar bloques y obras para desmontar (devuelve el 50 %) |
 | L / R | Rotar |
 | X / Y | Bloque siguiente / anterior (pasa de una categoría a otra) |
 | SELECT | Cambiar el item del clasificador |
@@ -379,8 +384,7 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 - El guardado copia esa estructura tal cual (con cabecera y suma de comprobación), en vez del formato
   por bloques de `SaveIO`; sirve solo para la misma versión del juego, no para mapas del original.
 - Cada casilla de cinta lleva un solo item, no una cola de hasta 4.
-- La nave alpha no tiene el autoguiado (`homingPower`) de sus balas. Las obras se crean al colocar (en el
-  original el plan solo se vuelve obra cuando la nave llega a él) y no hay cola de planes fuera de ellas.
+- La nave alpha no tiene el autoguiado (`homingPower`) de sus balas.
 - Las unidades no tienen animación de piernas; las de patas (atrax, spiroct) usan otro campo de rutas
   en vez de patas de verdad. No se ve la unidad dentro de la fábrica, solo el porcentaje en el panel.
 - No hay unidades navales ni de los niveles 4 y 5; de `Waves.java` faltan los grupos de esas unidades y
