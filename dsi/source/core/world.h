@@ -14,6 +14,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "content.h"
+#include "logic.h"
 
 /* the original sector maps' size: 200 to 256 tiles a side (tile
  * coordinates need int16_t; indices, int32_t) */
@@ -233,7 +234,11 @@ typedef struct {
     uint32_t imports[ITEM_SLOTS];
     /* zero for now: room for later additions without a new layout */
     uint8_t reserved[256 - 4 - 8 * ITEM_SLOTS];
+    /* processors, memory and messages (save version 12; a version 11 save
+     * loads with all of it zero) */
+    LogicState logic;
 } World;
+#define WORLD_V11_SIZE offsetof(World, logic)
 
 void world_generate(World *w, uint32_t seed);
 
@@ -249,6 +254,7 @@ uint32_t world_blocks_gen(void);
 void world_table(void **p, size_t bytes);
 
 Tile *world_tile(World *w, int x, int y);   /* NULL when out of bounds */
+const Tile *world_tile_c(const World *w, int x, int y);
 
 /* The map's size (a sector map can be smaller than the world) */
 static inline int world_map_w(const World *w) { return w->map_w ? w->map_w : WORLD_W; }
@@ -521,6 +527,38 @@ int world_launch_next_dest(World *w);
 /* the accelerator's slot: items it holds (-1: no such slot), how many it
  * needs and which */
 int world_accel_items(const World *w, int x, int y, int slot, int *need, ItemId *item);
+/* items of a kind a building holds (core, containers, launch pads) */
+int world_block_item(World *w, int x, int y, ItemId item);
+
+/* ---- logic (logic.c, logic.h) ---- */
+#define LOGIC_PX_PER_TILE 16      /* a display's picture: 16 px a tile */
+#define ILLUMINATOR_POWER 5       /* consumePower(0.05) */
+int block_is_processor(int block);
+int block_is_display(int block);
+int logic_display_size(int block);   /* LogicDisplay.displaySize */
+int logic_ipt(int block);            /* instructionsPerTick */
+/* the processor / message / memory of the block at (x,y), given a slot of
+ * World.logic the first time when create; NULL if none (or no free slot) */
+LogicProc *world_logic_proc(World *w, int x, int y, int create);
+char *world_message(World *w, int x, int y, int create);           /* LOGIC_MESSAGE_LEN bytes */
+double *world_memory(World *w, int x, int y, int create, int *capacity);
+int world_switch_toggle(World *w, int x, int y);   /* new state, -1 if not a switch */
+int world_illuminator_lit(const World *w, int x, int y);
+/* runs ipt instructions of the processor at (x,y) */
+void logic_proc_update(World *w, int x, int y, int ipt);
+/* the editor: a name's index + 1 (added if new; 0 when full), and after
+ * changing the code (names resolved, the program starts again) */
+int logic_name(LogicProc *p, const char *text);
+void logic_code_changed(World *w, LogicProc *p);
+void logic_instr_text(const LogicProc *p, int i, char *out, int size);
+void logic_value_text(const World *w, const LogicProc *p, LogicValue v, char *out, int size);
+/* the links of a processor (tile indices), how many */
+int logic_links(World *w, LogicProc *p, int32_t *tiles, int max);
+/* a display's picture (res x res, RGB332, rows down) and a number that
+ * changes with each drawflush; NULL before the first one */
+const uint8_t *logic_display_pixels(const World *w, int x, int y, int *res, int *version);
+/* forget the pictures (a new map) */
+void logic_reset_runtime(void);
 
 /* Player: fly the ship towards a tile; it mines that tile when it is copper
  * or lead ore with nothing built on it (like tapping ore on mobile). It

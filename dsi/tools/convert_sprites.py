@@ -1087,8 +1087,25 @@ UI_ICONS = ["turret", "production", "distribution", "power", "defense", "craftin
             "lock",
             # the HUD's top-left buttons (HudFragment): menu, pause
             "menu", "pause",
-            # the other categories (liquid, units, effect)
-            "liquid", "units", "effect"]
+            # the other categories (liquid, units, effect, logic: Icon.logic is
+            # a font glyph, drawn here as a chip)
+            "liquid", "units", "effect", "#logic"]
+LOGIC_ICON = ["................",
+              "...#..#..#..#...",
+              "...#..#..#..#...",
+              ".############...",
+              ".#..........#...",
+              "##..######..###.",
+              ".#..#....#..#...",
+              ".#..#....#..#...",
+              "##..#....#..###.",
+              ".#..######..#...",
+              ".#..........#...",
+              "############....",
+              "...#..#..#..#...",
+              "...#..#..#..#...",
+              "................",
+              "................"]
 
 LOGO_W, LOGO_H = 232, 32   # sprites/ui/logo.png (768x107) scaled down
 
@@ -1147,6 +1164,9 @@ def build_frames():
 def ui_icon_masks():
     out = []
     for name in UI_ICONS:
+        if name == "#logic":
+            out.extend(1 if c == "#" else 0 for row in LOGIC_ICON for c in row)
+            continue
         im = Image.open(os.path.join(ROOT, "core", "assets-raw", "icons", name + ".png")).convert("RGBA")
         assert im.width <= 16 and im.height <= 16, name
         ox, oy = (16 - im.width) // 2, (16 - im.height) // 2
@@ -1275,7 +1295,7 @@ def main():
     h.append(f"#define SPR_GENERIC {first}\n")
     h.append("/* spr_ui_icons: 16x16 masks (1 = icon) */\n")
     for i, name in enumerate(UI_ICONS):
-        h.append(f"#define SPR_UI_{name.upper()} {i}\n")
+        h.append(f"#define SPR_UI_{name.strip('#').upper()} {i}\n")
     h.append("\n")
     h.append("extern const uint16_t spr_palette[256];\n")
     for name, dims, _ in arrays:

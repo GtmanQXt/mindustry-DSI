@@ -174,18 +174,20 @@ SaveResult save_read(World *w, const char *path) {
     if (!f) return SAVE_NO_FILE;
     SaveHeader h;
     if (fread(&h, sizeof(h), 1, f) != 1) { fclose(f); return SAVE_BAD_FORMAT; }
-    /* saves before version 11 are of the 64x64 world: they do not load */
-    if (memcmp(h.magic, SAVE_MAGIC, 4) != 0 || h.version != SAVE_VERSION || h.size != sizeof(World)) {
+    /* saves before version 11 are of the 64x64 world: they do not load;
+     * version 11 has no logic at the end */
+    size_t size = h.version == SAVE_VERSION ? sizeof(World) : h.version == 11 ? WORLD_V11_SIZE : 0;
+    if (memcmp(h.magic, SAVE_MAGIC, 4) != 0 || !size || h.size != size) {
         fclose(f);
         return SAVE_BAD_FORMAT;
     }
     /* read aside, so a bad file never touches the game in progress */
-    World *tmp = malloc(sizeof(World));
+    World *tmp = calloc(1, sizeof(World));
     if (!tmp) { fclose(f); return SAVE_IO_ERROR; }
-    int ok = unpack(f, (uint8_t *)tmp, sizeof(World));
+    int ok = unpack(f, (uint8_t *)tmp, size);
     fclose(f);
     SaveResult r = !ok ? SAVE_CORRUPT
-                 : fnv1a(tmp, sizeof(World)) != h.checksum || !save_validate(tmp) ? SAVE_CORRUPT
+                 : fnv1a(tmp, size) != h.checksum || !save_validate(tmp) ? SAVE_CORRUPT
                  : SAVE_OK;
     if (r == SAVE_OK) { memcpy(w, tmp, sizeof(World)); world_blocks_changed(); }
     free(tmp);

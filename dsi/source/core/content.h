@@ -288,8 +288,21 @@ typedef enum {
     BLOCK_ADVANCED_LAUNCH_PAD,
     BLOCK_LANDING_PAD,    /* aux = item to receive + 1, timer = state ticks,
                              progress = state (LANDING_*), item/slot: stock */
-    BLOCK_INTERPLANETARY_ACCELERATOR, /* slot_item[]: no; items in a storage
-                             slot (timer), progress = charge %, aux = done */
+    BLOCK_INTERPLANETARY_ACCELERATOR, /* slot_item[] / slot_time[]: items (hundreds,
+                             units), timer = charge, progress = charge %, aux = done */
+    /* logic (logic.h): processors, memory and messages keep their slot of
+     * World.logic in timer (slot + 1, 0 = none yet) */
+    BLOCK_MESSAGE,
+    BLOCK_SWITCH,         /* aux = on */
+    BLOCK_MICRO_PROCESSOR,
+    BLOCK_LOGIC_PROCESSOR,
+    BLOCK_HYPER_PROCESSOR,
+    BLOCK_MEMORY_CELL,
+    BLOCK_MEMORY_BANK,
+    BLOCK_LOGIC_DISPLAY,  /* the picture is not saved (logic.c keeps it) */
+    BLOCK_LARGE_LOGIC_DISPLAY,
+    BLOCK_TILE_LOGIC_DISPLAY,
+    BLOCK_ILLUMINATOR,    /* aux = off; slot_item[0..2] = colour, [3] = colour set */
     BLOCK_COUNT
 } BlockId;
 
@@ -341,6 +354,7 @@ typedef enum {
     CAT_CRAFTING,
     CAT_UNITS,
     CAT_EFFECT,
+    CAT_LOGIC,
     CAT_COUNT
 } CategoryId;
 extern const uint8_t block_category[BLOCK_COUNT];   /* CategoryId of buildable blocks */
@@ -388,7 +402,7 @@ TechContent tech_parent(TechContent c);
 /* The tree's nodes in the original's order (the core first): children are
  * laid out in this order. */
 #define THERMAL_POWER 180   /* ThermalGenerator.powerProduction 1.8 per unit of heat */
-#define TECH_NODE_COUNT 148
+#define TECH_NODE_COUNT 159
 extern const TechContent tech_order[TECH_NODE_COUNT];
 /* Item.cost x10 (copper 0.5, lead 0.7...): weighs each item in the
  * research progress percentage */

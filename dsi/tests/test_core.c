@@ -2279,6 +2279,86 @@ static void test_payload_and_pads(void) {
     CHECK(w.accel_done && a->aux && world_accel_items(&w, 30, 30, 0, 0, 0) == 0);
 }
 
+/* an instruction from its words (the keyword, if any, in sub) */
+static void instr(LogicProc *p, int op, int sub, const char *const *args) {
+    LogicInstr *in = &p->code[p->count++];
+    in->op = (uint8_t)op;
+    in->sub = (uint8_t)sub;
+    for (int i = 0; i < 6; i++) in->a[i] = (uint8_t)(args[i] ? logic_name(p, args[i]) : 0);
+}
+#define I(p, op, sub, ...) instr(p, op, sub, (const char *const[6]){ __VA_ARGS__ })
+
+static void test_logic(void) {
+    printf("logica: procesador, memoria, mensaje, interruptor y pantalla\n");
+    flat_world();
+    for (int i = 0; i < ITEM_COUNT; i++) w.core_items[i] = 5000;
+    CHECK(world_place(&w, BLOCK_MICRO_PROCESSOR, 30, 30, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_MESSAGE, 32, 30, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_MEMORY_CELL, 30, 32, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_SWITCH, 28, 30, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_LOGIC_DISPLAY, 33, 33, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_MESSAGE, 60, 60, 0) == BUILD_OK);   /* out of range */
+    LogicProc *p = world_logic_proc(&w, 30, 30, 1);
+    CHECK(p != NULL);
+    /* count up in cell1[0]; print it; a square on the display while switch1 is on */
+    I(p, LOP_READ, 0, "n", "cell1", "0");
+    I(p, LOP_OP, LMATH_ADD, "n", "n", "1");
+    I(p, LOP_WRITE, 0, "n", "cell1", "0");
+    I(p, LOP_PRINT, 0, "\"cuenta \"");
+    I(p, LOP_PRINT, 0, "n");
+    I(p, LOP_PRINTFLUSH, 0, "message1");
+    I(p, LOP_SENSOR, 0, "on", "switch1", "@enabled");
+    I(p, LOP_JUMP, LCOND_EQUAL, "0", "on", "0");
+    I(p, LOP_DRAW, LDRAW_CLEAR, "0", "0", "0");
+    I(p, LOP_DRAW, LDRAW_COLOR, "255", "0", "0", "255");
+    I(p, LOP_DRAW, LDRAW_RECT, "20", "20", "40", "40");
+    I(p, LOP_DRAWFLUSH, 0, "display1");
+    I(p, LOP_GETLINK, 0, "first", "0");
+    I(p, LOP_OP, LMATH_SIN, "s", "90");
+    I(p, LOP_PACKCOLOR, 0, "c", "1", "0.5", "0", "1");
+    logic_code_changed(&w, p);
+    run(30);   /* 2 instructions a tick */
+    int cap;
+    double *mem = world_memory(&w, 30, 32, 0, &cap);
+    CHECK(mem && cap == 64 && mem[0] >= 3);
+    char *msg = world_message(&w, 32, 30, 0);
+    printf("  mensaje: \"%s\", celda %g\n", msg ? msg : "(nada)", mem ? mem[0] : -1);
+    CHECK(msg && !strncmp(msg, "cuenta ", 7));
+    CHECK(!world_message(&w, 60, 60, 0));
+    CHECK(!logic_display_pixels(&w, 33, 33, 0, 0));   /* switch off: never drawn */
+    CHECK(world_switch_toggle(&w, 28, 30) == 1);
+    run(60);
+    int res, ver;
+    const uint8_t *px = logic_display_pixels(&w, 34, 34, &res, &ver);
+    CHECK(px && res == 48);
+    /* the rect 20..60 of 80 (y up): rows and columns 12..35 of 48 */
+    if (px) CHECK(px[24 * res + 24] == 0xe0 && px[2 * res + 2] == 0 && px[24 * res + 40] == 0);
+    int32_t links[8];
+    CHECK(logic_links(&w, p, links, 8) == 4);
+    LogicValue v = p->vals[logic_name(p, "s") - 1];
+    CHECK(v.obj == 0 && v.num > 0.9999 && v.num < 1.0001);
+    v = p->vals[logic_name(p, "c") - 1];
+    CHECK(v.obj == 0 && (uint32_t)v.num == 0xff8000ffu);
+    v = p->vals[logic_name(p, "first") - 1];
+    CHECK(LOBJ_KIND(v.obj) == LOBJ_BUILDING);
+    /* jump back with @counter, wait, end */
+    p = world_logic_proc(&w, 30, 30, 0);
+    p->count = 0;
+    I(p, LOP_SET, 0, "x", "5");
+    I(p, LOP_WAIT, 0, "0.5");
+    I(p, LOP_SET, 0, "@counter", "0");
+    logic_code_changed(&w, p);
+    run(10);
+    CHECK(p->pc == 2 && p->wait_until > w.tick);
+    /* saved and loaded with the rest of the world */
+    CHECK(save_write(&w, "test_logic.sav") == SAVE_OK);
+    static World w2;
+    CHECK(save_read(&w2, "test_logic.sav") == SAVE_OK);
+    remove("test_logic.sav");
+    LogicProc *p2 = world_logic_proc(&w2, 30, 30, 0);
+    CHECK(p2 && p2->count == 3 && world_message(&w2, 32, 30, 0) && world_memory(&w2, 30, 32, 0, 0)[0] == mem[0]);
+}
+
 static void test_new_enemies(void) {
     printf("unidades nuevas de las oleadas atacan el nucleo\n");
     static const UnitTypeId types[] = { UNIT_MACE, UNIT_FORTRESS, UNIT_NOVA, UNIT_PULSAR, UNIT_QUASAR,
@@ -2675,6 +2755,7 @@ int main(void) {
     test_new_enemies();
     test_naval();
     test_payload_and_pads();
+    test_logic();
     test_save_load();
     if (failures) { printf("%d comprobaciones fallidas\n", failures); return 1; }
     printf("todas las pruebas pasaron\n");

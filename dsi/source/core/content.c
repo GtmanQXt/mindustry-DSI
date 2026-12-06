@@ -275,6 +275,26 @@ const BlockDef block_defs[BLOCK_COUNT] = {
     [BLOCK_INTERPLANETARY_ACCELERATOR] = { "interplanetary-accelerator", "Acelerador", 1, 0, 7, 1, 0, 3920,
                             { [ITEM_COPPER] = 16000, [ITEM_SILICON] = 11000, [ITEM_THORIUM] = 13000,
                               [ITEM_TITANIUM] = 12000, [ITEM_SURGE_ALLOY] = 3500, [ITEM_PHASE_FABRIC] = 3000 } },
+    [BLOCK_MESSAGE]             = { "message", "Mensaje", 1, 0, 1, 1, 0, 40, { [ITEM_GRAPHITE] = 5, [ITEM_COPPER] = 5 } },
+    [BLOCK_SWITCH]              = { "switch", "Interruptor", 1, 0, 1, 1, 0, 40, { [ITEM_GRAPHITE] = 5, [ITEM_COPPER] = 5 } },
+    [BLOCK_MICRO_PROCESSOR]     = { "micro-processor", "Microprocesador", 1, 0, 1, 1, 0, 40,
+                            { [ITEM_COPPER] = 90, [ITEM_LEAD] = 50, [ITEM_SILICON] = 50 } },
+    [BLOCK_LOGIC_PROCESSOR]     = { "logic-processor", "Procesador", 1, 0, 2, 1, 0, 160,
+                            { [ITEM_LEAD] = 320, [ITEM_SILICON] = 80, [ITEM_GRAPHITE] = 60, [ITEM_THORIUM] = 50 } },
+    [BLOCK_HYPER_PROCESSOR]     = { "hyper-processor", "Hiperprocesador", 1, 0, 3, 1, 0, 360,
+                            { [ITEM_LEAD] = 450, [ITEM_SILICON] = 150, [ITEM_THORIUM] = 75, [ITEM_SURGE_ALLOY] = 50 } },
+    [BLOCK_MEMORY_CELL]         = { "memory-cell", "Celda memoria", 1, 0, 1, 1, 0, 40,
+                            { [ITEM_GRAPHITE] = 30, [ITEM_SILICON] = 30, [ITEM_COPPER] = 30 } },
+    [BLOCK_MEMORY_BANK]         = { "memory-bank", "Banco memoria", 1, 0, 2, 1, 0, 160,
+                            { [ITEM_GRAPHITE] = 80, [ITEM_SILICON] = 80, [ITEM_PHASE_FABRIC] = 30, [ITEM_COPPER] = 30 } },
+    [BLOCK_LOGIC_DISPLAY]       = { "logic-display", "Pantalla", 1, 0, 3, 1, 0, 360,
+                            { [ITEM_LEAD] = 100, [ITEM_SILICON] = 50, [ITEM_METAGLASS] = 50 } },
+    [BLOCK_LARGE_LOGIC_DISPLAY] = { "large-logic-display", "Pantalla grande", 1, 0, 6, 1, 0, 1440,
+                            { [ITEM_LEAD] = 200, [ITEM_SILICON] = 150, [ITEM_METAGLASS] = 100, [ITEM_PHASE_FABRIC] = 75 } },
+    [BLOCK_TILE_LOGIC_DISPLAY]  = { "tile-logic-display", "Pantalla 1x1", 1, 0, 1, 1, 0, 40,
+                            { [ITEM_LEAD] = 8, [ITEM_SILICON] = 8, [ITEM_METAGLASS] = 8, [ITEM_PHASE_FABRIC] = 3 } },
+    [BLOCK_ILLUMINATOR]         = { "illuminator", "Iluminador", 1, 0, 1, 1, 0, 40,
+                            { [ITEM_GRAPHITE] = 12, [ITEM_SILICON] = 8, [ITEM_LEAD] = 8 } },
 };
 
 int32_t block_build_time10(int block) {
@@ -354,11 +374,15 @@ const uint8_t block_category[BLOCK_COUNT] = {
     [BLOCK_PAYLOAD_CONVEYOR] = CAT_UNITS, [BLOCK_PAYLOAD_ROUTER] = CAT_UNITS,
     [BLOCK_ADVANCED_LAUNCH_PAD] = CAT_EFFECT, [BLOCK_LANDING_PAD] = CAT_EFFECT,
     [BLOCK_INTERPLANETARY_ACCELERATOR] = CAT_EFFECT,
+    [BLOCK_MESSAGE] = CAT_LOGIC, [BLOCK_SWITCH] = CAT_LOGIC, [BLOCK_MICRO_PROCESSOR] = CAT_LOGIC,
+    [BLOCK_LOGIC_PROCESSOR] = CAT_LOGIC, [BLOCK_HYPER_PROCESSOR] = CAT_LOGIC, [BLOCK_MEMORY_CELL] = CAT_LOGIC,
+    [BLOCK_MEMORY_BANK] = CAT_LOGIC, [BLOCK_LOGIC_DISPLAY] = CAT_LOGIC, [BLOCK_LARGE_LOGIC_DISPLAY] = CAT_LOGIC,
+    [BLOCK_TILE_LOGIC_DISPLAY] = CAT_LOGIC, [BLOCK_ILLUMINATOR] = CAT_EFFECT,
 };
 
 const char *const category_labels[CAT_COUNT] = {
     "Torretas", "Produccion", "Distribucion", "Liquidos", "Energia", "Defensa", "Fabricacion", "Unidades",
-    "Efecto"
+    "Efecto", "Logica"
 };
 
 const TechNode tech_tree[BLOCK_COUNT] = {
@@ -474,6 +498,27 @@ const TechNode tech_tree[BLOCK_COUNT] = {
     [BLOCK_INTERPLANETARY_ACCELERATOR] = { BLOCK_LANDING_PAD,
                               { [ITEM_COPPER] = 93000, [ITEM_SILICON] = 61000, [ITEM_THORIUM] = 74000,
                                 [ITEM_TITANIUM] = 67000, [ITEM_SURGE_ALLOY] = 31000, [ITEM_PHASE_FABRIC] = 26000 } },
+    /* logic: node(microProcessor, () -> { node(switchBlock, () -> { node(message,
+     * () -> { node(logicDisplay, () -> { node(largeLogicDisplay);
+     * node(tileLogicDisplay); }); node(memoryCell, () -> { node(memoryBank);
+     * }); }); node(logicProcessor, () -> { node(hyperProcessor); }); }); });
+     * both (and the illuminator) under the silicon smelter */
+    [BLOCK_MICRO_PROCESSOR] = { BLOCK_SILICON_SMELTER, { [ITEM_COPPER] = 3000, [ITEM_LEAD] = 1600, [ITEM_SILICON] = 1600 } },
+    [BLOCK_SWITCH] = { BLOCK_MICRO_PROCESSOR, { [ITEM_GRAPHITE] = 200, [ITEM_COPPER] = 200 } },
+    [BLOCK_MESSAGE] = { BLOCK_SWITCH, { [ITEM_GRAPHITE] = 200, [ITEM_COPPER] = 200 } },
+    [BLOCK_LOGIC_DISPLAY] = { BLOCK_MESSAGE, { [ITEM_LEAD] = 3400, [ITEM_SILICON] = 1600, [ITEM_METAGLASS] = 1600 } },
+    [BLOCK_LARGE_LOGIC_DISPLAY] = { BLOCK_LOGIC_DISPLAY, { [ITEM_LEAD] = 7200, [ITEM_SILICON] = 5300,
+                                                           [ITEM_METAGLASS] = 3400, [ITEM_PHASE_FABRIC] = 2500 } },
+    [BLOCK_TILE_LOGIC_DISPLAY] = { BLOCK_LOGIC_DISPLAY, { [ITEM_LEAD] = 300, [ITEM_SILICON] = 300,
+                                                          [ITEM_METAGLASS] = 300, [ITEM_PHASE_FABRIC] = 100 } },
+    [BLOCK_MEMORY_CELL] = { BLOCK_MESSAGE, { [ITEM_GRAPHITE] = 900, [ITEM_SILICON] = 900, [ITEM_COPPER] = 900 } },
+    [BLOCK_MEMORY_BANK] = { BLOCK_MEMORY_CELL, { [ITEM_GRAPHITE] = 2700, [ITEM_SILICON] = 2700,
+                                                 [ITEM_PHASE_FABRIC] = 900, [ITEM_COPPER] = 900 } },
+    [BLOCK_LOGIC_PROCESSOR] = { BLOCK_MICRO_PROCESSOR, { [ITEM_LEAD] = 12000, [ITEM_SILICON] = 2700,
+                                                         [ITEM_GRAPHITE] = 1900, [ITEM_THORIUM] = 1600 } },
+    [BLOCK_HYPER_PROCESSOR] = { BLOCK_LOGIC_PROCESSOR, { [ITEM_LEAD] = 18000, [ITEM_SILICON] = 5300,
+                                                         [ITEM_THORIUM] = 2500, [ITEM_SURGE_ALLOY] = 1600 } },
+    [BLOCK_ILLUMINATOR] = { BLOCK_SILICON_SMELTER, { [ITEM_GRAPHITE] = 400, [ITEM_SILICON] = 300, [ITEM_LEAD] = 300 } },
     /* the rest of Serpulo */
     [BLOCK_DISTRIBUTOR]   = { BLOCK_ROUTER, { [ITEM_LEAD] = 200, [ITEM_COPPER] = 200 } },
     /* researchCostMultiplier 0.07 and 0.11 */
@@ -628,6 +673,9 @@ const TechContent tech_order[TECH_NODE_COUNT] = {
     BLOCK_MELTDOWN, BLOCK_FORESHADOW, BLOCK_SHOCK_MINE,
     BLOCK_GROUND_FACTORY, BLOCK_AIR_FACTORY, BLOCK_NAVAL_FACTORY, BLOCK_ADDITIVE_RECONSTRUCTOR,
     BLOCK_MULTIPLICATIVE_RECONSTRUCTOR, BLOCK_EXPONENTIAL_RECONSTRUCTOR, BLOCK_TETRATIVE_RECONSTRUCTOR,
+    BLOCK_MICRO_PROCESSOR, BLOCK_SWITCH, BLOCK_MESSAGE, BLOCK_LOGIC_DISPLAY, BLOCK_LARGE_LOGIC_DISPLAY,
+    BLOCK_TILE_LOGIC_DISPLAY, BLOCK_MEMORY_CELL, BLOCK_MEMORY_BANK, BLOCK_LOGIC_PROCESSOR, BLOCK_HYPER_PROCESSOR,
+    BLOCK_ILLUMINATOR,
     TECH_ITEM + ITEM_COPPER, TECH_LIQUID + LIQUID_WATER, TECH_ITEM + ITEM_LEAD, TECH_ITEM + ITEM_TITANIUM,
     TECH_LIQUID + LIQUID_CRYOFLUID, TECH_ITEM + ITEM_THORIUM,
     TECH_ITEM + ITEM_SURGE_ALLOY, TECH_ITEM + ITEM_PHASE_FABRIC, TECH_ITEM + ITEM_METAGLASS,
@@ -1163,6 +1211,7 @@ int liquid_capacity(int block) {
         /* 3000 in the original: 2000 is what a tile's tank holds here
          * (still more than the 1500 a landing uses) */
         case BLOCK_LANDING_PAD:               return 2000;
+        case BLOCK_HYPER_PROCESSOR:           return 48;     /* cryofluid 0.08 a tick */
         default:
             /* turrets with coolant: Turret.liquidCapacity = 20 */
             return turret_def(block) && turret_def(block)->coolant ? 20 : 0;

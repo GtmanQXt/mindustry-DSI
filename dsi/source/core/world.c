@@ -89,7 +89,7 @@ Tile *world_tile(World *w, int x, int y) {
     return &w->tiles[y * WORLD_W + x];
 }
 
-static const Tile *world_tile_c(const World *w, int x, int y) {
+const Tile *world_tile_c(const World *w, int x, int y) {
     if (x < 0 || y < 0 || x >= WORLD_W || y >= WORLD_H) return 0;
     return &w->tiles[y * WORLD_W + x];
 }
@@ -307,7 +307,7 @@ static int is_power_block(int block) {
            factory_def(block) || reconstructor_def(block) || repair_def(block) || block == BLOCK_PHASE_CONVEYOR ||
            block == BLOCK_OVERDRIVE_DOME || block == BLOCK_IMPACT_REACTOR || block == BLOCK_MASS_DRIVER ||
            block == BLOCK_THERMAL_GENERATOR || block == BLOCK_ADVANCED_LAUNCH_PAD ||
-           block == BLOCK_INTERPLANETARY_ACCELERATOR;
+           block == BLOCK_INTERPLANETARY_ACCELERATOR || block == BLOCK_ILLUMINATOR;
 }
 
 /* blocks with their items in World.storages (Tile.timer = slot) */
@@ -1892,6 +1892,9 @@ static int liquid_target(World *w, int x, int y, int dir, int liquid, Tile **tan
                 case BLOCK_LANDING_PAD:
                     if (liquid != LIQUID_WATER) return 0;
                     break;
+                case BLOCK_HYPER_PROCESSOR:
+                    if (liquid != LIQUID_CRYOFLUID) return 0;
+                    break;
                 case BLOCK_WAVE:
                 case BLOCK_TSUNAMI:
                     /* LiquidTurret: another liquid once less than a shot is left */
@@ -2947,6 +2950,20 @@ static void unloader_update(World *w, Tile *t, int x, int y) {
     }
 }
 
+int world_block_item(World *w, int x, int y, ItemId item) {
+    if (item <= ITEM_NONE || item >= ITEM_COUNT) return 0;
+    uint16_t *small;
+    uint32_t *big = storage_count(w, x, y, item, &small);
+    if (big || small) return big ? (int)*big : *small;
+    int ox, oy;
+    Tile *t = world_tile(w, x, y);
+    if (!t) return 0;
+    world_origin(w, x, y, &ox, &oy);
+    Tile *o = world_tile(w, ox, oy);
+    if (o->block == BLOCK_ADVANCED_LAUNCH_PAD) return o->item == item ? o->timer : 0;
+    return 0;
+}
+
 int world_storage_items(const World *w, int x, int y) {
     const Tile *t = world_tile_c(w, x, y);
     if (!t || !storage_capacity(t->block)) return -1;
@@ -3433,6 +3450,13 @@ static void accel_update(World *w, Tile *t, int x, int y) {
     }
 }
 
+int world_illuminator_lit(const World *w, int x, int y) {
+    const Tile *t = world_tile_c(w, x, y);
+    if (!t || t->block != BLOCK_ILLUMINATOR || t->aux) return 0;
+    int g = w->power_graph[y * WORLD_W + x];
+    return g && w->power_sat[g] > 0;
+}
+
 int world_launch_next_dest(World *w) {
     if (!w->sector.id) return 0;
     for (int i = 1; i <= SECTOR_COUNT + 1; i++) {
@@ -3638,6 +3662,18 @@ void world_update(World *w) {
                 case BLOCK_ADVANCED_LAUNCH_PAD: if (t->part == 0) launch_pad_update(w, t, x, y); break;
                 case BLOCK_LANDING_PAD: if (t->part == 0) landing_pad_update(w, t, x, y); break;
                 case BLOCK_INTERPLANETARY_ACCELERATOR: if (t->part == 0) accel_update(w, t, x, y); break;
+                case BLOCK_MICRO_PROCESSOR:
+                case BLOCK_LOGIC_PROCESSOR: if (t->part == 0) logic_proc_update(w, x, y, logic_ipt(t->block)); break;
+                case BLOCK_HYPER_PROCESSOR:
+                    if (t->part == 0) {
+                        /* consumeLiquid(cryofluid, 0.08): 2.56 / LIQ_UNIT 32 a tick */
+                        int use = w->tick % 25 < 14 ? 3 : 2;
+                        if (tank_has(t, LIQUID_CRYOFLUID) < use) break;
+                        tank_take(t, use);
+                        logic_proc_update(w, x, y, logic_ipt(t->block));
+                    }
+                    break;
+                case BLOCK_ILLUMINATOR: power_use(w, x, y, ILLUMINATOR_POWER); break;
                 default:
                     if (t->part == 0 && turret_def(t->block)) turret_update(w, t, x, y);
                     break;
