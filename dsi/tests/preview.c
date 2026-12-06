@@ -410,20 +410,23 @@ static void bottom_screen(int cam_x, int cam_y, BlockId sel, int rotation, const
             for (int x = 0; x < 16; x++)
                 if (x == 0 || y == 0 || x == 15 || y == 15) px[sel_row * 8 + y][sel_col * 8 + x] = SPR_PAL_WHITE;
     int mx = MINI_COL * 8, my = MINI_ROW * 8;
-    for (int y = 0; y < WORLD_H * MINI_PX; y++)
-        for (int x = 0; x < WORLD_W * MINI_PX; x++) px[my + y][mx + x] = gfx_minimap_color(&w, x / MINI_PX, y / MINI_PX);
+    for (int y = 0; y < MINI_SIZE; y++)
+        for (int x = 0; x < MINI_SIZE; x++)
+            px[my + y][mx + x] = gfx_minimap_pixel(&w, x * MINI_SCALE, y * MINI_SCALE, MINI_SCALE);
     for (int i = 0; i < MAX_UNITS; i++) {
         Unit *u = &w.units[i];
         if (!u->alive) continue;
         int n = i == PLAYER_UNIT ? 3 : 2;
         uint8_t c = i == PLAYER_UNIT ? SPR_PAL_WHITE : gfx_team_color(u->team);
         for (int y = 0; y < n; y++)
-            for (int x = 0; x < n; x++) px[my + u->y / 128 - 1 + y][mx + u->x / 128 - 1 + x] = c;
+            for (int x = 0; x < n; x++)
+                px[my + u->y / (SUB_PER_TILE * MINI_SCALE) - 1 + y][mx + u->x / (SUB_PER_TILE * MINI_SCALE) - 1 + x] = c;
     }
-    int fx = mx + cam_x / 8, fy = my + cam_y / 8;
-    for (int y = 0; y < 23; y++)
-        for (int x = 0; x < 32; x++)
-            if (x == 0 || y == 0 || x == 31 || y == 22) px[fy + y][fx + x] = SPR_PAL_WHITE;
+    /* the camera's view, as the DS's 8x8 sprite */
+    int fx = mx + cam_x / (16 * MINI_SCALE), fy = my + cam_y / (16 * MINI_SCALE);
+    for (int y = 0; y < 6; y++)
+        for (int x = 0; x < 8; x++)
+            if (x == 0 || y == 0 || x == 7 || y == 5) px[fy + y][fx + x] = SPR_PAL_WHITE;
     FILE *img = fopen(path, "wb");
     if (img) {
         fprintf(img, "P6\n256 192\n255\n");
@@ -1477,7 +1480,7 @@ static void tier5_scene(void) {
 }
 
 
-/* the campaign: each sector's map as the minimap shows it (3 px a tile)
+/* the campaign: each sector's whole map (1 px a tile)
  * and the top screen around its core */
 static void campaign_scene(void) {
     static Campaign c;
@@ -1488,9 +1491,9 @@ static void campaign_scene(void) {
         snprintf(path, sizeof(path), "preview_sector%d.ppm", s);
         FILE *f = fopen(path, "wb");
         if (!f) continue;
-        fprintf(f, "P6\n192 192\n255\n");
-        for (int y = 0; y < 192; y++)
-            for (int x = 0; x < 192; x++) put_rgb(f, pal[gfx_minimap_color(&w, x / 3, y / 3)]);
+        fprintf(f, "P6\n%d %d\n255\n", WORLD_W, WORLD_H);
+        for (int y = 0; y < WORLD_H; y++)
+            for (int x = 0; x < WORLD_W; x++) put_rgb(f, pal[gfx_minimap_color(&w, x, y)]);
         fclose(f);
         nrubble = 0;
         memset(pfx, 0, sizeof(pfx));
@@ -1584,7 +1587,7 @@ static void campaign_scene(void) {
 /* the construction system: plans (ghosts), sites at several stages, the
  * ship and a poly building, a wall being taken down and one marked for it */
 static void stage(int block, int x, int y, int flags, int steps) {
-    BuildPlan p = { (int8_t)x, (int8_t)y, (uint8_t)block, (uint8_t)flags, 0 };
+    BuildPlan p = { (int16_t)x, (int16_t)y, (uint8_t)block, (uint8_t)flags, 0, 0 };
     while (steps-- > 0) world_work_plan(&w, &p, 100);
 }
 

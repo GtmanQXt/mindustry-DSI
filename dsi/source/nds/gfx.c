@@ -384,6 +384,16 @@ void gfx_ship_icon(int unit_type, uint8_t out[256]) {
 
 /* Minimap colours, like MinimapRenderer: the block's colour, the team's
  * for buildings, otherwise the floor's or the ore's. */
+uint8_t gfx_minimap_pixel(World *w, int x, int y, int scale) {
+    if (x >= world_map_w(w) || y >= world_map_h(w)) return gfx_minimap_color(w, -1, -1);
+    for (int dy = 0; dy < scale; dy++)
+        for (int dx = 0; dx < scale; dx++) {
+            const Tile *t = world_tile(w, x + dx, y + dy);
+            if (t && t->block != BLOCK_AIR && t->block != BLOCK_ROCK) return gfx_minimap_color(w, x + dx, y + dy);
+        }
+    return gfx_minimap_color(w, x, y);
+}
+
 uint8_t gfx_minimap_color(World *w, int x, int y) {
     static uint8_t lut[8];
     static int ready;

@@ -45,11 +45,12 @@ static const int touch_btn_icon[TOUCH_BTNS] = { 0 /* HUD_ICON_MENU */, 1 /* HUD_
 #define HUD_SKIP_COL   14
 #define HUD_SKIP_ROW   (HUD_WAVE_ROW + 3)
 
-/* minimap: 2 px per world tile, 16 x 16 cells */
+/* minimap: the whole world, 1 px per 2 x 2 tiles, 16 x 16 cells */
 #define MINI_COL       0
 #define MINI_ROW       8
-#define MINI_PX        2
+#define MINI_SCALE     2      /* world tiles per pixel */
 #define MINI_CELLS     16
+#define MINI_SIZE      (MINI_CELLS * 8)
 
 /* block panel */
 #define HUD_PANEL_COL  17

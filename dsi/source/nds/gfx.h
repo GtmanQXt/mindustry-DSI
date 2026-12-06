@@ -202,6 +202,9 @@ int gfx_block_planned(World *w, int x, int y, int plan);
 
 /* Minimap: palette entry for a world tile, and team colours for units. */
 uint8_t gfx_minimap_color(World *w, int x, int y);
+/* a pixel of the minimap: `scale` x `scale` tiles from (x, y), a building's
+ * colour if one is there; outside the map, dark */
+uint8_t gfx_minimap_pixel(World *w, int x, int y, int scale);
 uint8_t gfx_team_color(int team);
 
 /* Sprites: 8x8 item icons and square cursors (16 or 32 px). */

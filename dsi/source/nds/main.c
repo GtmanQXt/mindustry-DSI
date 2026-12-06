@@ -42,11 +42,14 @@
 #define STRIP_ROW (MAP_H / 8)
 
 /* Bottom screen layout: hud.h */
-_Static_assert(MINI_CELLS * 8 == WORLD_W * MINI_PX && WORLD_H == WORLD_W, "minimap layout assumes a 64x64 world");
+_Static_assert(MINI_SIZE * MINI_SCALE == WORLD_W && WORLD_H == WORLD_W, "the minimap does not show the whole world");
 _Static_assert(CAT_COUNT <= 10, "category buttons do not fit (2 columns, 5 rows)");
 _Static_assert(ICON_SLOTS == ICON_SLOTS_HUD, "gfx.h and hud.h disagree on the panel's icons");
 
-static World world;
+/* the world: 1.6 MB with the original maps' size, so it is allocated (the
+ * DSi's 16 MB; it does not fit beside the rest in a DS's 4 MB) */
+static World *world_mem;
+#define world (*world_mem)
 
 /* Top screen backgrounds (main engine, mode 0): BG1 = floor, BG2 = decals
  * (rubble), BG0 = blocks, BG3 = items strip. The strip has priority 0 and
@@ -313,15 +316,14 @@ static void video_init_sub(void) {
         sub_dot[i] = oamAllocateGfx(&oamSub, SpriteSize_8x8, SpriteColorFormat_256Color);
         vram_copy(sub_dot[i], buf, 64);
     }
-    /* the camera's view on the minimap: 32 x 23 px */
-    int fw = SCREEN_W / 8, fh = MAP_H / 8;
-    memset(buf, 0, sizeof(buf));
+    /* the camera's view on the minimap: 8 x 6 px */
+    int fw = SCREEN_W / (TILE_PX * MINI_SCALE), fh = (MAP_H + TILE_PX * MINI_SCALE - 1) / (TILE_PX * MINI_SCALE);
+    memset(buf, 0, 64);
     for (int y = 0; y < fh; y++)
         for (int x = 0; x < fw; x++)
-            if (x == 0 || y == 0 || x == fw - 1 || y == fh - 1)
-                buf[((y / 8) * 4 + x / 8) * 64 + (y % 8) * 8 + x % 8] = SPR_PAL_WHITE;
-    sub_frame = oamAllocateGfx(&oamSub, SpriteSize_32x32, SpriteColorFormat_256Color);
-    vram_copy(sub_frame, buf, 32 * 32);
+            if (x == 0 || y == 0 || x == fw - 1 || y == fh - 1) buf[y * 8 + x] = SPR_PAL_WHITE;
+    sub_frame = oamAllocateGfx(&oamSub, SpriteSize_8x8, SpriteColorFormat_256Color);
+    vram_copy(sub_frame, buf, 64);
     /* the selected icon's frame: its 16x16 edge in the cursor colour */
     memset(buf, 0, 256);
     for (int y = 0; y < 16; y++)
@@ -892,18 +894,16 @@ static void draw_sub_layer(int screen) {
     }
 }
 
-/* Refresh some rows of the minimap (all of it every 8 frames). Each world
- * tile is 2x2 pixels: one halfword in each of two pixel rows. */
+/* Refresh some rows of the minimap (all of it every 8 frames). A pixel is
+ * MINI_SCALE x MINI_SCALE world tiles; VRAM takes halfwords, two pixels. */
 static void update_minimap(void) {
-    for (int n = 0; n < WORLD_H / 8; n++, minimap_row = (minimap_row + 1) % WORLD_H) {
-        int y = minimap_row, py = y * MINI_PX;
-        for (int x = 0; x < WORLD_W; x++) {
-            u8 c = gfx_minimap_color(&world, x, y);
-            int px = x * MINI_PX;
+    for (int n = 0; n < MINI_SIZE / 8; n++, minimap_row = (minimap_row + 1) % MINI_SIZE) {
+        int py = minimap_row;
+        for (int px = 0; px < MINI_SIZE; px += 2) {
+            u8 c0 = gfx_minimap_pixel(&world, px * MINI_SCALE, py * MINI_SCALE, MINI_SCALE);
+            u8 c1 = gfx_minimap_pixel(&world, (px + 1) * MINI_SCALE, py * MINI_SCALE, MINI_SCALE);
             int tile = SUB_MINI_TILE0 + (py / 8) * MINI_CELLS + px / 8;
-            u16 *p = sub_tiles + (tile * 64 + (py % 8) * 8 + px % 8) / 2;
-            p[0] = (u16)(c | (c << 8));
-            p[4] = (u16)(c | (c << 8));   /* the next pixel row, 8 bytes on */
+            sub_tiles[(tile * 64 + (py % 8) * 8 + px % 8) / 2] = (u16)(c0 | (c1 << 8));
         }
     }
 }
@@ -916,13 +916,14 @@ static void draw_sub_sprites(void) {
     if (select_col >= 0)
         oamSet(&oamSub, id++, select_col * 8, select_row * 8, 0, 0, SpriteSize_16x16, SpriteColorFormat_256Color,
                sub_select, -1, false, false, false, false, false);
-    oamSet(&oamSub, id++, ox + cam_x / 8, oy + cam_y / 8, 0, 0, SpriteSize_32x32, SpriteColorFormat_256Color,
-           sub_frame, -1, false, false, false, false, false);
+    oamSet(&oamSub, id++, ox + cam_x / (TILE_PX * MINI_SCALE), oy + cam_y / (TILE_PX * MINI_SCALE), 0, 0,
+           SpriteSize_8x8, SpriteColorFormat_256Color, sub_frame, -1, false, false, false, false, false);
     for (int i = 0; i < MAX_UNITS && id < 128; i++) {
         Unit *u = &world.units[i];
         if (!u->alive) continue;
         int kind = i == PLAYER_UNIT ? 2 : u->team == TEAM_SHARDED ? 0 : 1;
-        oamSet(&oamSub, id++, ox + u->x / 128 - 1, oy + u->y / 128 - 1, 0, 0, SpriteSize_8x8,
+        oamSet(&oamSub, id++, ox + u->x / (SUB_PER_TILE * MINI_SCALE) - 1, oy + u->y / (SUB_PER_TILE * MINI_SCALE) - 1,
+               0, 0, SpriteSize_8x8,
                SpriteColorFormat_256Color, sub_dot[kind], -1, false, false, false, false, false);
     }
 }
@@ -1448,7 +1449,7 @@ static void next_filter(void) {
  * A / the stylus (build) or B (remove) is held, like dragging on PC. */
 static void step_cursor(int dir, int build, int remove) {
     int nx = cur_x + dir_dx[dir], ny = cur_y + dir_dy[dir];
-    if (nx < 0 || ny < 0 || nx >= WORLD_W || ny >= WORLD_H) return;
+    if (nx < 0 || ny < 0 || nx >= world_map_w(&world) || ny >= world_map_h(&world)) return;
     if (remove) {
         if (world_plan_remove(&world, nx, ny) == BUILD_OK) fx_ui_sound(FX_SOUND_BUTTON);
         ui_dirty = 1;
@@ -2406,13 +2407,14 @@ static void handle_touch(u32 down, u32 held) {
     touchPosition touch;
     touchRead(&touch);
     int px = touch.px - MINI_COL * 8, py = touch.py - MINI_ROW * 8;
-    int size = WORLD_W * MINI_PX;
+    int size = MINI_SIZE;
     if (down & KEY_TOUCH) touching_minimap = px >= 0 && py >= 0 && px < size && py < size;
     if (touching_minimap) {
-        px = px < 0 ? 0 : px >= size ? size - 1 : px;
-        py = py < 0 ? 0 : py >= size ? size - 1 : py;
-        cur_x = px / MINI_PX;
-        cur_y = py / MINI_PX;
+        int mw = world_map_w(&world) / MINI_SCALE, mh = world_map_h(&world) / MINI_SCALE;
+        px = px < 0 ? 0 : px >= mw ? mw - 1 : px;
+        py = py < 0 ? 0 : py >= mh ? mh - 1 : py;
+        cur_x = px * MINI_SCALE;
+        cur_y = py * MINI_SCALE;
         center_camera();
         return;
     }
@@ -2527,8 +2529,8 @@ static int handle_input(void) {
 static void clamp_camera(void) {
     if (cam_x < 0) cam_x = 0;
     if (cam_y < 0) cam_y = 0;
-    if (cam_x > WORLD_W * TILE_PX - SCREEN_W) cam_x = WORLD_W * TILE_PX - SCREEN_W;
-    if (cam_y > WORLD_H * TILE_PX - MAP_H) cam_y = WORLD_H * TILE_PX - MAP_H;
+    if (cam_x > world_map_w(&world) * TILE_PX - SCREEN_W) cam_x = world_map_w(&world) * TILE_PX - SCREEN_W;
+    if (cam_y > world_map_h(&world) * TILE_PX - MAP_H) cam_y = world_map_h(&world) * TILE_PX - MAP_H;
 }
 
 static void update_camera(void) {
@@ -2560,6 +2562,12 @@ int main(int argc, char *argv[]) {
     (void)argc; (void)argv;
 
     video_init();
+    world_mem = calloc(1, sizeof(World));
+    if (!world_mem) {
+        /* a DS (4 MB) or a DSi game run in DS mode */
+        iprintf("\x1b[10;2HMindustry DSi necesita la\x1b[11;2Hmemoria de una DSi (modo DSi).");
+        for (;;) swiWaitForVBlank();
+    }
     select_category(CAT_DISTRIBUTION);   /* start with the conveyor */
     storage_ok = fatInitDefault();
     load_settings();

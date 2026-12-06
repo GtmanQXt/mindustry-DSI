@@ -52,7 +52,7 @@ original, que usamos como base y referencia.
 
 Lo que ya funciona:
 
-- Mapa de 64x64 casillas generado por semilla: piedra, arena, arena oscura, rocas, vetas de cobre, plomo,
+- Mapa de 256x256 casillas (el tamaño de los mapas del original) generado por semilla: piedra, arena, arena oscura, rocas, vetas de cobre, plomo,
   carbón, titanio y torio (estas dos, lejos del núcleo), y zonas calientes (roca de magma, roca caliente
   y basalto alrededor) lejos del núcleo.
 - Núcleo (core shard) de 3x3 que recibe los recursos.
@@ -295,18 +295,19 @@ Lo que ya funciona:
   - Guardado automático al llegar cada oleada, como el autoguardado del original.
   - Al encender, se carga la última partida guardada.
   - El archivo se escribe primero en uno temporal, así un apagón no deja un guardado a medias. Un
-    archivo dañado o de otra versión se rechaza sin tocar la partida en curso. Las partidas de versiones
-    anteriores (desde la 4) se convierten al cargarlas.
+    archivo dañado o de otra versión se rechaza sin tocar la partida en curso. Las partidas del mundo
+    de 64x64 (versiones del guardado anteriores a la 11) ya no se cargan; la investigación de la
+    campaña, que va aparte, se conserva.
 - **Menú de inicio**, como el del original: el logo de Mindustry sobre el mapa, que la cámara recorre
   despacio, y los botones con los iconos del juego: continuar la última partida, partida libre (un mapa
   generado), campaña, opciones, acerca de y salir.
 - **Campaña de Serpulo** (fase 12): los cuatro primeros sectores del original, **Ground Zero**,
   **Frozen Forest**, **The Craters** y **Biomass Facility** (`SectorPresets.java`):
-  - Los mapas son los `.msav` originales reducidos a 64x64 por `tools/convert_maps.py`: se recorta la
-    parte jugable, cada casilla toma el suelo y el muro que más abundan en su trozo (nieve, hielo, musgo,
-    muros de nieve, hielo, esporas y dunas, con sus sprites), las menas que cubren al menos un octavo, el
-    núcleo y todas las apariciones enemigas (hasta 4); si la reducción cerrara el paso, abre un camino
-    de cada aparición al núcleo.
+  - Los mapas son los `.msav` originales **a tamaño completo** (de 200x200 a 256x256 casillas), casilla
+    por casilla, convertidos por `tools/convert_maps.py`: cada suelo, muro y mena pasa al más parecido
+    del port (nieve, hielo, musgo, basalto, muros de nieve, hielo, esporas y dunas, con sus sprites),
+    con el núcleo y todas las apariciones enemigas (hasta 4) en su sitio. Van comprimidos (RLE) en la
+    ROM: los cuatro ocupan unos 44 KB.
   - Cada sector trae sus reglas: sus grupos de oleadas (`rules.spawns`), que salen por **todas** sus
     apariciones, el tiempo entre oleadas, el retraso de la primera y los materiales iniciales.
   - Se **captura** al llegar a su oleada final (10, 15, 20 y 20) sin enemigos vivos, como
@@ -364,8 +365,9 @@ Lo que ya funciona:
     dos **barras laterales de vida** en `Pal.health` (las `SideBar` de `HudFragment`, que se vacían de
     arriba abajo), y al lado «Oleada N», el tiempo hasta la próxima (o «En pausa»), los enemigos
     que quedan y la vida del núcleo, con el botón ▶ para llamar la siguiente oleada ya.
-  - **Minimapa** de todo el mapa, con las unidades y el recuadro de lo que se ve arriba. Tocarlo o
-    arrastrar sobre él lleva el cursor y la cámara ahí.
+  - **Minimapa** de todo el mapa (un píxel por cada 2x2 casillas; si hay un edificio, su color), con
+    las unidades y el recuadro de lo que se ve arriba. Tocarlo o arrastrar sobre él lleva el cursor y
+    la cámara ahí.
   - **Panel de bloques** (derecha), como el menú de construcción del original: arriba el bloque elegido
     (icono, nombre, costo con los iconos de los materiales, en rojo si el núcleo no tiene bastante, y
     la rotación o «Bloqueado»); debajo los bloques de la categoría en filas de 4 (los bloqueados,
@@ -518,9 +520,14 @@ iluminada (elegido) según su paleta.
 La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual de Java, así que:
 
 - Todo es aritmética entera, sin `float`.
-- Sin memoria dinámica: el mundo es una estructura fija de unos 100 KB.
-- El guardado copia esa estructura tal cual (con cabecera y suma de comprobación), en vez del formato
-  por bloques de `SaveIO`; sirve solo para la misma versión del juego, no para mapas del original.
+- El mundo es una estructura fija de unos 1,6 MB (256x256 casillas), que se reserva al arrancar junto a
+  las tablas de rutas y energía: **hace falta una DSi** (o un emulador en modo DSi); en una DS, con
+  4 MB, no cabe y el juego lo avisa al arrancar.
+- La simulación recorre una lista de los edificios en vez de todas las casillas, así que un mapa grande
+  no cuesta más por tick; las rutas de los enemigos se recalculan como mucho cada medio segundo.
+- El guardado copia esa estructura (comprimida con RLE, con cabecera y suma de comprobación), en vez
+  del formato por bloques de `SaveIO`; sirve solo para la misma versión del juego, no para mapas del
+  original. Las partidas del mundo de 64x64 (antes de la versión 11 del guardado) ya no se cargan.
 - Cada casilla de cinta lleva un solo item, no una cola de hasta 4.
 - La nave alpha no tiene el autoguiado (`homingPower`) de sus balas.
 - Alpha, beta y gamma comparten un hueco de la memoria de sprites (está llena): solo se dibuja la nave
@@ -562,9 +569,8 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
   abierto, la pantalla de arriba no muestra el mundo, y el planeta ocupa la memoria de algunos
   bloques y de una paleta de los taladros, que se reponen al salir.
 - Campaña: solo los cuatro primeros sectores, sin lanzamientos
-  entre sectores, sin producción en segundo plano de los sectores capturados ni ataques a ellos. Los
-  mapas reducidos a 64x64 (de 200 a 256 casillas) tienen pasillos más estrechos, y se pierden los
-  bloques del mapa (los edificios enemigos y las ruinas). Los objetivos del árbol que no son de
+  entre sectores, sin producción en segundo plano de los sectores capturados ni ataques a ellos. Se
+  pierden los bloques del mapa (los edificios enemigos y las ruinas). Los objetivos del árbol que no son de
   sector (`Produce`, `Research`) sí están. En la partida libre, la investigación sigue siendo de la
   partida. La cinta, el taladro y la Duo empiezan investigados.
 - «Continuar» en el menú de inicio, al encender, sigue la partida libre; los sectores se siguen desde
