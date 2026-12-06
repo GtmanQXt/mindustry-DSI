@@ -48,8 +48,7 @@ static int is_building(const Tile *t) {
 }
 
 static int32_t dist2(int32_t ax, int32_t ay, int32_t bx, int32_t by) {
-    int32_t dx = ax - bx, dy = ay - by;
-    return dx * dx + dy * dy;
+    return dist2_sat(ax - bx, ay - by);
 }
 
 /* angle from a to b in binary degrees (64 = up on screen) */
@@ -117,71 +116,86 @@ static int tile_cost_legs(World *w, int x, int y) {
 
 /* Dijkstra with a bucket queue (Dial's algorithm): edge costs are small
  * integers, so every step is O(1). On the DS this matters: it runs each time
- * something is built or destroyed. */
+ * something is built or destroyed. Each tile waits in at most one bucket,
+ * in a doubly linked list through q_next / q_prev, so the queue needs no
+ * more memory than the map. The tables are allocated the first time
+ * (world_table): too big for the DS's static data on a 256x256 map. */
 #define NTILES (WORLD_W * WORLD_H)
 #define BUCKETS 128               /* > largest edge cost */
-#define POOL (NTILES * 4 + NTILES)
+#define Q_NONE (-1)               /* not queued */
 
-static int16_t cost[NTILES];
-static uint32_t dist[NTILES];
-static int16_t bucket_head[BUCKETS];
-static uint16_t ent_node[POOL];
-static int16_t ent_next[POOL];   /* POOL < 32768 */
-static int pool_used;
+static int8_t *cost;              /* [NTILES]: -1 = impassable */
+static uint32_t *dist;            /* [NTILES] */
+static int32_t *q_next, *q_prev;  /* [NTILES] */
+static int32_t bucket_head[BUCKETS];
 
 /* the other fields (Pathfinder's flow fields per team and cost type), not
  * saved: made again with w->flow */
 enum { FIELD_LEGS = 0, FIELD_ALLY, FIELD_ALLY_LEGS, FIELDS };
-static uint16_t fields[FIELDS][NTILES];
+static uint16_t *fields[FIELDS];  /* [NTILES] each */
 
-static void push(int node, uint32_t d) {
+static void q_remove(int n) {
+    int b = (int)(dist[n] % BUCKETS);
+    if (q_prev[n] >= 0) q_next[q_prev[n]] = q_next[n];
+    else bucket_head[b] = q_next[n];
+    if (q_next[n] >= 0) q_prev[q_next[n]] = q_prev[n];
+}
+
+static void q_push(int n, uint32_t d) {
     int b = (int)(d % BUCKETS);
-    ent_node[pool_used] = (uint16_t)node;
-    ent_next[pool_used] = bucket_head[b];
-    bucket_head[b] = (int16_t)pool_used;
-    pool_used++;
+    q_prev[n] = Q_NONE;
+    q_next[n] = bucket_head[b];
+    if (bucket_head[b] >= 0) q_prev[bucket_head[b]] = n;
+    bucket_head[b] = n;
 }
 
 /* targets: the core (enemies) or the spawn (our units) */
 static void flow_field(World *w, uint16_t *out, int (*cost_fn)(World *, int, int), int to_spawn) {
+    world_table((void **)&cost, NTILES);
+    world_table((void **)&dist, NTILES * sizeof(*dist));
+    world_table((void **)&q_next, NTILES * sizeof(*q_next));
+    world_table((void **)&q_prev, NTILES * sizeof(*q_prev));
+    static uint8_t *queued;   /* [NTILES]: waiting in a bucket */
+    world_table((void **)&queued, NTILES);
     for (int i = 0; i < NTILES; i++) {
         dist[i] = UINT32_MAX;
         int c = cost_fn(w, i % WORLD_W, i / WORLD_W);
-        cost[i] = (int16_t)(c >= BUCKETS ? BUCKETS - 1 : c);
+        cost[i] = (int8_t)(c >= BUCKETS ? BUCKETS - 1 : c);
     }
-    for (int b = 0; b < BUCKETS; b++) bucket_head[b] = -1;
-    pool_used = 0;
+    memset(queued, 0, NTILES);
+    for (int b = 0; b < BUCKETS; b++) bucket_head[b] = Q_NONE;
     int pending = 0;
     for (int i = 0; i < NTILES; i++)
         if (to_spawn ? i == w->spawn_y * WORLD_W + w->spawn_x : block_is_core(w->tiles[i].block)) {
             dist[i] = 0;
-            push(i, 0);
+            q_push(i, 0);
+            queued[i] = 1;
             pending++;
         }
 
     for (uint32_t d = 0; pending > 0; d++) {
         int b = (int)(d % BUCKETS);
-        int e = bucket_head[b];
-        bucket_head[b] = -1;
-        while (e >= 0) {
-            int n = ent_node[e], next = ent_next[e];
+        while (bucket_head[b] >= 0) {
+            int n = bucket_head[b];
+            bucket_head[b] = q_next[n];
+            if (bucket_head[b] >= 0) q_prev[bucket_head[b]] = Q_NONE;
+            queued[n] = 0;
             pending--;
-            if (dist[n] == d) {             /* skip stale entries */
-                int x = n % WORLD_W, y = n / WORLD_W;
-                for (int k = 0; k < 4; k++) {
-                    int nx = x + dir_dx[k], ny = y + dir_dy[k];
-                    if (nx < 0 || ny < 0 || nx >= WORLD_W || ny >= WORLD_H) continue;
-                    int m = ny * WORLD_W + nx;
-                    if (cost[m] < 0 || (!to_spawn && block_is_core(w->tiles[m].block))) continue;
-                    uint32_t nd = d + (uint32_t)cost[m];
-                    if (nd < dist[m] && pool_used < POOL) {
-                        dist[m] = nd;
-                        push(m, nd);
-                        pending++;
-                    }
+            int x = n % WORLD_W, y = n / WORLD_W;
+            for (int k = 0; k < 4; k++) {
+                int nx = x + dir_dx[k], ny = y + dir_dy[k];
+                if (nx < 0 || ny < 0 || nx >= WORLD_W || ny >= WORLD_H) continue;
+                int m = ny * WORLD_W + nx;
+                if (cost[m] < 0 || (!to_spawn && block_is_core(w->tiles[m].block))) continue;
+                uint32_t nd = d + (uint32_t)cost[m];
+                if (nd < dist[m]) {
+                    if (queued[m]) q_remove(m);
+                    else pending++;
+                    dist[m] = nd;
+                    q_push(m, nd);
+                    queued[m] = 1;
                 }
             }
-            e = next;
         }
     }
     for (int i = 0; i < NTILES; i++)
@@ -207,6 +221,7 @@ static uint16_t *unit_field(World *w, const Unit *u) {
     int f = u->team == TEAM_CRUX ? FIELD_LEGS : legs ? FIELD_ALLY_LEGS : FIELD_ALLY;
     if (!(fields_wanted & (1 << f))) {
         fields_wanted |= (uint8_t)(1 << f);
+        world_table((void **)&fields[f], NTILES * sizeof(*fields[f]));
         flow_field(w, fields[f], f == FIELD_ALLY ? tile_cost_ally : tile_cost_legs, f != FIELD_LEGS);
     }
     return fields[f];
@@ -406,15 +421,15 @@ static int find_target(World *w, Unit *u, int32_t range, int under_bullets, int 
             Tile *t = world_tile(w, x, y);
             if (!is_building(t) || (!under_bullets && block_defs[t->block].under_bullets)) continue;
             int32_t d = dist2(u->x, u->y, x * SUB_PER_TILE + HALF_TILE, y * SUB_PER_TILE + HALF_TILE);
-            if (d < best) { best = d; u->target_x = (int8_t)x; u->target_y = (int8_t)y; }
+            if (d < best) { best = d; u->target_x = (int16_t)x; u->target_y = (int16_t)y; }
         }
     return u->target_x >= 0;
 }
 
 static void target_core(World *w, Unit *u) {
     clear_target(u);
-    u->target_x = (int8_t)w->core_x;
-    u->target_y = (int8_t)w->core_y;
+    u->target_x = (int16_t)w->core_x;
+    u->target_y = (int16_t)w->core_y;
 }
 
 /* BlockFlag targets of flying units (UnitType.targetFlags): the closest of
@@ -442,18 +457,22 @@ static int flagged(int block, int type) {
 static int target_flag(World *w, Unit *u) {
     int32_t best = INT32_MAX;
     int bx = -1, by = -1;
-    for (int y = 0; y < WORLD_H; y++)
-        for (int x = 0; x < WORLD_W; x++) {
-            Tile *t = &w->tiles[y * WORLD_W + x];
+    int count;
+    const int32_t *list = world_buildings(w, &count);
+    for (int k = 0; k < count; k++) {
+        int x = list[k] % WORLD_W, y = list[k] / WORLD_W;
+        {
+            Tile *t = &w->tiles[list[k]];
             if (t->block == BLOCK_AIR || t->part != 0 || !flagged(t->block, u->type)) continue;
             int32_t half = block_defs[t->block].size * HALF_TILE;
             int32_t d = dist2(u->x, u->y, x * SUB_PER_TILE + half, y * SUB_PER_TILE + half);
             if (d < best) { best = d; bx = x; by = y; }
         }
+    }
     if (bx < 0) return 0;
     clear_target(u);
-    u->target_x = (int8_t)bx;
-    u->target_y = (int8_t)by;
+    u->target_x = (int16_t)bx;
+    u->target_y = (int16_t)by;
     return 1;
 }
 
@@ -477,8 +496,8 @@ static int spawn_bullet_scaled(World *w, int32_t x, int32_t y, int angle, Bullet
         b->y = y;
         b->vx = trig_cos(angle) * bt->speed / TRIG_ONE * speed_pct / 100;
         b->vy = -trig_sin(angle) * bt->speed / TRIG_ONE * speed_pct / 100;
-        b->aim_x = (int8_t)aim_x;
-        b->aim_y = (int8_t)aim_y;
+        b->aim_x = (int16_t)aim_x;
+        b->aim_y = (int16_t)aim_y;
         return i;
     }
     return -1;
@@ -886,7 +905,7 @@ static int32_t spawn_cy(World *w) { return w->spawn_y * SUB_PER_TILE + HALF_TILE
  * angle moved in, -1 if none */
 static int step_towards(World *w, Unit *u, int32_t gx, int32_t gy, int speed) {
     int32_t dx = gx - u->x, dy = gy - u->y;
-    int32_t len = isqrt((uint32_t)(dx * dx + dy * dy));
+    int32_t len = ilen(dx, dy);
     if (len == 0) return -1;
     /* Floor.speedMultiplier: shallow water, tar... slow mechs (legs hover) */
     if (!unit_defs[u->type].legs)
@@ -935,7 +954,7 @@ static int follow_path(World *w, Unit *u, int *blocked_x, int *blocked_y) {
 static void fly(Unit *u, int32_t want_x, int32_t want_y, int accel_x100, int drag_x100) {
     int32_t speed = unit_defs[u->type].speed;
     int32_t dx = want_x - u->vx, dy = want_y - u->vy;
-    int32_t len = isqrt((uint32_t)(dx * dx + dy * dy));
+    int32_t len = ilen(dx, dy);
     int32_t max = (speed * accel_x100 + 50) / 100;
     if (max < 1) max = 1;
     /* rounded: with a small accel (quad, antumbra) truncating would leave
@@ -963,7 +982,7 @@ static void fly(Unit *u, int32_t want_x, int32_t want_y, int accel_x100, int dra
 static void fly_to(Unit *u, int32_t gx, int32_t gy, int32_t stop) {
     const UnitDef *def = &unit_defs[u->type];
     int32_t dx = gx - u->x, dy = gy - u->y;
-    int32_t len = isqrt((uint32_t)(dx * dx + dy * dy));
+    int32_t len = ilen(dx, dy);
     int32_t want = len > stop ? (len - stop) / 4 : 0;
     if (want > def->speed) want = def->speed;
     int32_t wx = len ? dx * want / len : 0, wy = len ? dy * want / len : 0;
@@ -1204,8 +1223,8 @@ static void ground_update(World *w, Unit *u) {
         moving_angle = follow_path(w, u, &bx, &by);
         if (bx >= 0 && crux) {     /* a building blocks the way: shoot it */
             clear_target(u);
-            u->target_x = (int8_t)bx;
-            u->target_y = (int8_t)by;
+            u->target_x = (int16_t)bx;
+            u->target_y = (int16_t)by;
         }
     }
 
@@ -1259,7 +1278,7 @@ static void crawler_update(World *w, Unit *u) {
             if (moving_angle < 0 && crux) {
                 /* something solid in the way: blow it up if it is a building */
                 int32_t dx = tcx - u->x, dy = tcy - u->y;
-                int32_t len = isqrt((uint32_t)(dx * dx + dy * dy));
+                int32_t len = ilen(dx, dy);
                 if (len > 0 && is_building(world_tile(w, (u->x + dx * HALF_TILE / len) / SUB_PER_TILE,
                                                          (u->y + dy * HALF_TILE / len) / SUB_PER_TILE))) {
                     explode(w, u);
@@ -1423,7 +1442,7 @@ static void player_update(World *w) {
 
     /* fly to the goal, slowing down on arrival (omni movement) */
     int32_t dx = w->goal_x - u->x, dy = w->goal_y - u->y;
-    int32_t len = isqrt((uint32_t)(dx * dx + dy * dy));
+    int32_t len = ilen(dx, dy);
     int32_t want = len / 6 < def->speed ? len / 6 : def->speed;
     int32_t wx = len ? dx * want / len : 0, wy = len ? dy * want / len : 0;
     fly(u, wx, wy, def->accel, def->drag);
@@ -1457,8 +1476,8 @@ void world_player_goal(World *w, int tile_x, int tile_y) {
     w->goal_y = tile_y * SUB_PER_TILE + HALF_TILE;
     if (world_player_can_mine(w, tile_x, tile_y)) {
         if (w->mine_x != tile_x || w->mine_y != tile_y) w->mine_timer = 0;
-        w->mine_x = (int8_t)tile_x;
-        w->mine_y = (int8_t)tile_y;
+        w->mine_x = (int16_t)tile_x;
+        w->mine_y = (int16_t)tile_y;
     } else {
         w->mine_x = w->mine_y = -1;
     }
@@ -1525,12 +1544,17 @@ static void miner_update(World *w, Unit *u) {
             if (item_defs[item].hardness > def->mine_tier || w->core_items[item] >= best_count) continue;
             int32_t best = INT32_MAX;
             int fx = -1, fy = -1;
-            for (int y = 0; y < WORLD_H; y++)
-                for (int x = 0; x < WORLD_W; x++) {
-                    if (!unit_can_mine(w, x, y, def->mine_tier, item)) continue;
-                    int32_t d = dist2(core_cx(w), core_cy(w), x * SUB_PER_TILE + HALF_TILE, y * SUB_PER_TILE + HALF_TILE);
-                    if (d < best) { best = d; fx = x; fy = y; }
-                }
+            /* in square rings around the core: the first ore found at ring r
+             * may still lose to one up to r * sqrt(2) away */
+            int ccx = core_cx(w) / SUB_PER_TILE, ccy = core_cy(w) / SUB_PER_TILE, stop = WORLD_W + WORLD_H;
+            for (int r = 0; r <= stop; r++)
+                for (int y = ccy - r; y <= ccy + r; y++)
+                    for (int x = ccx - r; x <= ccx + r; x += (y == ccy - r || y == ccy + r) ? 1 : 2 * r) {
+                        if (!unit_can_mine(w, x, y, def->mine_tier, item)) continue;
+                        int32_t d = dist2(core_cx(w), core_cy(w), x * SUB_PER_TILE + HALF_TILE, y * SUB_PER_TILE + HALF_TILE);
+                        if (d < best || (d == best && (y < fy || (y == fy && x < fx)))) { best = d; fx = x; fy = y; }
+                        if (stop > r * 3 / 2 + 2) stop = r * 3 / 2 + 2;
+                    }
             if (fx < 0) continue;
             best_count = w->core_items[item];
             best_item = item;
@@ -1540,8 +1564,8 @@ static void miner_update(World *w, Unit *u) {
         if (best_item < 0) { fly_to(u, core_cx(w), core_cy(w), WU(40)); return; }
         if (u->amount && u->item != best_item) { u->state = 1; return; }
         u->item = (uint8_t)best_item;
-        u->task_x = (int8_t)bx;
-        u->task_y = (int8_t)by;
+        u->task_x = (int16_t)bx;
+        u->task_y = (int16_t)by;
         u->timer = 0;
     }
     int32_t mx = u->task_x * SUB_PER_TILE + HALF_TILE, my = u->task_y * SUB_PER_TILE + HALF_TILE;
@@ -1575,7 +1599,7 @@ static void builder_update(World *w, Unit *u) {
             drop_plan(w);   /* something else is there now */
         }
         if (w->rebuild_count) {
-            own = (BuildPlan){ w->rebuild[0].x, w->rebuild[0].y, w->rebuild[0].block, (uint8_t)(w->rebuild[0].rot & PLAN_ROT), 0 };
+            own = (BuildPlan){ w->rebuild[0].x, w->rebuild[0].y, w->rebuild[0].block, (uint8_t)(w->rebuild[0].rot & PLAN_ROT), 0, 0 };
             p = &own;
         }
     }
@@ -1618,7 +1642,7 @@ static void defender_update(World *w, Unit *u) {
             int32_t score = -unit_defs[o->type].health + d2 / (WU(1) * WU(1)) / 6400;
             if (score < best_score) { best_score = score; best = k; }
         }
-        u->task_x = (int8_t)best;
+        u->task_x = (int16_t)best;
     } else {
         u->retarget--;
     }
@@ -1681,12 +1705,16 @@ static void repair_update(World *w, Unit *u) {
     if (u->task_x >= 0 && !building_damaged(w, u->task_x, u->task_y)) u->task_x = u->task_y = -1;
     if (u->task_x < 0 && u->timer++ % RETARGET_TIME == 0) {
         int32_t best = INT32_MAX;
-        for (int y = 0; y < WORLD_H; y++)
-            for (int x = 0; x < WORLD_W; x++) {
-                if (w->tiles[y * WORLD_W + x].part != 0 || !building_damaged(w, x, y)) continue;
+        int count;
+        const int32_t *list = world_buildings(w, &count);
+        for (int k = 0; k < count; k++) {
+            int x = list[k] % WORLD_W, y = list[k] / WORLD_W;
+            {
+                if (w->tiles[list[k]].part != 0 || !building_damaged(w, x, y)) continue;
                 int32_t d = dist2(u->x, u->y, x * SUB_PER_TILE + HALF_TILE, y * SUB_PER_TILE + HALF_TILE);
-                if (d < best) { best = d; u->task_x = (int8_t)x; u->task_y = (int8_t)y; }
+                if (d < best) { best = d; u->task_x = (int16_t)x; u->task_y = (int16_t)y; }
             }
+        }
     }
     if (u->task_x < 0) {
         support_shoot(w, u);
@@ -2496,7 +2524,7 @@ void combat_update(World *w) {
     if (w != last_world || w->tick != next_tick) fields_wanted = 0;
     last_world = w;
     next_tick = w->tick + 1;
-    if (w->flow_dirty && (w->tick % 10) == 0) flow_update(w);
+    if (w->flow_dirty && (w->tick % 30) == 0) flow_update(w);
 
     if (!w->sector.captured && --w->wave_timer <= 0) spawn_wave(w);
     check_capture(w);

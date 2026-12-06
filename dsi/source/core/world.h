@@ -4,18 +4,21 @@
  * Plays the role of mindustry.core.World, mindustry.world.Tile and the
  * update() logic of the Building classes (Conveyor, Router, Drill, CoreBlock)
  * of https://github.com/Anuken/Mindustry (GPLv3), rewritten in plain C with
- * no dynamic allocation so it fits the DSi (16 MB RAM, no FPU).
+ * no FPU; the big scratch tables are allocated once (the DSi has 16 MB).
  *
  * This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.
  */
 #ifndef MDSI_WORLD_H
 #define MDSI_WORLD_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include "content.h"
 
-#define WORLD_W 64
-#define WORLD_H 64
+/* the original sector maps' size: 200 to 256 tiles a side (tile
+ * coordinates need int16_t; indices, int32_t) */
+#define WORLD_W 256
+#define WORLD_H 256
 
 /* Directions use Mindustry's rotation order: 0 right, 1 up, 2 left, 3 down.
  * Screen y grows downwards, so "up" is -y. */
@@ -62,7 +65,7 @@ typedef struct {
 #define PLAN_ROT      3
 #define PLAN_BREAKING 4
 #define PLAN_STUCK    8      /* it could not go on last time (BuildPlan.stuck) */
-typedef struct { int8_t x, y; uint8_t block, flags, config; } BuildPlan;
+typedef struct { int16_t x, y; uint8_t block, flags, config, pad; } BuildPlan;
 #define MAX_BULLETS 128
 
 typedef struct {
@@ -77,12 +80,12 @@ typedef struct {
     uint8_t gun;          /* which gun fires next */
     uint8_t retarget;     /* ticks until the next target search */
     uint8_t burst;        /* flare: shots left in the current salvo */
-    int8_t target_x, target_y; /* targeted building tile, -1 = none */
+    int16_t target_x, target_y; /* targeted building tile, -1 = none */
     int8_t target_unit;   /* targeted unit index, -1 = none */
     uint8_t burst_timer;
     uint8_t reload2, gun2;/* the second weapon */
     uint8_t item, amount; /* items carried (mono) */
-    int8_t task_x, task_y;/* tile mined, block rebuilt or healed; -1 = none */
+    int16_t task_x, task_y;/* tile mined, block rebuilt or healed; -1 = none */
     uint8_t state;        /* miner: 1 = taking its items to the core */
     uint8_t stuck;        /* ticks without moving (ground units) */
     uint16_t timer;       /* mining x10, building progress */
@@ -96,9 +99,10 @@ _Static_assert(MAX_UNITS <= 96, "Bullet.hit has 96 bits");
 typedef struct {
     int32_t x, y, vx, vy; /* sub, sub per tick */
     uint8_t alive, type, team, life;
-    int8_t aim_x, aim_y;  /* tile it was aimed at (to hit underBullets blocks) */
+    int16_t aim_x, aim_y; /* tile it was aimed at (to hit underBullets blocks) */
     uint8_t pierced;      /* units gone through so far */
-    uint8_t pad;
+    uint8_t pad;          /* a mass driver's bolt: its shot + 1 */
+    uint8_t spare[2];
     uint32_t hit[3];      /* piercing bullets: units already hit (bit = index) */
 } Bullet;
 
@@ -138,7 +142,7 @@ _Static_assert(ITEM_COUNT <= ITEM_SLOTS && BLOCK_COUNT <= BLOCK_SLOTS, "raise IT
 #define SHOT_NO_BULLET 0xff
 typedef struct {
     uint8_t used, bullet;
-    int8_t fx, fy, tx, ty;   /* origins of the shooter and the target */
+    int16_t fx, fy, tx, ty;  /* origins of the shooter and the target */
     uint8_t arrive, pad;
     uint8_t items[ITEM_SLOTS];
 } DriverShot;
@@ -164,8 +168,7 @@ typedef struct {
     uint8_t captured;     /* this sector is captured: no more waves */
     uint8_t done;         /* bit mask of the captured sectors (SectorComplete) */
     uint8_t spawn_count;  /* enemy spawns, 1 to MAX_SPAWNS */
-    int8_t spawn_x[MAX_SPAWNS - 1], spawn_y[MAX_SPAWNS - 1];   /* the 2nd to 4th */
-    uint8_t pad[2];
+    int16_t spawn_x[MAX_SPAWNS - 1], spawn_y[MAX_SPAWNS - 1];   /* the 2nd to 4th */
 } SectorState;
 
 typedef struct {
@@ -187,7 +190,7 @@ typedef struct {
 
     /* the player's ship (units[PLAYER_UNIT]) */
     int32_t goal_x, goal_y;   /* where it flies, sub */
-    int8_t mine_x, mine_y;    /* ore tile being mined, -1 = none */
+    int16_t mine_x, mine_y;   /* ore tile being mined, -1 = none */
     uint8_t stack_item;       /* items carried (ItemId) and how many */
     uint8_t stack_amount;
     uint16_t mine_timer;      /* x10 */
@@ -210,7 +213,7 @@ typedef struct {
     uint8_t liquids_unlocked[8];
     /* blocks of ours that were destroyed: the poly builds them again
      * (TeamData.plans), the oldest first */
-    struct { int8_t x, y; uint8_t block, rot; } rebuild[MAX_REBUILD];
+    struct { int16_t x, y; uint8_t block, rot, pad[2]; } rebuild[MAX_REBUILD];
     uint8_t rebuild_count;
     /* the ship's build plans (BuilderComp.plans), the next one first */
     BuildPlan plans[MAX_PLANS];
@@ -219,14 +222,28 @@ typedef struct {
     DriverShot shots[MAX_DRIVER_SHOTS];
     /* the campaign (zero in a free game and in old saves) */
     SectorState sector;
-    /* zero in old saves: room for later additions without a new layout */
-    uint8_t reserved[2040 - sizeof(BuildPlan) * MAX_PLANS - 1 - sizeof(DriverShot) * MAX_DRIVER_SHOTS -
-                     sizeof(SectorState)];
+    /* the map's size: the rest of the world is rock (0: all of it) */
+    uint16_t map_w, map_h;
+    /* zero for now: room for later additions without a new layout */
+    uint8_t reserved[256];
 } World;
 
 void world_generate(World *w, uint32_t seed);
 
+/* The buildings' origin tiles (indices, in map order), instead of looking
+ * through the whole map. Call world_blocks_changed() after putting a block
+ * on the map or taking one away by hand. */
+const int32_t *world_buildings(World *w, int *count);
+void world_blocks_changed(void);
+
+/* *p = a zeroed table of `bytes`, the first time (aborts with no memory) */
+void world_table(void **p, size_t bytes);
+
 Tile *world_tile(World *w, int x, int y);   /* NULL when out of bounds */
+
+/* The map's size (a sector map can be smaller than the world) */
+static inline int world_map_w(const World *w) { return w->map_w ? w->map_w : WORLD_W; }
+static inline int world_map_h(const World *w) { return w->map_h ? w->map_h : WORLD_H; }
 
 /* Origin (top-left) tile of the block covering (x,y). */
 void world_origin(const World *w, int x, int y, int *ox, int *oy);

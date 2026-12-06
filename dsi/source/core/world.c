@@ -24,7 +24,17 @@
 #include "combat.h"
 #include "trig.h"
 
+#include <stdlib.h>
 #include <string.h>
+
+/* The big scratch tables (over a 256x256 map) are allocated the first
+ * time they are needed: as static data they would not fit in the DS's
+ * RAM beside the rest of the game. */
+void world_table(void **p, size_t bytes) {
+    if (*p) return;
+    *p = calloc(1, bytes);
+    if (!*p) abort();   /* out of memory: nothing sensible to do */
+}
 
 const int8_t dir_dx[4] = { 1, 0, -1, 0 };
 const int8_t dir_dy[4] = { 0, -1, 0, 1 };
@@ -391,6 +401,7 @@ static void core_upgrade(World *w, BlockId block, int x, int y) {
     for (int dy = 0; dy < cs; dy++)
         for (int dx = 0; dx < cs; dx++) {
             Tile *t = world_tile(w, cx0 + dx, cy0 + dy);
+            world_blocks_changed();
             t->block = BLOCK_AIR;
             t->part = 0;
             t->health = 0;
@@ -402,6 +413,7 @@ static void core_upgrade(World *w, BlockId block, int x, int y) {
             t->block = (uint8_t)block;
             t->part = (uint8_t)(dy * size + dx);
         }
+    world_blocks_changed();
     world_tile(w, x, y)->health = block_defs[block].health;
     uint32_t cap = world_core_capacity(w);
     for (int i = 0; i < WORLD_W * WORLD_H; i++) {
@@ -548,6 +560,7 @@ static BuildResult place(World *w, BlockId block, int x, int y, int rot, int pay
             t->block = (uint8_t)block;
             t->part = (uint8_t)(dy * size + dx);
         }
+    world_blocks_changed();
     Tile *o = world_tile(w, x, y);
     o->health = block_defs[block].health;
     if (block_defs[block].rotatable) o->rot = (uint8_t)(rot & 3);
@@ -605,6 +618,7 @@ static void clear_block(World *w, int x, int y) {
             Tile *p = world_tile(w, ox + dx, oy + dy);
             clear_state(p);
             p->block = BLOCK_AIR;
+            world_blocks_changed();
             p->part = 0;
             p->health = 0;
         }
@@ -650,6 +664,7 @@ static void make_site(World *w, int block, int x, int y, int rot, int config, ui
             Tile *t = world_tile(w, x + dx, y + dy);
             clear_state(t);
             t->block = (uint8_t)(BLOCK_CONSTRUCT1 + size - 1);
+            world_blocks_changed();
             t->part = (uint8_t)(dy * size + dx);
             t->flags = 0;
             t->health = 0;
@@ -717,8 +732,8 @@ BuildResult world_can_plan(const World *w, BlockId block, int x, int y) {
 static void plan_add(World *w, int replace, int x, int y, int block, int flags, int config) {
     if (replace >= 0) plan_delete(w, replace);
     BuildPlan *p = &w->plans[w->plan_count++];
-    p->x = (int8_t)x;
-    p->y = (int8_t)y;
+    p->x = (int16_t)x;
+    p->y = (int16_t)y;
     p->block = (uint8_t)block;
     p->flags = (uint8_t)flags;
     p->config = (uint8_t)config;
@@ -1004,8 +1019,8 @@ void world_destroy_block(World *w, int x, int y) {
             memmove(&w->rebuild[0], &w->rebuild[1], (MAX_REBUILD - 1) * sizeof(w->rebuild[0]));
             w->rebuild_count = MAX_REBUILD - 1;
         }
-        w->rebuild[w->rebuild_count].x = (int8_t)ox;
-        w->rebuild[w->rebuild_count].y = (int8_t)oy;
+        w->rebuild[w->rebuild_count].x = (int16_t)ox;
+        w->rebuild[w->rebuild_count].y = (int16_t)oy;
         w->rebuild[w->rebuild_count].block = (uint8_t)lost;
         w->rebuild[w->rebuild_count].rot = (uint8_t)(block_defs[lost].rotatable ? o->rot & 3 : 0);
         w->rebuild_count++;
@@ -1470,7 +1485,7 @@ static Tile *driver_at(World *w, int x, int y) {
 
 static int driver_in_range(int x, int y, int tx, int ty) {
     int32_t dx = (tx - x) * SUB_PER_TILE, dy = (ty - y) * SUB_PER_TILE;
-    return dx * dx + dy * dy <= (int32_t)DRIVER_RANGE * DRIVER_RANGE;
+    return dist2_sat(dx, dy) <= (int32_t)DRIVER_RANGE * DRIVER_RANGE;
 }
 
 static uint16_t *driver_items(World *w, const Tile *o) {
@@ -1484,11 +1499,16 @@ static int driver_total(World *w, const Tile *o) {
     return n;
 }
 
+/* A mass driver keeps other drivers' positions relative to its own, one
+ * byte each: d + 128 (never 0, so 0 = none; the range is under 128 tiles) */
+#define REL(d) ((uint8_t)((d) + 128))
+_Static_assert(DRIVER_RANGE < 127 * SUB_PER_TILE, "a driver's link does not fit in a byte");
+
 /* MassDriverBuild.linkValid() */
 static int driver_link(World *w, const Tile *o, int x, int y, int *lx, int *ly) {
     if (!o->slot_item[0]) return 0;
-    *lx = o->slot_item[0] - 1;
-    *ly = o->slot_item[1];
+    *lx = x + o->slot_item[0] - 128;
+    *ly = y + o->slot_item[1] - 128;
     return driver_at(w, *lx, *ly) && (*lx != x || *ly != y) && driver_in_range(x, y, *lx, *ly);
 }
 
@@ -1499,13 +1519,13 @@ int world_driver_configure(World *w, int x, int y, int tx, int ty) {
     world_origin(w, x, y, &ox, &oy);
     world_origin(w, tx, ty, &px, &py);
     Tile *o = world_tile(w, ox, oy);
-    if ((ox == px && oy == py) || (o->slot_item[0] == px + 1 && o->slot_item[1] == py)) {
+    if ((ox == px && oy == py) || (o->slot_item[0] == REL(px - ox) && o->slot_item[1] == REL(py - oy))) {
         o->slot_item[0] = o->slot_item[1] = 0;
         return 0;
     }
     if (!driver_in_range(ox, oy, px, py)) return -1;
-    o->slot_item[0] = (uint8_t)(px + 1);
-    o->slot_item[1] = (uint8_t)py;
+    o->slot_item[0] = REL(px - ox);
+    o->slot_item[1] = REL(py - oy);
     return 1;
 }
 
@@ -1994,13 +2014,13 @@ static int power_use(World *w, int x, int y, int amount);
  * out every BOOST_SCAN ticks; force projectors are listed at the same time */
 #define BOOST_SCAN 30
 #define MAX_SHIELDS 16
-static uint8_t boost_map[WORLD_W * WORLD_H];
-static int16_t shields[MAX_SHIELDS];
+static uint8_t *boost_map;        /* [WORLD_W * WORLD_H], made by scan_projectors */
+static int32_t shields[MAX_SHIELDS];
 static int shield_count;
 
 int world_boost(const World *w, int x, int y) {
     (void)w;
-    if (x < 0 || y < 0 || x >= WORLD_W || y >= WORLD_H) return 100;
+    if (x < 0 || y < 0 || x >= WORLD_W || y >= WORLD_H || !boost_map) return 100;
     return 100 + boost_map[y * WORLD_W + x];
 }
 
@@ -2202,7 +2222,8 @@ static int driver_near(uint16_t a, uint16_t b) {
     return diff <= DRIVER_NEAR && diff >= -DRIVER_NEAR;
 }
 
-/* waitingShooters (the first two): slot_item[2 + k] = x + 1, slot_time[2 + k] = y */
+/* waitingShooters (the first two) of the driver o at (ox, oy):
+ * slot_item[2 + k] = REL(x - ox), slot_time[2 + k] = REL(y - oy) */
 static void driver_unqueue(Tile *o, int k) {
     if (k == 0) { o->slot_item[2] = o->slot_item[3]; o->slot_time[2] = o->slot_time[3]; }
     o->slot_item[3] = 0;
@@ -2210,17 +2231,17 @@ static void driver_unqueue(Tile *o, int k) {
     if (!o->slot_item[2]) o->slot_time[2] = 0;
 }
 
-static void driver_unqueue_at(Tile *o, int x, int y) {
+static void driver_unqueue_at(Tile *o, int ox, int oy, int x, int y) {
     for (int k = 1; k >= 0; k--)
-        if (o->slot_item[2 + k] == x + 1 && o->slot_time[2 + k] == y) driver_unqueue(o, k);
+        if (o->slot_item[2 + k] == REL(x - ox) && o->slot_time[2 + k] == REL(y - oy)) driver_unqueue(o, k);
 }
 
-static void driver_queue(Tile *o, int x, int y) {
+static void driver_queue(Tile *o, int ox, int oy, int x, int y) {
     for (int k = 0; k < 2; k++) {
-        if (o->slot_item[2 + k] == x + 1 && o->slot_time[2 + k] == y) return;
+        if (o->slot_item[2 + k] == REL(x - ox) && o->slot_time[2 + k] == REL(y - oy)) return;
         if (!o->slot_item[2 + k]) {
-            o->slot_item[2 + k] = (uint8_t)(x + 1);
-            o->slot_time[2 + k] = (uint8_t)y;
+            o->slot_item[2 + k] = REL(x - ox);
+            o->slot_time[2 + k] = REL(y - oy);
             return;
         }
     }
@@ -2229,7 +2250,7 @@ static void driver_queue(Tile *o, int x, int y) {
 /* MassDriverBuild.shooterValid() */
 static int driver_shooter_valid(World *w, int x, int y, int sx, int sy) {
     Tile *s = driver_at(w, sx, sy);
-    return s && s->slot_item[0] == x + 1 && s->slot_item[1] == y && driver_sat(w, sx, sy) > 0 &&
+    return s && s->slot_item[0] == REL(x - sx) && s->slot_item[1] == REL(y - sy) && driver_sat(w, sx, sy) > 0 &&
            driver_in_range(x, y, sx, sy);
 }
 
@@ -2261,7 +2282,7 @@ static void driver_fire(World *w, Tile *o, int x, int y, int lx, int ly) {
     DriverShot *s = &w->shots[slot];
     memset(s, 0, sizeof(*s));
     s->used = 1;
-    s->fx = (int8_t)x; s->fy = (int8_t)y; s->tx = (int8_t)lx; s->ty = (int8_t)ly;
+    s->fx = (int16_t)x; s->fy = (int16_t)y; s->tx = (int16_t)lx; s->ty = (int16_t)ly;
     uint16_t *items = driver_items(w, o);
     int total = 0;
     for (int i = 1; i < ITEM_COUNT; i++) {
@@ -2272,7 +2293,7 @@ static void driver_fire(World *w, Tile *o, int x, int y, int lx, int ly) {
     }
     int32_t cx = x * SUB_PER_TILE + 3 * SUB_PER_TILE / 2, cy = y * SUB_PER_TILE + 3 * SUB_PER_TILE / 2;
     int32_t dx = (lx - x) * SUB_PER_TILE, dy = (ly - y) * SUB_PER_TILE;
-    int32_t len = isqrt((uint32_t)(dx * dx + dy * dy));
+    int32_t len = ilen(dx, dy);
     if (len < 1) len = 1;
     /* timeToArrive = min(bulletLifetime, dst / bulletSpeed) */
     int arrive = len / DRIVER_BOLT_SPEED;
@@ -2309,7 +2330,8 @@ static void driver_update(World *w, Tile *o, int x, int y) {
         while (acc >= 100 && o->progress) { o->progress--; acc -= 100; }
         o->rot = (uint8_t)(o->progress ? acc : 0);
     }
-    if (o->slot_item[2] && !driver_shooter_valid(w, x, y, o->slot_item[2] - 1, o->slot_time[2])) driver_unqueue(o, 0);
+    if (o->slot_item[2] && !driver_shooter_valid(w, x, y, x + o->slot_item[2] - 128, y + o->slot_time[2] - 128))
+        driver_unqueue(o, 0);
     int space = DRIVER_CAPACITY - driver_total(w, o);
     if (o->aux == DRIVER_IDLE) {
         if (o->slot_item[2] && space >= DRIVER_MIN) o->aux = DRIVER_ACCEPTING;
@@ -2321,16 +2343,16 @@ static void driver_update(World *w, Tile *o, int x, int y) {
     space = DRIVER_CAPACITY - driver_total(w, o);
     if (o->aux == DRIVER_ACCEPTING) {
         if (!o->slot_item[2] || space < DRIVER_MIN) { o->aux = DRIVER_IDLE; return; }
-        o->liquid_amount = driver_turn(o->liquid_amount, driver_angle(x, y, o->slot_item[2] - 1, o->slot_time[2]), speed);
+        o->liquid_amount = driver_turn(o->liquid_amount, driver_angle(x, y, x + o->slot_item[2] - 128, y + o->slot_time[2] - 128), speed);
     } else if (o->aux == DRIVER_SHOOTING) {
         if (!has_link || (o->slot_item[2] && space >= DRIVER_MIN)) { o->aux = DRIVER_IDLE; return; }
         Tile *l = driver_at(w, lx, ly);
         uint16_t target = driver_angle(x, y, lx, ly);
         if (DRIVER_CAPACITY - space >= DRIVER_MIN && DRIVER_CAPACITY - driver_total(w, l) >= DRIVER_MIN) {
-            driver_queue(l, x, y);
+            driver_queue(l, lx, ly, x, y);
             if (!o->progress) {
                 o->liquid_amount = driver_turn(o->liquid_amount, target, speed);
-                if (l->slot_item[2] == x + 1 && l->slot_time[2] == y && l->aux == DRIVER_ACCEPTING &&
+                if (l->slot_item[2] == REL(x - lx) && l->slot_time[2] == REL(y - ly) && l->aux == DRIVER_ACCEPTING &&
                     driver_near(o->liquid_amount, target) && driver_near(l->liquid_amount, (uint16_t)(target + 32768))) {
                     driver_fire(w, o, x, y, lx, ly);
                     o->aux = DRIVER_IDLE;
@@ -2355,9 +2377,9 @@ static void shots_update(World *w) {
                 int32_t half = 3 * SUB_PER_TILE / 2;
                 int32_t fx = s->fx * SUB_PER_TILE + half, fy = s->fy * SUB_PER_TILE + half;
                 int32_t tx = s->tx * SUB_PER_TILE + half, ty = s->ty * SUB_PER_TILE + half;
-                int32_t base = isqrt((uint32_t)((tx - fx) * (tx - fx) + (ty - fy) * (ty - fy)));
-                int32_t d1 = isqrt((uint32_t)((b->x - fx) * (b->x - fx) + (b->y - fy) * (b->y - fy)));
-                int32_t d2 = isqrt((uint32_t)((b->x - tx) * (b->x - tx) + (b->y - ty) * (b->y - ty)));
+                int32_t base = ilen(tx - fx, ty - fy);
+                int32_t d1 = ilen(b->x - fx, b->y - fy);
+                int32_t d2 = ilen(b->x - tx, b->y - ty);
                 int32_t off = d1 + d2 - base;
                 if (d1 > base || (off < WU(4) && off > -WU(4) && d2 <= DRIVER_HIT_DST)) {
                     uint16_t *items = driver_items(w, to);
@@ -2378,7 +2400,7 @@ static void shots_update(World *w) {
         if (s->arrive && --s->arrive == 0) {
             Tile *to = driver_at(w, s->tx, s->ty);
             if (to) {
-                driver_unqueue_at(to, s->fx, s->fy);
+                driver_unqueue_at(to, s->tx, s->ty, s->fx, s->fy);
                 to->aux = DRIVER_IDLE;
             }
         }
@@ -2389,7 +2411,7 @@ static void shots_update(World *w) {
 /* ---- power ---- */
 
 /* union-find over origin tiles, used only while rebuilding the graphs */
-static int16_t uf_parent[WORLD_W * WORLD_H];
+static int32_t *uf_parent;   /* [WORLD_W * WORLD_H] */
 
 static int uf_find(int i) {
     while (uf_parent[i] != i) {
@@ -2402,7 +2424,7 @@ static int uf_find(int i) {
 static void uf_union(int a, int b) {
     a = uf_find(a);
     b = uf_find(b);
-    if (a != b) uf_parent[a > b ? a : b] = (int16_t)(a < b ? a : b);
+    if (a != b) uf_parent[a > b ? a : b] = a < b ? a : b;
 }
 
 static int origin_index(World *w, int x, int y) {
@@ -2425,7 +2447,8 @@ static int node_reaches(int nx, int ny, int nsize, int range, int ox, int oy, in
  * node links to the closest NODE_MAX_LINKS power buildings in laser range
  * (the original links them when the node is placed). */
 static void power_rebuild(World *w) {
-    for (int i = 0; i < WORLD_W * WORLD_H; i++) uf_parent[i] = (int16_t)i;
+    world_table((void **)&uf_parent, WORLD_W * WORLD_H * sizeof(*uf_parent));
+    for (int i = 0; i < WORLD_W * WORLD_H; i++) uf_parent[i] = i;
     for (int y = 0; y < WORLD_H; y++)
         for (int x = 0; x < WORLD_W; x++) {
             Tile *t = &w->tiles[y * WORLD_W + x];
@@ -2453,8 +2476,9 @@ static void power_rebuild(World *w) {
                     }
         }
     /* number the graphs */
-    static uint8_t root_id[WORLD_W * WORLD_H];
-    memset(root_id, 0, sizeof(root_id));
+    static uint8_t *root_id;
+    world_table((void **)&root_id, WORLD_W * WORLD_H);
+    memset(root_id, 0, WORLD_W * WORLD_H);
     int next = 1;
     for (int i = 0; i < WORLD_W * WORLD_H; i++) {
         Tile *t = &w->tiles[i];
@@ -2542,14 +2566,14 @@ int world_smelter_working(const World *w, int x, int y) {
 /* Batteries of this tick (origin indices), and per graph what they hold
  * and can hold (hundredths) */
 #define MAX_BATTERIES 128
-static int16_t battery_at[MAX_BATTERIES];
+static int32_t battery_at[MAX_BATTERIES];
 static int battery_count;
 static uint64_t battery_stored[MAX_POWER_GRAPHS + 1], battery_cap[MAX_POWER_GRAPHS + 1];
 
 static void battery_update(World *w, Tile *t, int x, int y) {
     int g = graph_of(w, x, y);
     if (!g || battery_count >= MAX_BATTERIES) return;
-    battery_at[battery_count++] = (int16_t)(y * WORLD_W + x);
+    battery_at[battery_count++] = y * WORLD_W + x;
     /* timer: whole units; aux: the hundredths (or a generator's 0.12 per
      * tick would never get in) */
     battery_stored[g] += (uint64_t)t->timer * 100 + t->aux % 100;
@@ -2558,7 +2582,7 @@ static void battery_update(World *w, Tile *t, int x, int y) {
 
 /* PowerDiode: the diodes of this tick (tile indices) */
 #define MAX_DIODES 32
-static int16_t diode_at[MAX_DIODES];
+static int32_t diode_at[MAX_DIODES];
 static int diode_count;
 
 static int graph_at(World *w, int x, int y) {
@@ -2785,13 +2809,49 @@ int world_shield_at(int i, int *x, int *y) {
 }
 
 /* the overdrive boost of every tile and the list of force projectors */
-static void scan_projectors(World *w) {
-    memset(boost_map, 0, sizeof(boost_map));
-    shield_count = 0;
+/* The buildings (origin tiles, in map order): world_update and the units'
+ * searches go through them instead of the 65536 tiles of the map. Made
+ * again when a block is placed or removed (world_blocks_changed) or when
+ * the world is another one (a new game, a loaded save). */
+static int32_t *blist;          /* [WORLD_W * WORLD_H] */
+static int bcount, blist_dirty = 1;
+static const World *blist_world;
+static uint32_t blist_tick;     /* the tick it is valid for */
+
+void world_blocks_changed(void) { blist_dirty = 1; }
+
+/* 1 if the list was made again */
+static int blist_refresh(World *w) {
+    if (!blist_dirty && blist_world == w && blist_tick == w->tick) return 0;
+    world_table((void **)&blist, WORLD_W * WORLD_H * sizeof(*blist));
+    bcount = 0;
     for (int i = 0; i < WORLD_W * WORLD_H; i++) {
+        const Tile *t = &w->tiles[i];
+        if (t->part == 0 && t->block != BLOCK_AIR && t->block != BLOCK_ROCK && t->block != BLOCK_SPAWN) blist[bcount++] = i;
+    }
+    blist_dirty = 0;
+    blist_world = w;
+    blist_tick = w->tick;
+    return 1;
+}
+
+const int32_t *world_buildings(World *w, int *count) {
+    blist_refresh(w);
+    *count = bcount;
+    return blist;
+}
+
+static void scan_projectors(World *w) {
+    static int boosted;   /* some tile has a boost */
+    world_table((void **)&boost_map, WORLD_W * WORLD_H);
+    if (boosted) memset(boost_map, 0, WORLD_W * WORLD_H);
+    boosted = 0;
+    shield_count = 0;
+    for (int k = 0; k < bcount; k++) {
+        int i = blist[k];
         Tile *t = &w->tiles[i];
         if (t->part != 0) continue;
-        if (t->block == BLOCK_FORCE_PROJECTOR && shield_count < MAX_SHIELDS) shields[shield_count++] = (int16_t)i;
+        if (t->block == BLOCK_FORCE_PROJECTOR && shield_count < MAX_SHIELDS) shields[shield_count++] = (int32_t)i;
         if ((t->block != BLOCK_OVERDRIVE_PROJECTOR && t->block != BLOCK_OVERDRIVE_DOME) || !t->aux) continue;
         int x = i % WORLD_W, y = i / WORLD_W, dome = t->block == BLOCK_OVERDRIVE_DOME;
         int extra = dome ? (DOME_BOOST - 100) * t->aux / 100
@@ -2807,6 +2867,7 @@ static void scan_projectors(World *w) {
                 if ((int64_t)dx * dx + (int64_t)dy * dy > (int64_t)r * r) continue;
                 uint8_t *b = &boost_map[ty * WORLD_W + tx];
                 if (extra > *b) *b = (uint8_t)extra;
+                boosted = 1;
             }
     }
 }
@@ -3246,16 +3307,18 @@ void world_update(World *w) {
     if (w->game_over) return;
     world_sync_unlocks(w);   /* items given by other ways (refunds, the ship) */
     if (w->power_dirty) power_rebuild(w);
-    if (w->tick % BOOST_SCAN == 0 || !shield_count) scan_projectors(w);
+    int fresh = blist_refresh(w);
+    if (w->tick % BOOST_SCAN == 0 || fresh) scan_projectors(w);
     memset(power_made, 0, sizeof(power_made));
     memset(power_needed, 0, sizeof(power_needed));
     memset(battery_stored, 0, sizeof(battery_stored));
     memset(battery_cap, 0, sizeof(battery_cap));
     battery_count = 0;
     diode_count = 0;
-    for (int y = 0; y < WORLD_H; y++)
-        for (int x = 0; x < WORLD_W; x++) {
-            Tile *t = &w->tiles[y * WORLD_W + x];
+    for (int k = 0; k < bcount; k++) {
+        int i = blist[k], x = i % WORLD_W, y = i / WORLD_W;
+        {
+            Tile *t = &w->tiles[i];
             switch (t->block) {
                 case BLOCK_CONVEYOR:
                 case BLOCK_ARMORED_CONVEYOR:
@@ -3267,7 +3330,7 @@ void world_update(World *w) {
                 case BLOCK_IMPACT_REACTOR: if (t->part == 0) impact_update(w, t, x, y); break;
                 case BLOCK_REPAIR_POINT:
                 case BLOCK_REPAIR_TURRET: if (t->part == 0) repair_block_update(w, t, x, y); break;
-                case BLOCK_DIODE: if (diode_count < MAX_DIODES) diode_at[diode_count++] = (int16_t)(y * WORLD_W + x); break;
+                case BLOCK_DIODE: if (diode_count < MAX_DIODES) diode_at[diode_count++] = y * WORLD_W + x; break;
                 case BLOCK_UNLOADER: unloader_update(w, t, x, y); break;
                 case BLOCK_SHOCK_MINE: shock_mine_update(w, t, x, y); break;
                 case BLOCK_INCINERATOR: power_use(w, x, y, block_power_use(t->block)); break;
@@ -3339,9 +3402,11 @@ void world_update(World *w) {
                     break;
             }
         }
+    }
     power_settle(w);
     combat_update(w);
     shots_update(w);
     builders_update(w);
     w->tick++;
+    if (blist_tick == w->tick - 1) blist_tick = w->tick;   /* still valid */
 }

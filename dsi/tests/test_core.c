@@ -414,237 +414,6 @@ static void test_core_capacity(void) {
     CHECK(world_tile(&w, 8, 10)->item == ITEM_SAND);
 }
 
-/* the layouts of save versions 7, 8 and 9 (see save.c) */
-#define V9_UNITS   48
-#define V9_BULLETS 96
-typedef struct {
-    int32_t x, y;
-    int16_t vx, vy, health, shield;
-    uint8_t alive, team, type, angle, reload, gun, retarget, burst;
-    int8_t target_x, target_y, target_unit;
-    uint8_t burst_timer;
-} UnitV9;
-typedef struct {
-    int32_t x, y, vx, vy;
-    uint8_t alive, type, team, life;
-    int8_t aim_x, aim_y;
-    uint8_t pad[2];
-    uint32_t hit_lo, hit_hi;
-} BulletV9;
-#define V7_ITEMS  7
-#define V7_BLOCKS 21
-#define V8_ITEMS  12
-#define V8_BLOCKS 37
-typedef struct {
-    uint8_t floor, ore, block, part, rot, item, progress, aux;
-    uint16_t timer, health;
-    uint8_t slot_item[4], slot_time[4];
-} TileV8;
-typedef struct {
-    TileV8 tiles[WORLD_W * WORLD_H];
-    uint32_t core_items[V8_ITEMS];
-    int core_x, core_y;
-    uint32_t tick;
-    UnitV9 units[V9_UNITS];
-    BulletV9 bullets[V9_BULLETS];
-    uint16_t flow[WORLD_W * WORLD_H];
-    uint8_t flow_dirty, game_over;
-    int spawn_x, spawn_y, wave;
-    int32_t wave_timer;
-    uint32_t rng;
-    int32_t goal_x, goal_y;
-    int8_t mine_x, mine_y;
-    uint8_t stack_item, stack_amount;
-    uint16_t mine_timer, respawn_timer;
-    BridgeBuffer bridges[MAX_BRIDGES];
-    uint8_t power_graph[WORLD_W * WORLD_H];
-    uint8_t power_sat[MAX_POWER_GRAPHS + 1];
-    uint8_t power_dirty;
-    uint8_t unlocked[V8_BLOCKS];
-    uint16_t research_done[V8_BLOCKS][V8_ITEMS];
-    uint8_t items_unlocked[V8_ITEMS];
-} WorldV8;
-typedef struct {
-    int32_t x, y, vx, vy;
-    uint8_t alive, type, team, life;
-    int8_t aim_x, aim_y;
-} BulletV7;
-typedef struct {
-    TileV8 tiles[WORLD_W * WORLD_H];
-    uint32_t core_items[V7_ITEMS];
-    int core_x, core_y;
-    uint32_t tick;
-    UnitV9 units[V9_UNITS];
-    BulletV7 bullets[V9_BULLETS];
-    uint16_t flow[WORLD_W * WORLD_H];
-    uint8_t flow_dirty, game_over;
-    int spawn_x, spawn_y, wave;
-    int32_t wave_timer;
-    uint32_t rng;
-    int32_t goal_x, goal_y;
-    int8_t mine_x, mine_y;
-    uint8_t stack_item, stack_amount;
-    uint16_t mine_timer, respawn_timer;
-    BridgeBuffer bridges[MAX_BRIDGES];
-    uint8_t power_graph[WORLD_W * WORLD_H];
-    uint8_t power_sat[MAX_POWER_GRAPHS + 1];
-    uint8_t power_dirty;
-    uint8_t unlocked[V7_BLOCKS];
-    uint16_t research_done[V7_BLOCKS][V7_ITEMS];
-    uint8_t items_unlocked[V7_ITEMS];
-} WorldV7;
-
-typedef struct {
-    Tile tiles[WORLD_W * WORLD_H];
-    uint32_t core_items[ITEM_SLOTS];
-    int core_x, core_y;
-    uint32_t tick;
-    UnitV9 units[V9_UNITS];
-    BulletV9 bullets[V9_BULLETS];
-    uint16_t flow[WORLD_W * WORLD_H];
-    uint8_t flow_dirty, game_over;
-    int spawn_x, spawn_y, wave;
-    int32_t wave_timer;
-    uint32_t rng;
-    int32_t goal_x, goal_y;
-    int8_t mine_x, mine_y;
-    uint8_t stack_item, stack_amount;
-    uint16_t mine_timer, respawn_timer;
-    BridgeBuffer bridges[MAX_BRIDGES];
-    uint8_t power_graph[WORLD_W * WORLD_H];
-    uint8_t power_sat[MAX_POWER_GRAPHS + 1];
-    uint8_t power_dirty;
-    uint8_t unlocked[BLOCK_SLOTS];
-    uint16_t research_done[BLOCK_SLOTS][ITEM_SLOTS];
-    uint8_t items_unlocked[ITEM_SLOTS];
-    StorageBuffer storages[MAX_STORAGE];
-    uint8_t liquids_unlocked[8];
-    uint8_t reserved[2040];
-} WorldV9;
-
-static void units_v9(const World *s, UnitV9 *out) {
-    for (int i = 0; i < V9_UNITS; i++) {
-        const Unit *u = &s->units[i];
-        out[i] = (UnitV9){ u->x, u->y, u->vx, u->vy, u->health, u->shield, u->alive, u->team, u->type, u->angle,
-                           u->reload, u->gun, u->retarget, u->burst, u->target_x, u->target_y, u->target_unit,
-                           u->burst_timer };
-    }
-}
-
-static void bullets_v9(const World *s, BulletV9 *out) {
-    for (int i = 0; i < V9_BULLETS; i++) {
-        const Bullet *b = &s->bullets[i];
-        out[i] = (BulletV9){ b->x, b->y, b->vx, b->vy, b->alive, b->type, b->team, b->life, b->aim_x, b->aim_y,
-                             { 0, 0 }, b->hit[0], b->hit[1] };
-    }
-}
-
-/* what a world becomes after a trip through the version 9 layout */
-static void as_v9(World *s) {
-    static UnitV9 u[V9_UNITS];
-    units_v9(s, u);
-    for (int i = 0; i < MAX_UNITS; i++) {
-        if (i < V9_UNITS) save_unit_from_v9(&s->units[i], &u[i]);
-        else { memset(&s->units[i], 0, sizeof(Unit)); s->units[i].task_x = s->units[i].task_y = -1; }
-    }
-    for (int i = 0; i < MAX_BULLETS; i++) {
-        Bullet *b = &s->bullets[i];
-        if (i >= V9_BULLETS) { memset(b, 0, sizeof(*b)); continue; }
-        b->pierced = b->pad = 0;
-        b->hit[2] = 0;
-    }
-    memset(s->rebuild, 0, sizeof(s->rebuild));
-    s->rebuild_count = 0;
-}
-
-static void to_v9(const World *s, WorldV9 *v) {
-    memset(v, 0, sizeof(*v));
-    memcpy(v->tiles, s->tiles, sizeof(v->tiles));
-    memcpy(v->core_items, s->core_items, sizeof(v->core_items));
-    v->core_x = s->core_x; v->core_y = s->core_y; v->tick = s->tick;
-    units_v9(s, v->units);
-    bullets_v9(s, v->bullets);
-    memcpy(v->flow, s->flow, sizeof(v->flow));
-    v->flow_dirty = s->flow_dirty; v->game_over = s->game_over;
-    v->spawn_x = s->spawn_x; v->spawn_y = s->spawn_y; v->wave = s->wave;
-    v->wave_timer = s->wave_timer; v->rng = s->rng;
-    v->goal_x = s->goal_x; v->goal_y = s->goal_y;
-    v->mine_x = s->mine_x; v->mine_y = s->mine_y;
-    v->stack_item = s->stack_item; v->stack_amount = s->stack_amount;
-    v->mine_timer = s->mine_timer; v->respawn_timer = s->respawn_timer;
-    memcpy(v->bridges, s->bridges, sizeof(v->bridges));
-    memcpy(v->power_graph, s->power_graph, sizeof(v->power_graph));
-    memcpy(v->power_sat, s->power_sat, sizeof(v->power_sat));
-    v->power_dirty = s->power_dirty;
-    memcpy(v->unlocked, s->unlocked, sizeof(v->unlocked));
-    memcpy(v->research_done, s->research_done, sizeof(v->research_done));
-    memcpy(v->items_unlocked, s->items_unlocked, sizeof(v->items_unlocked));
-    memcpy(v->storages, s->storages, sizeof(v->storages));
-    memcpy(v->liquids_unlocked, s->liquids_unlocked, sizeof(v->liquids_unlocked));
-}
-
-static void tiles_v8(const World *s, TileV8 *out) {
-    for (int i = 0; i < WORLD_W * WORLD_H; i++) {
-        const Tile *t = &s->tiles[i];
-        TileV8 *o = &out[i];
-        *o = (TileV8){ t->floor, t->ore, t->block, t->part, t->rot, t->item, t->progress, t->aux,
-                       t->timer, t->health, { 0 }, { 0 } };
-        memcpy(o->slot_item, t->slot_item, 4);
-        memcpy(o->slot_time, t->slot_time, 4);
-    }
-}
-
-static void to_v8(const World *s, WorldV8 *v) {
-    memset(v, 0, sizeof(*v));
-    tiles_v8(s, v->tiles);
-    memcpy(v->core_items, s->core_items, sizeof(v->core_items));
-    v->core_x = s->core_x; v->core_y = s->core_y; v->tick = s->tick;
-    units_v9(s, v->units);
-    bullets_v9(s, v->bullets);
-    memcpy(v->flow, s->flow, sizeof(v->flow));
-    v->flow_dirty = s->flow_dirty; v->game_over = s->game_over;
-    v->spawn_x = s->spawn_x; v->spawn_y = s->spawn_y; v->wave = s->wave;
-    v->wave_timer = s->wave_timer; v->rng = s->rng;
-    v->goal_x = s->goal_x; v->goal_y = s->goal_y;
-    v->mine_x = s->mine_x; v->mine_y = s->mine_y;
-    v->stack_item = s->stack_item; v->stack_amount = s->stack_amount;
-    v->mine_timer = s->mine_timer; v->respawn_timer = s->respawn_timer;
-    memcpy(v->bridges, s->bridges, sizeof(v->bridges));
-    memcpy(v->power_graph, s->power_graph, sizeof(v->power_graph));
-    memcpy(v->power_sat, s->power_sat, sizeof(v->power_sat));
-    v->power_dirty = s->power_dirty;
-    memcpy(v->unlocked, s->unlocked, V8_BLOCKS);
-    for (int b = 0; b < V8_BLOCKS; b++) memcpy(v->research_done[b], s->research_done[b], sizeof(v->research_done[b]));
-    memcpy(v->items_unlocked, s->items_unlocked, V8_ITEMS);
-}
-
-static void to_v7(const World *s, WorldV7 *v) {
-    memset(v, 0, sizeof(*v));
-    tiles_v8(s, v->tiles);
-    memcpy(v->core_items, s->core_items, sizeof(v->core_items));
-    v->core_x = s->core_x; v->core_y = s->core_y; v->tick = s->tick;
-    units_v9(s, v->units);
-    for (int i = 0; i < V9_BULLETS; i++) {
-        const Bullet *b = &s->bullets[i];
-        v->bullets[i] = (BulletV7){ b->x, b->y, b->vx, b->vy, b->alive, b->type, b->team, b->life, b->aim_x, b->aim_y };
-    }
-    memcpy(v->flow, s->flow, sizeof(v->flow));
-    v->flow_dirty = s->flow_dirty; v->game_over = s->game_over;
-    v->spawn_x = s->spawn_x; v->spawn_y = s->spawn_y; v->wave = s->wave;
-    v->wave_timer = s->wave_timer; v->rng = s->rng;
-    v->goal_x = s->goal_x; v->goal_y = s->goal_y;
-    v->mine_x = s->mine_x; v->mine_y = s->mine_y;
-    v->stack_item = s->stack_item; v->stack_amount = s->stack_amount;
-    v->mine_timer = s->mine_timer; v->respawn_timer = s->respawn_timer;
-    memcpy(v->bridges, s->bridges, sizeof(v->bridges));
-    memcpy(v->power_graph, s->power_graph, sizeof(v->power_graph));
-    memcpy(v->power_sat, s->power_sat, sizeof(v->power_sat));
-    v->power_dirty = s->power_dirty;
-    memcpy(v->unlocked, s->unlocked, V7_BLOCKS);
-    for (int b = 0; b < V7_BLOCKS; b++) memcpy(v->research_done[b], s->research_done[b], sizeof(v->research_done[b]));
-    memcpy(v->items_unlocked, s->items_unlocked, V7_ITEMS);
-}
-
 static void test_save_load(void) {
     printf("guardar y cargar\n");
     const char *path = "test_save.sav";
@@ -677,69 +446,23 @@ static void test_save_load(void) {
     CHECK(r == SAVE_CORRUPT);
     CHECK(memcmp(&loaded, &saved, sizeof(World)) == 0);
 
-    /* files of versions 4 to 9 (9: old units and bullets; 8: 12 items, 37 blocks; 7 items before,
-     * 21 blocks, 19 before version 7; 4: no research paid in parts, 4 and
-     * 5: no item nodes) still load */
-    for (int version = 4; version <= 9; version++) {
-        int old_blocks = version == 9 ? BLOCK_COUNT : version == 8 ? V8_BLOCKS : version == 7 ? V7_BLOCKS : 19;
-        int old_items = version == 9 ? ITEM_COUNT : version == 8 ? V8_ITEMS : V7_ITEMS;
-        memcpy(&saved, &w, sizeof(World));
-        /* what an old game could hold */
-        for (int i = old_items; i < ITEM_COUNT; i++) saved.core_items[i] = saved.items_unlocked[i] = 0;
-        memset(saved.unlocked + old_blocks, 0, BLOCK_COUNT - old_blocks);
-        memset(saved.research_done[old_blocks], 0, (BLOCK_COUNT - old_blocks) * sizeof(saved.research_done[0]));
-        for (int b = 0; b < BLOCK_COUNT; b++)
-            for (int i = old_items; i < ITEM_COUNT; i++) saved.research_done[b][i] = 0;
-        saved.research_done[BLOCK_ROUTER][ITEM_COPPER] = 7;
-        saved.items_unlocked[ITEM_GRAPHITE] = 1;
-        static WorldV7 v7;
-        static WorldV8 v8;
-        static WorldV9 v9;
-        to_v7(&saved, &v7);
-        to_v8(&saved, &v8);
-        to_v9(&saved, &v9);
-        uint8_t *raw = version == 9 ? (uint8_t *)&v9 : version == 8 ? (uint8_t *)&v8 : (uint8_t *)&v7;
-        size_t off = offsetof(WorldV7, unlocked),
-               size = version == 9 ? sizeof(WorldV9) : version == 8 ? sizeof(WorldV8) : sizeof(WorldV7);
-        if (version < 7) {
-            /* the per-block arrays of 19 blocks, packed after `unlocked` */
-            static uint8_t packed[sizeof(WorldV7)];
-            memset(packed, 0, sizeof(packed));
-            memcpy(packed, &v7, off + 19);
-            size_t done = (off + 19 + 1) & ~(size_t)1, done_size = 19 * V7_ITEMS * 2;
-            memcpy(packed + done, v7.research_done, done_size);
-            memcpy(packed + done + done_size, v7.items_unlocked, V7_ITEMS);
-            size_t end = version == 4 ? off + 19 : version == 5 ? done + done_size : done + done_size + V7_ITEMS;
-            size = (end + _Alignof(WorldV7) - 1) / _Alignof(WorldV7) * _Alignof(WorldV7);
-            raw = packed;
-        }
-        uint32_t h = 2166136261u;
-        for (size_t i = 0; i < size; i++) { h ^= raw[i]; h *= 16777619u; }
-        uint32_t head[3] = { (uint32_t)version, (uint32_t)size, h };
-        f = fopen(path, "wb");
-        fwrite("MDSI", 1, 4, f);
-        fwrite(head, sizeof(head), 1, f);
-        fwrite(raw, size, 1, f);
-        fclose(f);
-        /* what loading it gives: paths and power graphs are rebuilt, turret
-         * targets found again */
-        if (version == 4) memset(saved.research_done, 0, sizeof(saved.research_done));
-        if (version < 6) {
-            memset(saved.items_unlocked, 0, sizeof(saved.items_unlocked));
-            world_sync_unlocks(&saved);
-        }
-        saved.flow_dirty = saved.power_dirty = 1;
-        as_v9(&saved);
-        if (version < 8)
-            for (int i = 0; i < MAX_BULLETS; i++) memset(saved.bullets[i].hit, 0, sizeof(saved.bullets[i].hit));
-        for (int i = 0; version < 8 && i < WORLD_W * WORLD_H; i++) {
-            Tile *t = &saved.tiles[i];
-            if (t->part == 0 && (t->block == BLOCK_DUO || t->block == BLOCK_SCATTER || t->block == BLOCK_HAIL))
-                t->slot_item[2] = t->aux = t->progress = 0;
-        }
-        CHECK(save_read(&loaded, path) == SAVE_OK);
-        CHECK(memcmp(&loaded, &saved, sizeof(World)) == 0);
-    }
+    /* the file is packed: most of the map is the same few tiles */
+    CHECK(save_write(&saved, path) == SAVE_OK);
+    f = fopen(path, "rb");
+    fseek(f, 0, SEEK_END);
+    long packed = ftell(f);
+    fclose(f);
+    CHECK(packed < (long)sizeof(World) / 4);
+    CHECK(save_read(&loaded, path) == SAVE_OK);
+    CHECK(memcmp(&loaded, &saved, sizeof(World)) == 0);
+
+    /* a save of the 64x64 world (version 10) does not load */
+    uint32_t head[3] = { 10, 140000, 0 };
+    f = fopen(path, "wb");
+    fwrite("MDSI", 1, 4, f);
+    fwrite(head, sizeof(head), 1, f);
+    fclose(f);
+    CHECK(save_read(&loaded, path) == SAVE_BAD_FORMAT);
 
     f = fopen(path, "wb");
     fputs("hola", f);
@@ -760,7 +483,7 @@ static void test_crawler(void) {
     flat_world();
     w.core_items[ITEM_COPPER] = 1000;
     /* a wall line across its way to the core, a conveyor behind it */
-    for (int y = 0; y < WORLD_H; y++) world_place(&w, BLOCK_WALL_COPPER, 20, y, 0);
+    for (int y = 0; y < 64; y++) world_place(&w, BLOCK_WALL_COPPER, 20, y, 0);
     world_place(&w, BLOCK_CONVEYOR, 18, 10, 2);
     run(10);
     Unit *u = add_unit(UNIT_CRAWLER, 30, 10);
@@ -769,7 +492,7 @@ static void test_crawler(void) {
     printf("  explota tras %d.%d s\n", t / 60, t % 60 * 10 / 60);
     CHECK(!u->alive);
     int damaged = 0, destroyed = 0;
-    for (int y = 0; y < WORLD_H; y++) {
+    for (int y = 0; y < 64; y++) {
         Tile *t2 = world_tile(&w, 20, y);
         if (t2->block != BLOCK_WALL_COPPER) destroyed++;
         else if (t2->health < 320) damaged++;

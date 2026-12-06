@@ -56,15 +56,23 @@ static uint8_t done_mask(const Campaign *c) {
 void sector_start(World *w, const Campaign *c, SectorId s) {
     const SectorMap *m = &sector_maps[s];
     memset(w, 0, sizeof(*w));
+    w->map_w = m->w;
+    w->map_h = m->h;
+    /* outside the map: rock */
     for (int i = 0; i < WORLD_W * WORLD_H; i++) {
-        Tile *t = &w->tiles[i];
-        t->floor = (uint8_t)(m->tiles[i] & 15);
-        t->ore = m->ores[i];
-        if (m->tiles[i] >> 4) {
-            t->block = BLOCK_ROCK;
-            t->aux = (uint8_t)((m->tiles[i] >> 4) - 1);   /* ROCK_* */
-        }
+        w->tiles[i].floor = FLOOR_STONE;
+        w->tiles[i].block = BLOCK_ROCK;
     }
+    const uint8_t *p = m->data;
+    for (int pass = 0; pass < 2; pass++)
+        for (int n = 0, total = m->w * m->h; n < total; p += 2)
+            for (int k = 0; k <= p[0] && n < total; k++, n++) {
+                Tile *t = &w->tiles[(n / m->w) * WORLD_W + n % m->w];
+                if (pass == 1) { t->ore = p[1]; continue; }
+                t->floor = (uint8_t)(p[1] & 15);
+                t->block = p[1] >> 4 ? BLOCK_ROCK : BLOCK_AIR;
+                t->aux = (uint8_t)(p[1] >> 4 ? (p[1] >> 4) - 1 : 0);   /* ROCK_* */
+            }
     /* the core shard (the converter left its tiles clear) */
     w->core_x = m->core_x;
     w->core_y = m->core_y;

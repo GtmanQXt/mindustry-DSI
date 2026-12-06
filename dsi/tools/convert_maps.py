@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Converts the original Serpulo sector maps (core/assets/maps/serpulo/*.msav)
-to the DSi port's 64x64 world: source/core/sector_maps.c.
+to the DSi port's world: source/core/sector_maps.c.
 
-Every 64x64 cell takes the majority of the original tiles it covers (the
-maps are 200 to 256 tiles wide): a static wall if half of them are walls,
-else the most common floor; an ore if enough ore tiles fall in it. The
-core and the enemy spawns are scaled down, and a path from every spawn
-to the core is kept open. The sector's rules come from the map too: its
-wave groups (rules.spawns), waveSpacing, winWave and loadout.
+The maps keep their size (200 to 256 tiles a side), tile by tile: each
+floor, static wall and ore becomes the port's nearest one. The core and
+the enemy spawns stay where they are, and a path from every spawn to the
+core is kept open (it already is in the original maps). The tiles are
+run-length coded, so the four maps take little room in the ROM. The
+sector's rules come from the map too: its wave groups (rules.spawns),
+waveSpacing, winWave and loadout.
 
 The y axis is flipped: the original's y grows upwards, the port's down.
 
@@ -24,7 +25,7 @@ import msav  # noqa: E402
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 MAPS = os.path.join(ROOT, "core", "assets", "maps", "serpulo")
 OUT = os.path.join(ROOT, "dsi", "source", "core", "sector_maps.c")
-W = H = 64
+W = H = 256   # WORLD_W, WORLD_H: the largest map
 
 # (map file, SectorId name, captureWave of SectorPresets.java, startWaveTimeMultiplier)
 SECTORS = [
@@ -147,91 +148,54 @@ def spawn_groups(rules):
 
 
 # ---------------------------------------------------------------- tiles
-def crop(m):
-    """The square of the original map that becomes the 64x64 port map: the
-    playable part (everything that is not a static wall) with a margin.
-    Most sector maps are walls around a smaller area, so this keeps their
-    corridors wider than scaling the whole map."""
-    w, h = m["w"], m["h"]
-    xs = [i % w for i, b in enumerate(m["block"]) if b not in ROCKS]
-    ys = [i // w for i, b in enumerate(m["block"]) if b not in ROCKS]
-    bx0, bx1, by0, by1 = min(xs), max(xs) + 1, min(ys), max(ys) + 1
-    size = min(max(w, h), max(W, bx1 - bx0 + 4, by1 - by0 + 4))
-    x0 = max(0, min(w - size, (bx0 + bx1 - size) // 2)) if size <= w else (w - size) // 2
-    y0 = max(0, min(h - size, (by0 + by1 - size) // 2)) if size <= h else (h - size) // 2
-    m["view"] = (x0, y0, size)
-
-
-def downscale(m):
+def tiles_of(m):
+    """cells[y][x] of the map (port y 0 = the map's top)"""
     w, h = m["w"], m["h"]
     floor, ore, block = m["floor"], m["ore"], m["block"]
-    vx, vy, size = m["view"]
     cells = []
-    for cy in range(H):
+    for cy in range(h):
         row = []
-        for cx in range(W):
-            # the original tiles of this cell; port y 0 = the map's top
-            x0, x1 = vx + cx * size // W, vx + (cx + 1) * size // W
-            y1, y0 = vy + size - cy * size // H, vy + size - (cy + 1) * size // H
-            floors, rocks, ores, n = {}, {}, {}, 0
-            for y in range(y0, y1):
-                for x in range(x0, x1):
-                    n += 1
-                    if not (0 <= x < w and 0 <= y < h):   # outside the map: wall
-                        rocks[None] = rocks.get(None, 0) + 1
-                        continue
-                    i = y * w + x
-                    b = block[i]
-                    if b in ROCKS:
-                        rocks[ROCKS[b]] = rocks.get(ROCKS[b], 0) + 1
-                        continue
-                    f = FLOORS.get(floor[i])
-                    if f is None:
-                        print(f"  aviso: suelo {floor[i]} sin equivalente: piedra", file=sys.stderr)
-                        f = FLOORS[floor[i]] = "STONE"
-                    floors[f] = floors.get(f, 0) + 1
-                    if ore[i] in ORES:
-                        ores[ORES[ore[i]]] = ores.get(ORES[ore[i]], 0) + 1
-            wall = sum(rocks.values())
-            cell = dict(wallfrac=wall / n)
-            if wall * 2 >= n:
-                styles = {k: v for k, v in rocks.items() if k}
-                cell["rock"] = max(styles, key=styles.get) if styles else "STONE"
-            f = max(floors, key=floors.get) if floors else "STONE"
-            cell["floor"] = f
-            if ores:
-                o = max(ores, key=ores.get)
-                # an ore cell when an eighth of the cell is that ore
-                if ores[o] * 8 >= n and "WATER" not in f and f != "TAR":
-                    cell["ore"] = o
-                    if f not in ORE_FLOORS:
-                        cell["floor"] = "STONE"
+        for cx in range(w):
+            i = (h - 1 - cy) * w + cx
+            b = block[i]
+            f = FLOORS.get(floor[i])
+            if f is None:
+                print(f"  aviso: suelo {floor[i]} sin equivalente: piedra", file=sys.stderr)
+                f = FLOORS[floor[i]] = "STONE"
+            cell = dict(floor=f)
+            if b in ROCKS:
+                cell["rock"] = ROCKS[b]
+            o = ORES.get(ore[i])
+            if o and "WATER" not in f and f != "TAR":
+                cell["ore"] = o
+                if f not in ORE_FLOORS:
+                    cell["floor"] = "STONE"
             row.append(cell)
         cells.append(row)
     return cells
 
 
 def to_cell(m, x, y):
-    vx, vy, size = m["view"]
-    return (max(0, min(W - 1, (x - vx) * W // size)),
-            max(0, min(H - 1, (vy + size - 1 - y) * H // size)))
+    return (x, m["h"] - 1 - y)
 
 
 def clear(cells, cx, cy, r):
     for y in range(cy - r, cy + r + 1):
         for x in range(cx - r, cx + r + 1):
-            if 0 <= x < W and 0 <= y < H:
+            if 0 <= y < len(cells) and 0 <= x < len(cells[0]):
                 cells[y][x].pop("rock", None)
                 if "DEEP" in cells[y][x]["floor"]:
                     cells[y][x]["floor"] = "STONE"
 
 
 def open_path(cells, start, goal):
-    """The cheapest way through (walls cost by how much of the cell was
-    wall): its walls are removed, so enemies can always reach the core."""
+    """The cheapest way through (walls cost the most): its walls are
+    removed, so enemies can always reach the core."""
+    h, w = len(cells), len(cells[0])
+
     def cost(x, y):
         c = cells[y][x]
-        return 1 + (40 * c["wallfrac"] if "rock" in c else 0) + (20 if "DEEP" in c["floor"] else 0)
+        return 1 + (40 if "rock" in c else 0) + (20 if "DEEP" in c["floor"] else 0)
     dist, prev = {start: 0}, {}
     q = [(0, start)]
     while q:
@@ -242,7 +206,7 @@ def open_path(cells, start, goal):
             continue
         x, y = p
         for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
-            if 0 <= nx < W and 0 <= ny < H:
+            if 0 <= nx < w and 0 <= ny < h:
                 nd = d + cost(nx, ny)
                 if nd < dist.get((nx, ny), 1e18):
                     dist[(nx, ny)] = nd
@@ -261,15 +225,47 @@ def open_path(cells, start, goal):
 
 
 # ---------------------------------------------------------------- output
+def rle(values):
+    """runs of the same byte: (length - 1, byte), up to 256 long"""
+    out, i = [], 0
+    while i < len(values):
+        j = i
+        while j < len(values) and j - i < 256 and values[j] == values[i]:
+            j += 1
+        out += [j - i - 1, values[i]]
+        i = j
+    return out
+
+
+def enum_values(name, prefix):
+    """the values of a C enum of content.h (in order, no explicit values)"""
+    src = open(os.path.join(ROOT, "dsi", "source", "core", "content.h")).read()
+    body = re.search(r"typedef enum\s*\{([^}]*)\}\s*" + name + ";", src).group(1)
+    body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
+    out, n = {}, 0
+    for part in body.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "=" in part:
+            k, v = (t.strip() for t in part.split("=", 1))
+            n = int(v, 0)
+        else:
+            k = part
+        if k.startswith(prefix):
+            out[k] = n
+        n += 1
+    return out
+
 def convert(name, sid, capture, start_mult):
     m = msav.read(os.path.join(MAPS, name + ".msav"))
     rules = parse_hjson(m["meta"]["rules"])
-    crop(m)
-    cells = downscale(m)
+    assert m["w"] <= W and m["h"] <= H, name
+    cells = tiles_of(m)
     cores = [(x, y) for x, y, b, team, _ in m["buildings"] if b.startswith("core") and team == 1]
     # several cores (the craters): the first one placed in the map
     core = to_cell(m, *cores[0])
-    core = (max(2, min(W - 3, core[0])), max(2, min(H - 3, core[1])))
+    core = (max(2, min(m["w"] - 3, core[0])), max(2, min(m["h"] - 3, core[1])))
     clear(cells, core[0], core[1], 2)
     for y in range(core[1] - 1, core[1] + 2):
         for x in range(core[0] - 1, core[0] + 2):
@@ -291,27 +287,26 @@ def convert(name, sid, capture, start_mult):
         if st["item"] in ITEMS:
             loadout[st["item"]] = int(st["amount"])
     groups = spawn_groups(rules)
-    print(f"{name}: {m['w']}x{m['h']}, recorte {m['view'][2]}x{m['view'][2]} -> 64x64, nucleo {core}, apariciones {spawns}, "
+    print(f"{name}: {m['w']}x{m['h']}, nucleo {core}, apariciones {spawns}, "
           f"{len(groups)} grupos, oleada cada {spacing} ticks, captura en {capture}, "
           f"{opened} casillas abiertas en el camino")
 
-    tiles, ores = [], []
     rock_ids = {"STONE": 0, "SNOW": 1, "ICE": 2, "SPORE": 3, "DUNE": 4}
+    floor_ids, ore_ids = enum_values("FloorId", "FLOOR_"), enum_values("OreId", "ORE_")
+    tiles, ores = [], []
     for row in cells:
         for c in row:
-            v = f"FLOOR_{c['floor']}"
+            v = floor_ids["FLOOR_" + c["floor"]]
             if "rock" in c:
-                v += f" | ROCK_CELL({rock_ids[c['rock']]})"
+                v |= (rock_ids[c["rock"]] + 1) << 4
             tiles.append(v)
-            ores.append(f"ORE_{c['ore']}" if "ore" in c else "0")
-    lines = [f"/* {name}.msav ({m['w']}x{m['h']}) */",
-             f"static const uint8_t {name}_tiles[WORLD_W * WORLD_H] = {{"]
-    for y in range(H):
-        lines.append("    " + ", ".join(tiles[y * W:(y + 1) * W]) + ",")
-    lines.append("};")
-    lines.append(f"static const uint8_t {name}_ores[WORLD_W * WORLD_H] = {{")
-    for y in range(H):
-        lines.append("    " + ", ".join(ores[y * W:(y + 1) * W]) + ",")
+            ores.append(ore_ids["ORE_" + c["ore"]] if "ore" in c else 0)
+    data = rle(tiles) + rle(ores)
+    print(f"  {len(data)} bytes comprimido ({2 * len(tiles)} sin comprimir)")
+    lines = [f"/* {name}.msav ({m['w']}x{m['h']}): the tiles, then the ores, run-length coded */",
+             f"static const uint8_t {name}_data[{len(data)}] = {{"]
+    for i in range(0, len(data), 24):
+        lines.append("    " + ", ".join(str(v) for v in data[i:i + 24]) + ",")
     lines.append("};")
     lines.append(f"static const SpawnGroup {name}_groups[] = {{")
     for g in groups:
@@ -320,7 +315,7 @@ def convert(name, sid, capture, start_mult):
     lines.append("};")
     item_id = lambda i: "ITEM_" + ITEM_IDS.get(i, i.upper())
     load = ", ".join(f"[{item_id(i)}] = {a}" for i, a in loadout.items())
-    entry = (f"    [SECTOR_{sid}] = {{ {name}_tiles, {name}_ores, {core[0]}, {core[1]}, {len(spawns)}, "
+    entry = (f"    [SECTOR_{sid}] = {{ {name}_data, {m['w']}, {m['h']}, {core[0]}, {core[1]}, {len(spawns)}, "
              f"{{ {', '.join(str(s[0]) for s in spawns)} }}, {{ {', '.join(str(s[1]) for s in spawns)} }},\n"
              f"        {name}_groups, (int)(sizeof({name}_groups) / sizeof({name}_groups[0])), {spacing}, "
              f"{spacing * start_mult}, {capture}, {{ {load} }} }},")
@@ -335,10 +330,9 @@ def main():
         entries.append(e)
     with open(OUT, "w") as f:
         f.write("/*\n * GENERATED by dsi/tools/convert_maps.py from core/assets/maps/serpulo: do not edit.\n"
-                " * The original sector maps reduced to 64x64 and their rules.\n *\n"
+                " * The original sector maps, tile by tile, and their rules.\n *\n"
                 " * This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.\n */\n")
         f.write('#include "sector.h"\n\n')
-        f.write("#define ROCK_CELL(style) (((style) + 1) << 4)\n\n")
         f.write("\n\n".join(parts))
         f.write("\n\nconst SectorMap sector_maps[SECTOR_COUNT] = {\n")
         f.write("\n".join(entries))

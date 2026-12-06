@@ -57,3 +57,17 @@ int32_t isqrt(uint32_t v) {
     }
     return (int32_t)r;
 }
+
+/* the length of (dx, dy), whatever their size (dx * dx overflows 32 bits
+ * across a 256-tile map in sub units) */
+int32_t ilen(int32_t dx, int32_t dy) {
+    uint64_t v = (uint64_t)((int64_t)dx * dx) + (uint64_t)((int64_t)dy * dy), r = 0, bit = 1ull << 62;
+    if (v <= UINT32_MAX) return isqrt((uint32_t)v);
+    while (bit > v) bit >>= 2;
+    while (bit) {
+        if (v >= r + bit) { v -= r + bit; r = (r >> 1) + bit; }
+        else r >>= 1;
+        bit >>= 2;
+    }
+    return (int32_t)r;
+}
