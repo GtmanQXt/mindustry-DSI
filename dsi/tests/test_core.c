@@ -2126,6 +2126,43 @@ static void test_construction(void) {
     CHECK(world_tile(&w, 13, 17)->block == BLOCK_DUO && w.rebuild_count == 0);
 }
 
+/* naval factory over a lake: the risso it makes stays on the water */
+static void test_naval(void) {
+    printf("fabrica naval -> risso, que solo navega por el agua\n");
+    flat_world();
+    for (int y = 12; y < 32; y++)
+        for (int x = 23; x < 60; x++) world_tile(&w, x, y)->floor = x < 25 ? FLOOR_SHALLOW_WATER : FLOOR_DEEP_WATER;
+    w.spawn_x = 56; w.spawn_y = 28;
+    for (int i = 0; i < ITEM_COUNT; i++) w.core_items[i] = 5000;
+    CHECK(world_place(&w, BLOCK_GROUND_FACTORY, 30, 20, 0) == BUILD_DEEP);
+    CHECK(world_place(&w, BLOCK_NAVAL_FACTORY, 23, 20, 0) == BUILD_OK);   /* on shallow and deep water */
+    generators(22, 18, 5);
+    Tile *f = world_tile(&w, 23, 20);
+    CHECK(world_factory_unit(&w, 24, 21) == UNIT_RISSO);
+    f->slot_item[0] = 20; f->slot_item[1] = 35;
+    int t;
+    for (t = 0; t < 60 * 60 && !alive_of(TEAM_SHARDED, UNIT_RISSO); t++) { feed_column(22, 18, 5); run(1); }
+    printf("  risso en %d s\n", t / 60);
+    CHECK(alive_of(TEAM_SHARDED, UNIT_RISSO) == 1);
+    Unit *r = first_of(TEAM_SHARDED, UNIT_RISSO);
+    int32_t x0 = r ? r->x : 0, dry = 0;
+    for (t = 0; t < 60 * 20 && r; t++) {
+        run(1);
+        Tile *under = world_tile(&w, r->x / SUB_PER_TILE, r->y / SUB_PER_TILE);
+        if (!under || !floor_defs[under->floor].liquid) dry++;
+    }
+    CHECK(r && r->x > x0 + 8 * SUB_PER_TILE && !dry);
+    /* a lake with no way to the spawn: it stays on the water */
+    w.spawn_x = 5; w.spawn_y = 40;
+    w.flow_dirty = 1;
+    for (t = 0; t < 60 * 10 && r; t++) {
+        run(1);
+        if (!floor_defs[world_tile(&w, r->x / SUB_PER_TILE, r->y / SUB_PER_TILE)->floor].liquid) dry++;
+    }
+    CHECK(!dry);
+    CHECK(world_factory_next_plan(&w, 23, 20) == UNIT_RETUSA);
+}
+
 static void test_new_enemies(void) {
     printf("unidades nuevas de las oleadas atacan el nucleo\n");
     static const UnitTypeId types[] = { UNIT_MACE, UNIT_FORTRESS, UNIT_NOVA, UNIT_PULSAR, UNIT_QUASAR,
@@ -2520,6 +2557,7 @@ int main(void) {
     test_own_units();
     test_support_units();
     test_new_enemies();
+    test_naval();
     test_save_load();
     if (failures) { printf("%d comprobaciones fallidas\n", failures); return 1; }
     printf("todas las pruebas pasaron\n");

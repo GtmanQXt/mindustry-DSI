@@ -76,7 +76,7 @@ static const GenericBlock generic_blocks[] = {
     GEN(BLAST_DRILL), GEN(IMPACT_REACTOR), GEN(REPAIR_POINT), GEN(DIODE),
     GEN(PLASTANIUM_CONVEYOR), GEN(MASS_DRIVER), GEN(CORE_FOUNDATION), GEN(CORE_NUCLEUS),
     GEN(THERMAL_GENERATOR), GEN(SCRAP_WALL), GEN(SCRAP_WALL_LARGE), GEN(SCRAP_WALL_HUGE), GEN(SCRAP_WALL_GIGANTIC),
-    GEN(EXPONENTIAL_RECONSTRUCTOR), GEN(TETRATIVE_RECONSTRUCTOR),
+    GEN(EXPONENTIAL_RECONSTRUCTOR), GEN(TETRATIVE_RECONSTRUCTOR), GEN(NAVAL_FACTORY),
 };
 #undef GEN
 
@@ -167,7 +167,7 @@ static int construct_gfx(int b, int rot, int part) {
         case BLOCK_CONVEYOR: case BLOCK_TITANIUM_CONVEYOR: return src + (rot & 3);
         case BLOCK_PLASTANIUM_CONVEYOR: return src + (rot & 3) * 16;
         case BLOCK_ARMORED_CONVEYOR: case BLOCK_DIODE: case BLOCK_CONDUIT: case BLOCK_PULSE_CONDUIT:
-        case BLOCK_PLATED_CONDUIT: case BLOCK_GROUND_FACTORY: case BLOCK_AIR_FACTORY:
+        case BLOCK_PLATED_CONDUIT: case BLOCK_GROUND_FACTORY: case BLOCK_AIR_FACTORY: case BLOCK_NAVAL_FACTORY:
         case BLOCK_ADDITIVE_RECONSTRUCTOR: case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
         case BLOCK_EXPONENTIAL_RECONSTRUCTOR: case BLOCK_TETRATIVE_RECONSTRUCTOR:
             return src + (rot & 3) * size * size + part;
@@ -1053,7 +1053,7 @@ static int generic_variant(World *w, const Tile *t, int x, int y) {
         case BLOCK_THORIUM_REACTOR:
             return (o->liquid_amount > 0) + 2 * (world_reactor_heat(w, ox, oy) >= 50);
         /* unit blocks: the side the unit leaves by */
-        case BLOCK_GROUND_FACTORY: case BLOCK_AIR_FACTORY:
+        case BLOCK_GROUND_FACTORY: case BLOCK_AIR_FACTORY: case BLOCK_NAVAL_FACTORY:
         case BLOCK_ADDITIVE_RECONSTRUCTOR: case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
         case BLOCK_EXPONENTIAL_RECONSTRUCTOR: case BLOCK_TETRATIVE_RECONSTRUCTOR:
             return o->rot & 3;

@@ -1144,7 +1144,7 @@ static void block_info(char lines[3][24]) {
         case BLOCK_FORCE_PROJECTOR:
             snprintf(lines[1], 24, "%s", o->aux ? "Escudo roto" : o->slot_item[0] ? "Escudo activo" : "Sin energia");
             break;
-        case BLOCK_GROUND_FACTORY: case BLOCK_AIR_FACTORY:
+        case BLOCK_GROUND_FACTORY: case BLOCK_AIR_FACTORY: case BLOCK_NAVAL_FACTORY:
         case BLOCK_ADDITIVE_RECONSTRUCTOR: case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
         case BLOCK_EXPONENTIAL_RECONSTRUCTOR: case BLOCK_TETRATIVE_RECONSTRUCTOR: {
             /* the unit it makes (or holds) and how far along */

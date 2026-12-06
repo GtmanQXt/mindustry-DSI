@@ -114,6 +114,23 @@ static int tile_cost_legs(World *w, int x, int y) {
     return 1 + (floor_defs[t->floor].deep ? 6 : 0) + (block_defs[t->block].solid ? 5 : 0);
 }
 
+/* Pathfinder.costNaval: only liquid floors, round the solid blocks, away
+ * from the shore */
+static int naval_floor(World *w, int x, int y) {
+    Tile *t = world_tile(w, x, y);
+    return t && t->block != BLOCK_ROCK && floor_defs[t->floor].liquid;
+}
+static int tile_cost_naval(World *w, int x, int y) {
+    if (!naval_floor(w, x, y) || world_solid(w, x, y)) return -1;
+    int cost = 1 + (floor_defs[world_tile(w, x, y)->floor].deep ? 0 : 1);
+    for (int d = 0; d < 4; d++)
+        if (!naval_floor(w, x + dir_dx[d], y + dir_dy[d]) || world_solid(w, x + dir_dx[d], y + dir_dy[d])) {
+            cost += 14;
+            break;
+        }
+    return cost;
+}
+
 /* Dijkstra with a bucket queue (Dial's algorithm): edge costs are small
  * integers, so every step is O(1). On the DS this matters: it runs each time
  * something is built or destroyed. Each tile waits in at most one bucket,
@@ -131,7 +148,7 @@ static int32_t bucket_head[BUCKETS];
 
 /* the other fields (Pathfinder's flow fields per team and cost type), not
  * saved: made again with w->flow */
-enum { FIELD_LEGS = 0, FIELD_ALLY, FIELD_ALLY_LEGS, FIELDS };
+enum { FIELD_LEGS = 0, FIELD_ALLY, FIELD_ALLY_LEGS, FIELD_NAVAL, FIELD_ALLY_NAVAL, FIELDS };
 static uint16_t *fields[FIELDS];  /* [NTILES] each */
 
 static void q_remove(int n) {
@@ -211,18 +228,21 @@ static void flow_update(World *w) {
     if (fields_wanted & (1 << FIELD_LEGS)) flow_field(w, fields[FIELD_LEGS], tile_cost_legs, 0);
     if (fields_wanted & (1 << FIELD_ALLY)) flow_field(w, fields[FIELD_ALLY], tile_cost_ally, 1);
     if (fields_wanted & (1 << FIELD_ALLY_LEGS)) flow_field(w, fields[FIELD_ALLY_LEGS], tile_cost_legs, 1);
+    if (fields_wanted & (1 << FIELD_NAVAL)) flow_field(w, fields[FIELD_NAVAL], tile_cost_naval, 0);
+    if (fields_wanted & (1 << FIELD_ALLY_NAVAL)) flow_field(w, fields[FIELD_ALLY_NAVAL], tile_cost_naval, 1);
     w->flow_dirty = 0;
 }
 
 /* the field a unit walks: made the first time it is asked for */
 static uint16_t *unit_field(World *w, const Unit *u) {
-    int legs = unit_defs[u->type].legs;
-    if (u->team == TEAM_CRUX && !legs) return w->flow;
-    int f = u->team == TEAM_CRUX ? FIELD_LEGS : legs ? FIELD_ALLY_LEGS : FIELD_ALLY;
+    int legs = unit_defs[u->type].legs, naval = unit_defs[u->type].naval, crux = u->team == TEAM_CRUX;
+    if (crux && !legs && !naval) return w->flow;
+    int f = naval ? (crux ? FIELD_NAVAL : FIELD_ALLY_NAVAL) : crux ? FIELD_LEGS : legs ? FIELD_ALLY_LEGS : FIELD_ALLY;
     if (!(fields_wanted & (1 << f))) {
         fields_wanted |= (uint8_t)(1 << f);
         world_table((void **)&fields[f], NTILES * sizeof(*fields[f]));
-        flow_field(w, fields[f], f == FIELD_ALLY ? tile_cost_ally : tile_cost_legs, f != FIELD_LEGS);
+        flow_field(w, fields[f], naval ? tile_cost_naval : f == FIELD_ALLY ? tile_cost_ally : tile_cost_legs,
+                   f == FIELD_ALLY || f == FIELD_ALLY_LEGS || f == FIELD_ALLY_NAVAL);
     }
     return fields[f];
 }
@@ -889,12 +909,21 @@ static int leg_walkable(World *w, int x, int y) {
     return t && t->block != BLOCK_ROCK;
 }
 
+/* naval units float on liquid floors, round the solid blocks */
+static int naval_walkable(World *w, int x, int y) {
+    return naval_floor(w, x, y) && !world_solid(w, x, y);
+}
+
+/* the tiles a ground, leg or naval unit can be on */
+static int unit_walkable(World *w, const Unit *u, int x, int y) {
+    const UnitDef *def = &unit_defs[u->type];
+    return def->naval ? naval_walkable(w, x, y) : def->legs ? leg_walkable(w, x, y) : tile_walkable(w, x, y);
+}
+
 static int unit_can_stand(World *w, const Unit *u, int32_t x, int32_t y) {
     if (x < 0 || y < 0 || x >= MAP_W_SUB || y >= MAP_H_SUB) return 0;
-    const UnitDef *def = &unit_defs[u->type];
-    if (def->flying) return 1;
-    int tx = x / SUB_PER_TILE, ty = y / SUB_PER_TILE;
-    return def->legs ? leg_walkable(w, tx, ty) : tile_walkable(w, tx, ty);
+    if (unit_defs[u->type].flying) return 1;
+    return unit_walkable(w, u, x / SUB_PER_TILE, y / SUB_PER_TILE);
 }
 
 static int32_t core_cx(World *w) { int32_t x, y; world_core_center(w, &x, &y); return x; }
@@ -908,8 +937,9 @@ static int step_towards(World *w, Unit *u, int32_t gx, int32_t gy, int speed) {
     int32_t dx = gx - u->x, dy = gy - u->y;
     int32_t len = ilen(dx, dy);
     if (len == 0) return -1;
-    /* Floor.speedMultiplier: shallow water, tar... slow mechs (legs hover) */
-    if (!unit_defs[u->type].legs)
+    /* Floor.speedMultiplier: shallow water, tar... slow mechs (legs hover,
+     * ships float) */
+    if (!unit_defs[u->type].legs && !unit_defs[u->type].naval)
         speed = speed * world_floor_speed(w, u->x / SUB_PER_TILE, u->y / SUB_PER_TILE) / 100;
     if (speed < 1) speed = 1;
     int32_t step = len < speed ? len : speed;
@@ -926,7 +956,7 @@ static int step_towards(World *w, Unit *u, int32_t gx, int32_t gy, int speed) {
  * the unit did not move; *blocked_x/y get the building in the way, if any. */
 static int follow_path(World *w, Unit *u, int *blocked_x, int *blocked_y) {
     const uint16_t *field = unit_field(w, u);
-    int legs = unit_defs[u->type].legs;
+    int legs = unit_defs[u->type].legs, naval = unit_defs[u->type].naval;
     int tx = u->x / SUB_PER_TILE, ty = u->y / SUB_PER_TILE;
     int best = field_at(field, tx, ty), bx = tx, by = ty;
     static const int8_t ndx[8] = { 1, 0, -1, 0, 1, -1, -1, 1 };
@@ -935,14 +965,14 @@ static int follow_path(World *w, Unit *u, int *blocked_x, int *blocked_y) {
     for (int i = 0; i < 8; i++) {
         int nx = tx + ndx[i], ny = ty + ndy[i];
         /* diagonals only when both sides are free, so units do not cut corners */
-        if (i >= 4 && (legs ? !leg_walkable(w, tx + ndx[i], ty) || !leg_walkable(w, tx, ty + ndy[i])
-                            : !tile_walkable(w, tx + ndx[i], ty) || !tile_walkable(w, tx, ty + ndy[i])))
+        if (i >= 4 && (!unit_walkable(w, u, tx + ndx[i], ty) || !unit_walkable(w, u, tx, ty + ndy[i])))
             continue;
         int f = field_at(field, nx, ny);
         if (f < best) { best = f; bx = nx; by = ny; }
     }
     if (bx == tx && by == ty) return -1;
-    if (!legs && !tile_walkable(w, bx, by)) {
+    if (naval && !naval_walkable(w, bx, by)) return -1;
+    if (!legs && !naval && !tile_walkable(w, bx, by)) {
         *blocked_x = bx;
         *blocked_y = by;
         return -1;

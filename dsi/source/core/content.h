@@ -276,6 +276,7 @@ typedef enum {
     BLOCK_SCRAP_WALL_GIGANTIC,
     BLOCK_EXPONENTIAL_RECONSTRUCTOR,
     BLOCK_TETRATIVE_RECONSTRUCTOR,
+    BLOCK_NAVAL_FACTORY,  /* UnitFactory (floating): risso, retusa */
     BLOCK_COUNT
 } BlockId;
 
@@ -374,7 +375,7 @@ TechContent tech_parent(TechContent c);
 /* The tree's nodes in the original's order (the core first): children are
  * laid out in this order. */
 #define THERMAL_POWER 180   /* ThermalGenerator.powerProduction 1.8 per unit of heat */
-#define TECH_NODE_COUNT 142
+#define TECH_NODE_COUNT 143
 extern const TechContent tech_order[TECH_NODE_COUNT];
 /* Item.cost x10 (copper 0.5, lead 0.7...): weighs each item in the
  * research progress percentage */
@@ -679,6 +680,9 @@ typedef enum {
     BULLET_TOXOPID_SHELL, /* ArtilleryBulletType with 9 fragments */
     BULLET_TOXOPID_FRAG,
     BULLET_ECLIPSE_FLAK,
+    BULLET_RISSO_MISSILE, /* MissileBulletType, homing, splash */
+    BULLET_RETUSA_BOLT,   /* LaserBoltBulletType, heals our buildings */
+    BULLET_RETUSA_TORPEDO,/* underwater: ground only, homing, splash, heals */
     BULLET_TYPE_COUNT
 } BulletTypeId;
 
@@ -821,6 +825,8 @@ typedef enum {
     UNIT_TOXOPID,
     UNIT_ECLIPSE,
     UNIT_OCT,
+    UNIT_RISSO,           /* naval (UnitWaterMove): only on liquid floors */
+    UNIT_RETUSA,
     UNIT_TYPE_COUNT
 } UnitTypeId;
 
@@ -878,6 +884,7 @@ typedef struct {
     int range;            /* targeting range, sub */
     uint8_t ai;           /* UnitAi */
     uint8_t legs;         /* LegsUnit: walks over buildings and water */
+    uint8_t naval;        /* UnitWaterMove: moves only over liquid floors */
     uint8_t armor;        /* every hit loses this much (at least a tenth stays) */
     uint8_t targets;      /* HITS_*: targetGround / targetAir */
     uint8_t rotate_speed; /* binary degrees per tick */

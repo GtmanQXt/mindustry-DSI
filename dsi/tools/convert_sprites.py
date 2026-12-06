@@ -175,6 +175,7 @@ GENERIC = [
     ("SCRAP_WALL_GIGANTIC", 4, [["scrap-wall-gigantic"]]),
     ("EXPONENTIAL_RECONSTRUCTOR", 7, "unit:exponential-reconstructor:reconstructor"),
     ("TETRATIVE_RECONSTRUCTOR", 9, "unit:tetrative-reconstructor:reconstructor"),
+    ("NAVAL_FACTORY", 3, "unit:naval-factory:factory"),
 ]
 DRIVER_ANGLES = 16
 # Drills (sprite, size, item region): the item region is drawn in the marker
@@ -246,7 +247,10 @@ BULLETS = [("basic", "eac1a8", "d39169", 7, 9),     # duo copper: copperAmmoFron
            ("basic", "fff8e8", "f9c27a", 8, 8),    # its fragments
            ("shell", "bf92f9", "6d56bf", 14, 14),  # toxopid cannon: Pal.sapBullet / sapBulletBack
            ("shell", "bf92f9", "6d56bf", 11, 11),  # its fragments
-           ("shell", "fff8e8", "f9c27a", 8, 10)]   # eclipse flak
+           ("shell", "fff8e8", "f9c27a", 8, 10),   # eclipse flak
+           ("missile", "fff8e8", "f9c27a", 8, 8),  # risso: bulletYellow / bulletYellowBack
+           ("bolt", "98ffa9", None, 0, 0),         # retusa: Pal.heal
+           ("shell", "ffffff", "98ffa9", 8, 8)]    # retusa's mines (mine-bullet, Pal.heal)
 TEAM_CRUX = "f25555"
 UNIT_PX = 32       # sprite canvas for units / turret heads (rotated by the DS hardware)
 # Units in UnitTypeId order (content.h), at rest and facing up, in the
@@ -288,7 +292,10 @@ UNITS = [("dagger", 32, "mech", [("large-weapon", 4, 2)], False),
          ("toxopid", 128, "legs8", [("large-purple-mount", 11, -5, True), ("toxopid-cannon", 0, -14, True)], True, 0.8),
          ("eclipse", 128, "air", [("large-laser-mount", 18, 5), ("large-artillery", 11, 27),
                                   ("large-artillery", 20, -13)], True, 0.75),
-         ("oct", 128, "air", [], True, 0.62)]
+         ("oct", 128, "air", [], True, 0.62),
+         # naval: the body with its weapons over it
+         ("risso", 32, "air", [("mount-weapon", 4, 1.5), ("missiles-mount", 0, -5)], True),
+         ("retusa", 32, "air", [("retusa-weapon", 4.5, -3.5), ("repair-beam-weapon-center", 0, -5.5)], True)]
 # rotating turret heads: 32x32 sprites (1x1 and 2x2 turrets), 64x64 (3x3)
 HEADS32 = ["duo", "scatter", "hail", "scorch", "arc", "lancer", "parallax", "segment", "salvo", "swarmer", "wave",
            "repair-point", "repair-turret"]

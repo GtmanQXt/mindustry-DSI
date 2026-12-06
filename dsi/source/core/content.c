@@ -261,6 +261,8 @@ const BlockDef block_defs[BLOCK_COUNT] = {
     [BLOCK_TETRATIVE_RECONSTRUCTOR] = { "tetrative-reconstructor", "Reconstr. tetrat.", 1, 1, 9, 1, 0, 3240,
                             { [ITEM_LEAD] = 4000, [ITEM_SILICON] = 3000, [ITEM_THORIUM] = 1000, [ITEM_PLASTANIUM] = 600,
                               [ITEM_PHASE_FABRIC] = 600, [ITEM_SURGE_ALLOY] = 800 } },
+    [BLOCK_NAVAL_FACTORY]       = { "naval-factory", "Fabrica naval", 1, 1, 3, 1, 0, 360,
+                            { [ITEM_COPPER] = 150, [ITEM_LEAD] = 130, [ITEM_METAGLASS] = 120 } },
 };
 
 int32_t block_build_time10(int block) {
@@ -336,6 +338,7 @@ const uint8_t block_category[BLOCK_COUNT] = {
     [BLOCK_THERMAL_GENERATOR] = CAT_POWER, [BLOCK_SCRAP_WALL] = CAT_DEFENSE, [BLOCK_SCRAP_WALL_LARGE] = CAT_DEFENSE,
     [BLOCK_SCRAP_WALL_HUGE] = CAT_DEFENSE, [BLOCK_SCRAP_WALL_GIGANTIC] = CAT_DEFENSE,
     [BLOCK_EXPONENTIAL_RECONSTRUCTOR] = CAT_UNITS, [BLOCK_TETRATIVE_RECONSTRUCTOR] = CAT_UNITS,
+    [BLOCK_NAVAL_FACTORY] = CAT_UNITS,
 };
 
 const char *const category_labels[CAT_COUNT] = {
@@ -443,6 +446,8 @@ const TechNode tech_tree[BLOCK_COUNT] = {
     [BLOCK_TETRATIVE_RECONSTRUCTOR] = { BLOCK_EXPONENTIAL_RECONSTRUCTOR,
                               { [ITEM_LEAD] = 199000, [ITEM_SILICON] = 145000, [ITEM_THORIUM] = 43000,
                                 [ITEM_PLASTANIUM] = 24000, [ITEM_PHASE_FABRIC] = 24000, [ITEM_SURGE_ALLOY] = 33000 } },
+    /* SectorComplete(ruinousShores): a sector this port does not have */
+    [BLOCK_NAVAL_FACTORY] = { BLOCK_AIR_FACTORY, { [ITEM_COPPER] = 5300, [ITEM_LEAD] = 4500, [ITEM_METAGLASS] = 4100 } },
     /* the rest of Serpulo */
     [BLOCK_DISTRIBUTOR]   = { BLOCK_ROUTER, { [ITEM_LEAD] = 200, [ITEM_COPPER] = 200 } },
     /* researchCostMultiplier 0.07 and 0.11 */
@@ -593,8 +598,8 @@ const TechContent tech_order[TECH_NODE_COUNT] = {
     BLOCK_SALVO, BLOCK_SWARMER, BLOCK_CYCLONE, BLOCK_SPECTRE, BLOCK_RIPPLE, BLOCK_FUSE,
     BLOCK_ARC, BLOCK_SCORCH, BLOCK_WAVE, BLOCK_PARALLAX, BLOCK_SEGMENT, BLOCK_TSUNAMI, BLOCK_LANCER,
     BLOCK_MELTDOWN, BLOCK_FORESHADOW, BLOCK_SHOCK_MINE,
-    BLOCK_GROUND_FACTORY, BLOCK_AIR_FACTORY, BLOCK_ADDITIVE_RECONSTRUCTOR, BLOCK_MULTIPLICATIVE_RECONSTRUCTOR,
-    BLOCK_EXPONENTIAL_RECONSTRUCTOR, BLOCK_TETRATIVE_RECONSTRUCTOR,
+    BLOCK_GROUND_FACTORY, BLOCK_AIR_FACTORY, BLOCK_NAVAL_FACTORY, BLOCK_ADDITIVE_RECONSTRUCTOR,
+    BLOCK_MULTIPLICATIVE_RECONSTRUCTOR, BLOCK_EXPONENTIAL_RECONSTRUCTOR, BLOCK_TETRATIVE_RECONSTRUCTOR,
     TECH_ITEM + ITEM_COPPER, TECH_LIQUID + LIQUID_WATER, TECH_ITEM + ITEM_LEAD, TECH_ITEM + ITEM_TITANIUM,
     TECH_LIQUID + LIQUID_CRYOFLUID, TECH_ITEM + ITEM_THORIUM,
     TECH_ITEM + ITEM_SURGE_ALLOY, TECH_ITEM + ITEM_PHASE_FABRIC, TECH_ITEM + ITEM_METAGLASS,
@@ -794,6 +799,20 @@ const BulletType bullet_types[BULLET_TYPE_COUNT] = {
     [BULLET_ECLIPSE_FLAK]     = { .speed = WU(4), .damage = 15, .lifetime = 47, .ammo_multiplier = 1, .reload_percent = 100,
                                   .hits = BOTH, .splash_hits = BOTH, .splash_damage = 65, .splash_radius = WU(25),
                                   .flak = 1 },
+    /* risso: MissileBulletType(2.7, 12), splash 10 in 25, homingRange 60 */
+    [BULLET_RISSO_MISSILE]    = { .speed = WU(2.7f), .damage = 12, .lifetime = 65, .ammo_multiplier = 1, .reload_percent = 100,
+                                  .hits = BOTH, .splash_hits = BOTH, .splash_damage = 10, .splash_radius = WU(25),
+                                  .homing = 8, .homing_range = WU(60) },
+    /* retusa: LaserBoltBulletType(5.2, 12), healPercent 5.5 */
+    [BULLET_RETUSA_BOLT]      = { .speed = WU(5.2f), .damage = 12, .lifetime = 30, .ammo_multiplier = 1, .reload_percent = 100,
+                                  .hits = BOTH, .heal = 55 },
+    /* retusa's mines: speed 0.7 gaining 1.7 % a tick (drag -0.017) over 87
+     * ticks, here an even speed with the same reach; collidesAir = false,
+     * splash 40 in 32, homingPower 0.05, healPercent 4 */
+    [BULLET_RETUSA_TORPEDO]   = { .speed = WU(1.6f), .damage = 1, .lifetime = 87, .ammo_multiplier = 1, .reload_percent = 100,
+                                  .hits = HITS_GROUND, .splash_hits = HITS_GROUND, .splash_damage = 40,
+                                  .splash_radius = WU(32), .homing = 5, .homing_range = WU(50), .hit_size = WU(11),
+                                  .heal = 40 },
 };
 
 /* fuse: ShrapnelBulletType, length = range + 10 */
@@ -1350,6 +1369,20 @@ const UnitDef unit_defs[UNIT_TYPE_COUNT] = {
      * follows (DefenderAI). Carrying payloads and building are not ported. */
     [UNIT_OCT]     = { "oct", 24000, WU(0.8f), WU(66), 1, WU(140), .ai = AI_DEFENDER, .armor = 20, .targets = 0,
                        .rotate_speed = 1, .accel = 4, .drag = 2, .force_field = 1 },
+    /* naval (UnitTypes risso, retusa): GroundAI over the water. The retusa's
+     * repair beam (RepairBeamWeapon) is not ported */
+    [UNIT_RISSO]   = { "risso", 280, WU(1.1f), WU(10), 0, WU(175), .ai = AI_GROUND, .naval = 1, .armor = 2,
+                       .targets = BOTH, .rotate_speed = 2, .weapon_count = 2,
+                       .weapon = { { .kind = WEAPON_BULLET, .bullet = BULLET_STANDARD, .reload = 13, .mirror = 1,
+                                     .alternate = 1, .rotate = 1, .x = WU(4), .y = WU(1.5f) },
+                                   { .kind = WEAPON_BULLET, .bullet = BULLET_RISSO_MISSILE, .reload = 25, .rotate = 1,
+                                     .y = -WU(5) } } },
+    [UNIT_RETUSA]  = { "retusa", 270, WU(0.9f), WU(11), 0, WU(100), .ai = AI_GROUND, .naval = 1, .armor = 3,
+                       .targets = BOTH, .rotate_speed = 4, .build_speed = 150, .weapon_count = 2,
+                       .weapon = { { .kind = WEAPON_BULLET, .bullet = BULLET_RETUSA_BOLT, .reload = 22, .mirror = 1,
+                                     .alternate = 1, .rotate = 1, .x = WU(4.5f), .y = -WU(3.5f) },
+                                   { .kind = WEAPON_BULLET, .bullet = BULLET_RETUSA_TORPEDO, .reload = 90, .shots = 3,
+                                     .inaccuracy = DEG(2), .rotate = 1, .length = WU(50) } } },
 };
 
 int block_is_core(int block) {
@@ -1370,7 +1403,7 @@ const char *unit_label(int unit) {
     static const char *const labels[UNIT_TYPE_COUNT] = {
         "Dagger", "Crawler", "Flare", "Alpha", "Mace", "Fortress", "Nova", "Pulsar", "Quasar", "Atrax", "Spiroct",
         "Horizon", "Zenith", "Mono", "Poly", "Mega", "Beta", "Gamma", "Scepter", "Vela", "Arkyid", "Antumbra",
-        "Quad", "Reign", "Corvus", "Toxopid", "Eclipse", "Oct",
+        "Quad", "Reign", "Corvus", "Toxopid", "Eclipse", "Oct", "Risso", "Retusa",
     };
     return unit >= 0 && unit < UNIT_TYPE_COUNT ? labels[unit] : "";
 }
@@ -1386,8 +1419,14 @@ static const FactoryDef air_factory = {
     .items = { ITEM_SILICON, ITEM_LEAD }, .capacity = { 60, 30 }, .plan_count = 2, .power = 120,
     .plans = { { UNIT_FLARE, 60 * 15, { 15, 0 } }, { UNIT_MONO, 60 * 35, { 30, 15 } } },
 };
+/* navalFactory: capacity twice the most a plan takes */
+static const FactoryDef naval_factory = {
+    .items = { ITEM_SILICON, ITEM_METAGLASS, ITEM_TITANIUM }, .capacity = { 40, 70, 40 }, .plan_count = 2, .power = 120,
+    .plans = { { UNIT_RISSO, 60 * 45, { 20, 35, 0 } }, { UNIT_RETUSA, 60 * 35, { 15, 0, 20 } } },
+};
 const FactoryDef *factory_def(int block) {
-    return block == BLOCK_GROUND_FACTORY ? &ground_factory : block == BLOCK_AIR_FACTORY ? &air_factory : 0;
+    return block == BLOCK_GROUND_FACTORY ? &ground_factory : block == BLOCK_AIR_FACTORY ? &air_factory
+         : block == BLOCK_NAVAL_FACTORY ? &naval_factory : 0;
 }
 
 static const ReconstructorDef additive = {

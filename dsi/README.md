@@ -205,7 +205,15 @@ Lo que ya funciona:
       reparación** que da 130 de vida cada 2 s a las unidades aliadas cercanas.
     - En las oleadas aparecen reign (desde la 81), corvus (145, con 100 de escudo) y toxopid (210,
       con 1000), como en `Waves.java`.
-  - Faltan (próximas fases): los bloques de cargas (`payload`), las fábricas navales y la lógica.
+  - **Fábrica naval** (3x3, fase 12): flota (se construye sobre agua, también profunda) y fabrica
+    **risso** (45 s, silicio 20 y metavidrio 35) y **retusa** (35 s, silicio 15 y titanio 20) con
+    1,2 de energía. Las unidades navales (`UnitWaterMove`) solo se mueven sobre suelos líquidos
+    (agua, agua con arena, alquitrán) siguiendo su propio campo de caminos (`Pathfinder.costNaval`:
+    lejos de la orilla), y la fábrica espera a tener agua delante para sacarlas.
+    - **Risso** (280, blindaje 2): ametralladoras giratorias y un lanzamisiles teledirigido.
+    - **Retusa** (270, blindaje 3): láseres que curan edificios propios y minas submarinas
+      teledirigidas que solo dañan unidades de tierra y agua (40 de área).
+  - Faltan (próximas fases): los bloques de cargas (`payload`) y la lógica.
 - Items: cobre, plomo, arena, carbón, grafito, silicio, titanio, torio, plastanio, tejido de fase,
   pirotita, metavidrio, chatarra (vetas nuevas), esporas, compuesto explosivo y aleación sobrecargada.
   Cadenas de producción: carbón → prensa → grafito, carbón + arena + energía → silicio,
@@ -576,6 +584,10 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
   pequeños (al 75 % y al 62 %). El corvus recarga en 255 ticks en vez de 350 (el contador es de 8
   bits); el toxopid no hace daño al pisar ni aplica `sapped`; el oct no carga bloques ni construye.
   El tetrativo no da unidades navales (omura, navanax).
+- Naval: solo están la risso y la retusa; los reconstructores no las mejoran (minke, oxynoe…). La
+  retusa no tiene el rayo de reparación (`RepairBeamWeapon`) y sus minas van a velocidad constante
+  (en el original aceleran) y salen a la vez en vez de una cada 7 ticks. No hay estela en el agua.
+  La fábrica naval se investiga sin completar Ruinous Shores, que este port no tiene.
 - El láser del quasar y el relámpago del pulsar solo dañan enemigos (no curan edificios), y las
   unidades no tienen órdenes: siempre hacen lo de su IA por defecto.
 - El cruce guarda un item por dirección (el original, hasta 6) y tarda lo mismo que una casilla de cinta.
@@ -624,7 +636,7 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 3. Más sectores de la campaña (Ruinous Shores, Windswept Islands, Stained Mountains…) y lanzar
    materiales entre sectores.
 4. Resto de bloques de Serpulo (cargas).
-5. Unidades navales y lógica.
+5. El resto de unidades navales (reconstructores) y la lógica.
 6. Música.
 
 ## Licencia y créditos

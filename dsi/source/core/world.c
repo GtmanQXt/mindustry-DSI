@@ -465,7 +465,8 @@ static int block_is_pump(int block) {
 }
 static int block_floats(int block) {
     return block_is_pump(block) || block_is_conduit(block) || block == BLOCK_LIQUID_ROUTER ||
-           block == BLOCK_LIQUID_CONTAINER || block == BLOCK_LIQUID_TANK || block == BLOCK_LIQUID_JUNCTION;
+           block == BLOCK_LIQUID_CONTAINER || block == BLOCK_LIQUID_TANK || block == BLOCK_LIQUID_JUNCTION ||
+           block == BLOCK_NAVAL_FACTORY;
 }
 
 /* over the tiles of a block: 0 = liquidMultiplier of the tiles with a
@@ -1574,7 +1575,7 @@ static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit,
             return 1;
         }
         case BLOCK_GROUND_FACTORY:
-        case BLOCK_AIR_FACTORY:
+        case BLOCK_AIR_FACTORY: case BLOCK_NAVAL_FACTORY:
         case BLOCK_ADDITIVE_RECONSTRUCTOR:
         case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
         case BLOCK_EXPONENTIAL_RECONSTRUCTOR:
@@ -3395,7 +3396,7 @@ void world_update(World *w) {
                 case BLOCK_COMBUSTION_GENERATOR: generator_update(w, t, x, y); break;
                 case BLOCK_SILICON_SMELTER: if (t->part == 0) smelter_update(w, t, x, y); break;
                 case BLOCK_GROUND_FACTORY:
-                case BLOCK_AIR_FACTORY: if (t->part == 0) factory_update(w, t, x, y); break;
+                case BLOCK_AIR_FACTORY: case BLOCK_NAVAL_FACTORY: if (t->part == 0) factory_update(w, t, x, y); break;
                 case BLOCK_ADDITIVE_RECONSTRUCTOR:
                 case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
                 case BLOCK_EXPONENTIAL_RECONSTRUCTOR:
