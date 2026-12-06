@@ -33,13 +33,17 @@
 #define TOUCH_BTNS     3
 static const int touch_btn_icon[TOUCH_BTNS] = { 0 /* HUD_ICON_MENU */, 1 /* HUD_ICON_PAUSE */, 4 /* HUD_ICON_SWAP */ };
 
-/* wave box: a frame, four lines of text (wave, next, enemies, core), the
- * skip-wave button */
+/* wave box: a frame; at the left the player's ship between its two health
+ * bars (HudFragment), then four lines of text (wave, next, enemies, core)
+ * and the skip-wave button */
 #define HUD_WAVE_ROW   2
 #define HUD_WAVE_H     6
 #define HUD_WAVE_W     17
+#define HUD_SHIP_COL   1      /* the bars: 2 columns, 4 rows; the icon over the middle 2 */
+#define HUD_SHIP_ROW   (HUD_WAVE_ROW + 1)
+#define HUD_WAVE_TEXT  3      /* the text's column */
 #define HUD_SKIP_COL   14
-#define HUD_SKIP_ROW   3
+#define HUD_SKIP_ROW   (HUD_WAVE_ROW + 3)
 
 /* minimap: 2 px per world tile, 16 x 16 cells */
 #define MINI_COL       0

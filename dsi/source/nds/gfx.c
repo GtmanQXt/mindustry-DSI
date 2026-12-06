@@ -323,43 +323,62 @@ static void build_toolbar(uint8_t *out) {
         strip[STRIP_HLINE * 64 + 3 * 8 + k] = lit;
     }
     memset(strip + STRIP_BUTTON * 64, lit, 64);
-    /* the ship's health bar (HudFragment's side bars, in Pal.health ff341c):
-     * 4 px tall on black, filled from the left */
-    uint8_t health = nearest(0xff >> 3, 0x34 >> 3, 0x1c >> 3), empty = nearest(6, 6, 6);
-    for (int n = 0; n <= 8; n++)
-        for (int y = 2; y < 6; y++)
-            for (int x = 0; x < 8; x++) strip[(STRIP_HEALTH + n) * 64 + y * 8 + x] = x < n ? health : empty;
+    /* the ship's health bars: a narrow bar bent like "<" (SideBar), filled
+     * from the bottom in Pal.health (ff341c), the rest dark */
+    uint8_t health = nearest(0xff >> 3, 0x34 >> 3, 0x1c >> 3), empty = nearest(7, 7, 8);
+    uint8_t *sbar = out + GFX_SIDEBAR * GFX_BYTES;
+    memset(sbar, 0, 9 * GFX_BYTES);
+    for (int cell = 0; cell < SIDEBAR_CELLS; cell++)
+        for (int n = 0; n <= 8; n++)
+            for (int r = 0; r < 8; r++) {
+                int y = cell * 8 + r, d = 2 * y - (SIDEBAR_PX - 1);
+                d = d < 0 ? -d : d;
+                /* straight in the middle, bent inward over the last 8 px */
+                int x0 = d > SIDEBAR_PX / 2 ? (d - SIDEBAR_PX / 2) * 3 / (SIDEBAR_PX / 2 - 1) : 0;
+                for (int x = x0; x < x0 + 2; x++)
+                    sbar[(cell * 9 + n) * 64 + r * 8 + x] = r >= 8 - n ? health : empty;
+            }
+    gfx_ship_icon(UNIT_ALPHA, out + GFX_SHIP * GFX_BYTES);
 }
 
 void gfx_fill_strip(const World *w, uint8_t out[32]) {
     for (int c = 0; c < 32; c++) out[c] = STRIP_BLANK;
-    /* the items the core has, as many as fit before the health bar */
+    /* the items the core has, as many as fit */
     int col = 1;
     for (int i = ITEM_COPPER; i < ITEM_COUNT; i++) {
         if (!w->core_items[i]) continue;
         unsigned n = w->core_items[i] > 9999 ? 9999 : (unsigned)w->core_items[i];
         char digits[8];
         int len = snprintf(digits, sizeof(digits), "%u", n);
-        if (col + 1 + len > STRIP_HEALTH_COL - 1) break;
+        if (col + 1 + len > 32) break;
         out[col] = (uint8_t)(STRIP_ITEM + i);
         for (int k = 0; k < len; k++) out[col + 1 + k] = (uint8_t)(STRIP_DIGIT + digits[k] - '0');
         col += len + 2;
     }
-    gfx_health_bar(w, out + STRIP_HEALTH_COL, STRIP_HEALTH_CELLS);
 }
 
-void gfx_health_bar(const World *w, uint8_t *out, int cells) {
+int gfx_ship_health_px(const World *w) {
     const Unit *u = world_player(w);
-    int px = 0;
-    if (u) {
-        int max = unit_defs[u->type].health;
-        px = u->health <= 0 ? 0 : (u->health * cells * 8 + max - 1) / max;
-        if (px > cells * 8) px = cells * 8;
-    }
-    for (int c = 0; c < cells; c++) {
-        int n = px - c * 8;
-        out[c] = (uint8_t)(STRIP_HEALTH + (n < 0 ? 0 : n > 8 ? 8 : n));
-    }
+    if (!u || u->health <= 0) return 0;
+    int max = unit_defs[u->type].health, px = (u->health * SIDEBAR_PX + max - 1) / max;
+    return px > SIDEBAR_PX ? SIDEBAR_PX : px;
+}
+
+void gfx_ship_icon(int unit_type, uint8_t out[256]) {
+    /* the sprite (art faces up) shrunk to 16 px: the first coloured pixel of each square */
+    int size;
+    const uint8_t *spr = gfx_unit_sprite(unit_type, &size);
+    int step = size / 16;
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 16; x++) {
+            uint8_t c = 0;
+            for (int k = 0; k < step * step && !c; k++) {
+                /* the sprite is in 8x8 tiles, row after row (1D sprite VRAM) */
+                int sx = x * step + k % step, sy = y * step + k / step;
+                c = spr[((sy / 8) * (size / 8) + sx / 8) * 64 + (sy % 8) * 8 + sx % 8];
+            }
+            out[((y / 8) * 2 + x / 8) * 64 + (y % 8) * 8 + x % 8] = c;
+        }
 }
 
 /* Minimap colours, like MinimapRenderer: the block's colour, the team's

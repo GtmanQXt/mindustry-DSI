@@ -28,7 +28,7 @@
  *     slots of the interface set.
  * A gfx value can carry an extended palette number in bits 12..15 (drills:
  * the item they mine; toolbar icons: ICON_*). */
-#define STRIP_TILES (ITEM_COUNT + 10 + 3 + 9)
+#define STRIP_TILES (ITEM_COUNT + 10 + 3)
 #define STRIP_GFX   ((STRIP_TILES + 3) / 4)
 /* the HUD's buttons (GFX_HUD + n); swap: the game to the other screen */
 enum { HUD_ICON_MENU = 0, HUD_ICON_PAUSE, HUD_ICON_PLAY, HUD_ICON_TREE, HUD_ICON_SWAP, HUD_ICONS };
@@ -61,7 +61,9 @@ enum {
     GFX_ROTATE = GFX_TAB + CAT_COUNT * 2,   /* rotate button */
     GFX_MENU_ICON,                     /* + MENU_ICON_* * 2 + selected: title menu buttons */
     GFX_ICON_SLOT = GFX_MENU_ICON + 6 * 2,  /* + n: toolbar icons copied by main.c */
-    GFX_SUB_END = GFX_ICON_SLOT + GFX_ICON_SLOTS,
+    GFX_SIDEBAR = GFX_ICON_SLOT + GFX_ICON_SLOTS,   /* the ship's health bars: SIDEBAR_TILE */
+    GFX_SHIP = GFX_SIDEBAR + 9,        /* the player's ship's icon (gfx_ship_icon) */
+    GFX_SUB_END,
 
     GFX_VIRT = GFX_SUB_END,
     GFX_ROUTER = GFX_VIRT,
@@ -136,8 +138,7 @@ enum {
     STRIP_VLINE = STRIP_DIGIT + 10,
     STRIP_HLINE,
     STRIP_BUTTON,          /* lighter panel colour, behind button labels */
-    STRIP_HEALTH,          /* + 0..8: 8 px of the ship's health bar, that many filled */
-    STRIP_COUNT = STRIP_HEALTH + 9
+    STRIP_COUNT
 };
 
 #define GFX_TILE_BYTES 64                 /* 8x8 at 8 bits per pixel */
@@ -158,13 +159,24 @@ uint8_t gfx_ext_index(int sub, int pal, uint8_t idx);
 
 /* Draw every background gfx into `out` (GFX_COUNT * GFX_BYTES bytes). */
 void gfx_build_tiles(uint8_t *out);
-/* The core's items strip under the world (STRIP_* tiles): the items and
- * their amounts, then the player's ship's health bar at the right. */
-#define STRIP_HEALTH_COL 23
-#define STRIP_HEALTH_CELLS 8
+/* The core's items strip under the world (STRIP_* tiles). */
 void gfx_fill_strip(const World *w, uint8_t out[32]);
-/* the ship's health as `cells` STRIP_HEALTH tiles (empty while it is dead) */
-void gfx_health_bar(const World *w, uint8_t *out, int cells);
+
+/* The HUD's wave box: the player's ship between two health bars, as
+ * HudFragment's SideBars (Pal.health, filled from the bottom). Each bar is
+ * 4 tiles tall: tile `cell` (0 top .. 3) with n (0..8) rows filled, in the
+ * bottom screen's tile numbers; the right bar is the left one flipped. */
+#define SIDEBAR_CELLS 4
+#define SIDEBAR_PX (SIDEBAR_CELLS * 8)
+#define SIDEBAR_TILE(cell, n) ((GFX_SIDEBAR - GFX_STRIP) * 4 + (cell) * 9 + (n))
+static inline int sidebar_fill(int cell, int px) {
+    int n = px - (SIDEBAR_CELLS - 1 - cell) * 8;
+    return n < 0 ? 0 : n > 8 ? 8 : n;
+}
+/* the ship's health in bar pixels (0 while it is dead) */
+int gfx_ship_health_px(const World *w);
+/* the ship's icon, 16x16 as a gfx (four 8x8 tiles), from its sprite */
+void gfx_ship_icon(int unit_type, uint8_t out[256]);
 
 /* Animation: frame index for a tick, and the data to copy over the animated
  * slots. Both are contiguous, 4-byte aligned blocks. */

@@ -6,7 +6,7 @@ original, que usamos como base y referencia.
 
 ![Las dos pantallas: el juego arriba y, abajo, el HUD: botones, oleada, minimapa y panel de bloques](docs/preview_screens.png)
 
-![El juego en la pantalla táctil: arriba el HUD (con el botón nuevo de cambiar de pantalla), abajo el mapa con los botones de menú, pausa y devolver el juego arriba, y la barra de vida de la nave a la derecha de la franja](docs/preview_touch.png)
+![El juego en la pantalla táctil: arriba el HUD (con el botón nuevo de cambiar de pantalla), abajo el mapa con los botones de menú, pausa y devolver el juego arriba, y la vida de la nave en el recuadro de oleada](docs/preview_touch.png)
 
 ![Vista previa más amplia del mapa](docs/preview.png)
 
@@ -349,8 +349,7 @@ Lo que ya funciona:
   jugar con el juego en la pantalla táctil (también con un botón del HUD), mostrar los FPS y la
   velocidad del cursor. Se abren desde el inicio o la pausa.
 - **Pantalla superior**: el juego, con scroll suave, y abajo una franja con los materiales que tiene el
-  núcleo (los que caben) y, a la derecha, la **barra de vida de la nave** en `Pal.health`, como las
-  barras laterales del HUD del original.
+  núcleo (los que caben).
 - **Juego en la pantalla táctil** (botón del HUD u opción): el juego baja a la pantalla táctil y el HUD
   sube. El lápiz **solo mueve la nave**: va adonde se toca o se arrastra, y mina el mineral que haya ahí.
   La cruceta mueve el cursor de construcción y A/B ponen o quitan bloques, como siempre. Encima del
@@ -361,7 +360,9 @@ Lo que ya funciona:
   - **Botones arriba a la izquierda** con los iconos del original: menú (abre la pausa), pausa/continuar
     (detiene la partida sin abrir el menú), la **rama de tecnología** y, tras el de rotar, el de pasar
     el juego a la pantalla táctil.
-  - **Recuadro de oleada** debajo: «Oleada N», el tiempo hasta la próxima (o «En pausa»), los enemigos
+  - **Recuadro de oleada** debajo, como el del original: a la izquierda el **icono de tu nave** entre
+    dos **barras laterales de vida** en `Pal.health` (las `SideBar` de `HudFragment`, que se vacían de
+    arriba abajo), y al lado «Oleada N», el tiempo hasta la próxima (o «En pausa»), los enemigos
     que quedan y la vida del núcleo, con el botón ▶ para llamar la siguiente oleada ya.
   - **Minimapa** de todo el mapa, con las unidades y el recuadro de lo que se ve arriba. Tocarlo o
     arrastrar sobre él lleva el cursor y la cámara ahí.

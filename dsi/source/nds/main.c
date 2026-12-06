@@ -61,6 +61,7 @@ static int bg_sub, bg_over;
 static u16 *map_sub, *map_over, *sub_tiles;
 #define SUB_TILE(gfx, k) gfx_sub_entry(gfx, k)   /* interface gfx in the sub tile set */
 #define SUB_STRIP(k)     STRIP_SUB(k)
+#define MAP_FLIP_H       (1 << 10)   /* map entry: the tile mirrored */
 #define SUB_MINI_TILE0   ((GFX_SUB_END - GFX_STRIP) * 4)
 /* after the minimap: the tech tree's frames, a clear tile, item icons on
  * black, node pictures and the line pieces in use */
@@ -829,6 +830,8 @@ static void over_border(int col, int row, int w, int h, int kind) {
         }
 }
 
+static int ship_icon_shown = -1;   /* the ship type whose icon is in GFX_SHIP */
+
 static void draw_sub_layer(int screen) {
     if (screen == SCREEN_TECH) {
         draw_tech_plane();
@@ -851,6 +854,8 @@ static void draw_sub_layer(int screen) {
     sub_icon(HUD_TREE_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_TREE);
     sub_icon(HUD_SWAP_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_SWAP);
     over_border(0, HUD_WAVE_ROW, HUD_WAVE_W, HUD_WAVE_H, FRAME_GRAY);
+    sub_icon(HUD_SHIP_COL, HUD_SHIP_ROW + 1, GFX_SHIP);
+    ship_icon_shown = -1;
     sub_icon(HUD_SKIP_COL, HUD_SKIP_ROW, GFX_HUD + HUD_ICON_PLAY);
     for (int y = 0; y < MINI_CELLS; y++)
         for (int x = 0; x < MINI_CELLS; x++)
@@ -1259,30 +1264,45 @@ static void draw_game_text(void) {
     memset(tx_text, ' ', sizeof(tx_text));
     memset(tx_color, TEXT_WHITE, sizeof(tx_color));
 
-    /* the wave box: "Oleada N", the time to the next one, the enemies */
+    /* the wave box: the ship between its health bars (HudFragment's
+     * SideBars, the left and the right one), and its icon when it changes */
+    int hp = gfx_ship_health_px(&world);
+    for (int c = 0; c < SIDEBAR_CELLS; c++) {
+        u16 t = (u16)SIDEBAR_TILE(c, sidebar_fill(c, hp));
+        map_over[(HUD_SHIP_ROW + c) * 32 + HUD_SHIP_COL] = t;
+        map_over[(HUD_SHIP_ROW + c) * 32 + HUD_SHIP_COL + 1] = t | MAP_FLIP_H;
+    }
+    int ship = world.units[0].type;
+    if (ship != ship_icon_shown) {
+        static u8 icon[256];
+        gfx_ship_icon(ship, icon);
+        vram_copy(sub_tiles + (GFX_SHIP - GFX_STRIP) * GFX_BYTES / 2, icon, GFX_BYTES);
+        ship_icon_shown = ship;
+    }
+    /* "Oleada N", the time to the next one, the enemies, the core */
+    const int wide = HUD_WAVE_W - 1 - HUD_WAVE_TEXT, narrow = HUD_SKIP_COL - HUD_WAVE_TEXT;
     int secs = world.wave_timer / 60;
     int capture = world_sector_capture_wave(&world);
-    if (capture) snprintf(buf, sizeof(buf), "Oleada %d/%d", world.wave + 1 > capture ? capture : world.wave + 1, capture);
-    else snprintf(buf, sizeof(buf), "Oleada %d", world.wave + 1);
-    tx_putn(HUD_WAVE_ROW + 1, 1, HUD_WAVE_W - 2, TEXT_ACCENT, buf);
     if (world.game_over) {
-        tx_put(HUD_WAVE_ROW + 2, 1, TEXT_RED, "Nucleo caido");
-        tx_put(HUD_WAVE_ROW + 3, 1, TEXT_LIGHT, world.sector.id ? "A: reintentar" : "A: otra partida");
-    } else if (world.sector.captured) {
-        tx_putn(HUD_WAVE_ROW + 2, 1, HUD_WAVE_W - 2, TEXT_ACCENT, "Sector capturado");
-        int n = world_unit_count(&world, TEAM_CRUX);
-        snprintf(buf, sizeof(buf), "%d enemigo%s", n, n == 1 ? "" : "s");
-        tx_putn(HUD_WAVE_ROW + 3, 1, HUD_WAVE_W - 2, n ? TEXT_WHITE : TEXT_GRAY, buf);
+        tx_putn(HUD_WAVE_ROW + 1, HUD_WAVE_TEXT, wide, TEXT_RED, "Nucleo caido");
+        tx_putn(HUD_WAVE_ROW + 2, HUD_WAVE_TEXT, wide, TEXT_LIGHT, world.sector.id ? "A: reintentar" : "A: nueva");
     } else {
-        if (sim_paused) snprintf(buf, sizeof(buf), "En pausa");
-        else snprintf(buf, sizeof(buf), "Proxima %d:%02d", secs / 60, secs % 60);
-        tx_putn(HUD_WAVE_ROW + 2, 1, HUD_SKIP_COL - 1, sim_paused ? TEXT_GRAY : TEXT_LIGHT, buf);
-        int n = world_unit_count(&world, TEAM_CRUX);
-        snprintf(buf, sizeof(buf), "%d enemigo%s", n, n == 1 ? "" : "s");
-        tx_putn(HUD_WAVE_ROW + 3, 1, HUD_WAVE_W - 2, n ? TEXT_WHITE : TEXT_GRAY, buf);
+        if (capture) snprintf(buf, sizeof(buf), "Oleada %d/%d", world.wave + 1 > capture ? capture : world.wave + 1, capture);
+        else snprintf(buf, sizeof(buf), "Oleada %d", world.wave + 1);
+        tx_putn(HUD_WAVE_ROW + 1, HUD_WAVE_TEXT, wide, TEXT_ACCENT, buf);
+        if (world.sector.captured) {
+            tx_putn(HUD_WAVE_ROW + 2, HUD_WAVE_TEXT, wide, TEXT_ACCENT, "Capturado");
+        } else {
+            if (sim_paused) snprintf(buf, sizeof(buf), "En pausa");
+            else snprintf(buf, sizeof(buf), "Proxima %d:%02d", secs / 60, secs % 60);
+            tx_putn(HUD_WAVE_ROW + 2, HUD_WAVE_TEXT, wide, sim_paused ? TEXT_GRAY : TEXT_LIGHT, buf);
+        }
     }
+    int n = world_unit_count(&world, TEAM_CRUX);
+    snprintf(buf, sizeof(buf), "%d enemigo%s", n, n == 1 ? "" : "s");
+    tx_putn(HUD_WAVE_ROW + 3, HUD_WAVE_TEXT, narrow, n ? TEXT_WHITE : TEXT_GRAY, buf);
     snprintf(buf, sizeof(buf), "Nucleo %d", world_core_health(&world));
-    tx_putn(HUD_WAVE_ROW + 4, 1, HUD_WAVE_W - 2, TEXT_LIGHT, buf);
+    tx_putn(HUD_WAVE_ROW + 4, HUD_WAVE_TEXT, narrow, TEXT_LIGHT, buf);
 
     /* the chosen block: name, cost (red when the core lacks it), state */
     BlockId sel = build_menu[selected];

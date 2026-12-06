@@ -351,6 +351,13 @@ static void bottom_screen(int cam_x, int cam_y, BlockId sel, int rotation, const
     ICON(HUD_TREE_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_TREE);
     ICON(HUD_SWAP_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_SWAP);
     BORDER(0, HUD_WAVE_ROW, HUD_WAVE_W, HUD_WAVE_H);
+    ICON(HUD_SHIP_COL, HUD_SHIP_ROW + 1, GFX_SHIP);
+    /* the ship's health bars (over: 2000 + tile, + 100 flipped) */
+    for (int c = 0; c < SIDEBAR_CELLS; c++) {
+        int t = c * 9 + sidebar_fill(c, gfx_ship_health_px(&w));
+        over[HUD_SHIP_ROW + c][HUD_SHIP_COL] = 2000 + t;
+        over[HUD_SHIP_ROW + c][HUD_SHIP_COL + 1] = 2100 + t;
+    }
     ICON(HUD_SKIP_COL, HUD_SKIP_ROW, GFX_HUD + HUD_ICON_PLAY);
     BORDER(HUD_PANEL_COL, HUD_INFO_ROW, HUD_PANEL_W, HUD_INFO_H);
     ICON(HUD_TEXT_COL, HUD_INFO_ROW + 1, gfx_icon(sel, w.unlocked[sel] ? ICON_NORMAL : ICON_LOCKED));
@@ -386,7 +393,10 @@ static void bottom_screen(int cam_x, int cam_y, BlockId sel, int rotation, const
                 for (int x = 0; x < 8; x++) {
                     int o = over[r][c];
                     uint8_t v = 0;
-                    if (o >= 1000) {
+                    if (o >= 2000) {
+                        int t = (o - 2000) % 100, flip = o >= 2100;
+                        v = tiles[(GFX_SIDEBAR * 4 + t) * 64 + y * 8 + (flip ? 7 - x : x)];
+                    } else if (o >= 1000) {
                         gfx_build_item_on_black(item_tile, (ItemId)(o - 1000));
                         v = item_tile[y * 8 + x];
                     } else if (o >= 0) {
@@ -424,10 +434,10 @@ static void bottom_screen(int cam_x, int cam_y, BlockId sel, int rotation, const
 
     /* the text, as draw_game_text */
     int secs = w.wave_timer / 60, n = world_unit_count(&w, TEAM_CRUX);
-    fprintf(f, "%d 1 {%d}Oleada %d\n", HUD_WAVE_ROW + 1, TEXT_ACCENT, w.wave + 1);
-    fprintf(f, "%d 1 {%d}Proxima %d:%02d\n", HUD_WAVE_ROW + 2, TEXT_LIGHT, secs / 60, secs % 60);
-    fprintf(f, "%d 1 {%d}%d enemigo%s\n", HUD_WAVE_ROW + 3, n ? TEXT_WHITE : TEXT_GRAY, n, n == 1 ? "" : "s");
-    fprintf(f, "%d 1 {%d}Nucleo %d\n", HUD_WAVE_ROW + 4, TEXT_LIGHT, world_core_health(&w));
+    fprintf(f, "%d %d {%d}Oleada %d\n", HUD_WAVE_ROW + 1, HUD_WAVE_TEXT, TEXT_ACCENT, w.wave + 1);
+    fprintf(f, "%d %d {%d}Proxima %d:%02d\n", HUD_WAVE_ROW + 2, HUD_WAVE_TEXT, TEXT_LIGHT, secs / 60, secs % 60);
+    fprintf(f, "%d %d {%d}%d enemigo%s\n", HUD_WAVE_ROW + 3, HUD_WAVE_TEXT, n ? TEXT_WHITE : TEXT_GRAY, n, n == 1 ? "" : "s");
+    fprintf(f, "%d %d {%d}Nucleo %d\n", HUD_WAVE_ROW + 4, HUD_WAVE_TEXT, TEXT_LIGHT, world_core_health(&w));
     /* the name over two lines of 10 columns, cut at a space */
     const char *name = block_defs[sel].label;
     int width = HUD_TEXT_W - 3, len = (int)strlen(name), cut = len;
@@ -1708,6 +1718,8 @@ int main(void) {
     world_screen(64, 56, "preview_touch.ppm", 1);
     title_screens(64, 56);
     w.unlocked[BLOCK_JUNCTION] = w.unlocked[BLOCK_ROUTER] = 1;
+    /* the ship hit: its health bars a little down */
+    if (w.units[0].alive) w.units[0].health = (int16_t)(unit_defs[w.units[0].type].health * 3 / 5);
     bottom_screen((cx - 12) * 16 + 64, (cy - 11) * 16 + 56, BLOCK_CONVEYOR, 0, "preview_bottom.ppm", "preview_bottom.txt");
     {
         /* the tech tree: the sorter half paid, chosen */
