@@ -522,7 +522,7 @@ static void title_screens(int x0, int y0) {
     f = fopen("preview_options_bottom.txt", "w");
     if (!f) return;
     static const char *opts[7][2] = {
-        { "Volumen efectos", "80%" }, { "Autoguardado", "Si" }, { "Juego en tactil", "No" },
+        { "Volumen efectos", "80%" }, { "Autoguardado", "Si" }, { "Juego en tactil", "Si" },
         { "Mostrar FPS", "No" }, { "Velocidad cursor", "Normal" }, { "Restablecer", "" }, { "Volver", "" },
     };
     fprintf(f, "0 0  OPCIONES\n");

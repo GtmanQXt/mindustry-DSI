@@ -134,8 +134,8 @@ typedef struct {
     int show_fps;
     int cursor_speed;             /* key repeat: 0 slow, 1 normal, 2 fast */
 } Options;
-static const Options default_options = { 100, 1, 0, 0, 1 };
-static Options opt = { 100, 1, 0, 0, 1 };
+static const Options default_options = { 100, 1, 1, 0, 1 };
+static Options opt = { 100, 1, 1, 0, 1 };
 static int fps = 60;
 
 static u16 *vram_logo[4];         /* title logo, four 64x32 sprites */

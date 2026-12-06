@@ -377,7 +377,8 @@ void gfx_ship_icon(int unit_type, uint8_t out[256]) {
                 int sx = x * step + k % step, sy = y * step + k / step;
                 c = spr[((sy / 8) * (size / 8) + sx / 8) * 64 + (sy % 8) * 8 + sx % 8];
             }
-            out[((y / 8) * 2 + x / 8) * 64 + (y % 8) * 8 + x % 8] = c;
+            /* the icon replaces the panel's tile: its background is the panel's colour */
+            out[((y / 8) * 2 + x / 8) * 64 + (y % 8) * 8 + x % 8] = c ? c : gfx_black();
         }
 }
 

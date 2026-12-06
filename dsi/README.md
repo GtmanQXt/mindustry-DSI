@@ -346,11 +346,11 @@ Lo que ya funciona:
     - `tools/convert_planet.py` lo genera a partir del código del original, con una paleta propia de
       256 colores. La DS lo dibuja por software, porque no hay sitio para mallas 3D ni sombreadores.
 - **Opciones** (se guardan en `mindustry-dsi.cfg` en la tarjeta): volumen de los efectos, autoguardado,
-  jugar con el juego en la pantalla táctil (también con un botón del HUD), mostrar los FPS y la
+  jugar con el juego en la pantalla táctil (activado de serie; también con un botón del HUD), mostrar los FPS y la
   velocidad del cursor. Se abren desde el inicio o la pausa.
 - **Pantalla superior**: el juego, con scroll suave, y abajo una franja con los materiales que tiene el
   núcleo (los que caben).
-- **Juego en la pantalla táctil** (botón del HUD u opción): el juego baja a la pantalla táctil y el HUD
+- **Juego en la pantalla táctil** (de serie; se cambia con el botón del HUD o la opción): el juego baja a la pantalla táctil y el HUD
   sube. El lápiz **solo mueve la nave**: va adonde se toca o se arrastra, y mina el mineral que haya ahí.
   La cruceta mueve el cursor de construcción y A/B ponen o quitan bloques, como siempre. Encima del
   mapa, arriba a la izquierda, hay tres botones: menú (pausa), pausar/continuar y devolver el juego a la
