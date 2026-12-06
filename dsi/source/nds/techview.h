@@ -13,28 +13,33 @@
 #include "techtree.h"
 #include "world.h"
 
-/* The tree is drawn on a 64x64-cell plane (a 512x512 background that
- * wraps around). Node positions are cell corners: a node covers the 4x4
- * cells around its position, and lines run along cell edges. */
+/* The tree lies on a TECHVIEW_W x TECHVIEW_H-cell grid. Node positions
+ * are cell corners: a node covers the 4x4 cells around its position, and
+ * lines run along cell edges. The whole tree is bigger than the DS's
+ * largest background (64x64 cells, 512x512 px, wrapping around), so
+ * main.c draws the 64x64 cells around the view into it, and again as the
+ * view moves on. */
+#define TECHVIEW_W     128
+#define TECHVIEW_H     96
 #define TECHVIEW_PLANE 64
 
 typedef struct {
     TechLayoutNode nodes[TECH_NODE_COUNT];
     uint8_t visible[TECH_NODE_COUNT];
-    int origin_x, origin_y;                /* the core's centre on the plane */
-    int min_x, min_y, max_x, max_y;        /* cells covered by visible nodes, on the plane */
-    /* line masks (LINE_* of gfx.h) of each plane cell */
-    uint8_t gray[TECHVIEW_PLANE][TECHVIEW_PLANE], lit[TECHVIEW_PLANE][TECHVIEW_PLANE];
+    int origin_x, origin_y;                /* the core's centre on the grid */
+    int min_x, min_y, max_x, max_y;        /* cells covered by visible nodes, on the grid */
+    /* line masks (LINE_* of gfx.h) of each grid cell */
+    uint8_t gray[TECHVIEW_H][TECHVIEW_W], lit[TECHVIEW_H][TECHVIEW_W];
 } TechView;
 
 /* Lay out the tree (once) and work out what is visible (after research). */
 void techview_init(TechView *v);
 void techview_update(TechView *v, const World *w);
 
-/* The node covering a plane cell, or -1; `part` (0..15) is which of its
+/* The node covering a grid cell, or -1; `part` (0..15) is which of its
  * 4x4 cells. */
 int techview_node_at(const TechView *v, int px, int py, int *part);
-/* Plane position (cell corner) of a node's centre. */
+/* Grid position (cell corner) of a node's centre. */
 void techview_node_cell(const TechView *v, int node, int *px, int *py);
 /* FRAME_* of a node: researched (accent), can spend (gray), can't (red);
  * and NODE_ICON_* for its icon. */

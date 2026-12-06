@@ -5,6 +5,7 @@
  * This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.
  */
 #include <stddef.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -15,6 +16,7 @@
 #include "trig.h"
 #include "sector.h"
 #include "logicview.h"
+#include "techview.h"
 
 static int failures = 0;
 #define CHECK(cond) do { \
@@ -2795,6 +2797,31 @@ static void test_campaign(void) {
     remove(path);
 }
 
+/* The whole tech tree fits techview's grid (main.c draws it 64x64 cells
+ * at a time; the tree is wider than that) and no two nodes overlap. */
+static void test_tech_grid(void) {
+    static TechLayoutNode n[TECH_NODE_COUNT];
+    tech_layout(n);
+    int x0 = 0, x1 = 0, y0 = 0, y1 = 0;
+    for (int i = 0; i < TECH_NODE_COUNT; i++) {
+        if (n[i].x < x0) x0 = n[i].x;
+        if (n[i].x > x1) x1 = n[i].x;
+        if (n[i].y < y0) y0 = n[i].y;
+        if (n[i].y > y1) y1 = n[i].y;
+    }
+    /* techview_init's origin: the tree centred on the grid */
+    int ox = TECHVIEW_W / 2 - (x0 + x1) / 2, oy = TECHVIEW_H / 2 - (y0 + y1) / 2, half = TECH_NODE_CELLS / 2;
+    CHECK(x1 - x0 + 1 > TECHVIEW_PLANE);   /* why the window: one plane would not hold it */
+    CHECK(ox + x0 - half >= 0 && ox + x1 + half <= TECHVIEW_W);
+    CHECK(oy + y0 - half >= 0 && oy + y1 + half <= TECHVIEW_H);
+    int overlaps = 0;
+    for (int i = 0; i < TECH_NODE_COUNT; i++)
+        for (int j = i + 1; j < TECH_NODE_COUNT; j++)
+            if (abs(n[i].x - n[j].x) < TECH_NODE_CELLS && abs(n[i].y - n[j].y) < TECH_NODE_CELLS) overlaps++;
+    CHECK(overlaps == 0);
+    printf("rama de tecnologia: %dx%d casillas, cabe\n", x1 - x0 + TECH_NODE_CELLS, y1 - y0 + TECH_NODE_CELLS);
+}
+
 int main(void) {
     printf("sizeof(World) = %u bytes\n", (unsigned)sizeof(World));
     test_generate();
@@ -2849,6 +2876,7 @@ int main(void) {
     test_payload_and_pads();
     test_logic();
     test_logicview();
+    test_tech_grid();
     test_save_load();
     if (failures) { printf("%d comprobaciones fallidas\n", failures); return 1; }
     printf("todas las pruebas pasaron\n");

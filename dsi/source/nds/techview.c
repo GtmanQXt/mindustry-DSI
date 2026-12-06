@@ -15,7 +15,7 @@
 void techview_init(TechView *v) {
     memset(v, 0, sizeof(*v));
     tech_layout(v->nodes);
-    /* the whole tree (every node) centred on the plane */
+    /* the whole tree (every node) centred on the grid */
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     for (int i = 0; i < TECH_NODE_COUNT; i++) {
         if (v->nodes[i].x < x0) x0 = v->nodes[i].x;
@@ -23,12 +23,12 @@ void techview_init(TechView *v) {
         if (v->nodes[i].y < y0) y0 = v->nodes[i].y;
         if (v->nodes[i].y > y1) y1 = v->nodes[i].y;
     }
-    v->origin_x = TECHVIEW_PLANE / 2 - (x0 + x1) / 2;
-    v->origin_y = TECHVIEW_PLANE / 2 - (y0 + y1) / 2;
+    v->origin_x = TECHVIEW_W / 2 - (x0 + x1) / 2;
+    v->origin_y = TECHVIEW_H / 2 - (y0 + y1) / 2;
 }
 
 static void mark(TechView *v, int x, int y, int mask, int lit) {
-    if (x < 0 || y < 0 || x >= TECHVIEW_PLANE || y >= TECHVIEW_PLANE) return;
+    if (x < 0 || y < 0 || x >= TECHVIEW_W || y >= TECHVIEW_H) return;
     if (lit) v->lit[y][x] |= (uint8_t)mask;
     else v->gray[y][x] |= (uint8_t)mask;
 }
@@ -64,7 +64,8 @@ static void segment(TechView *v, int x0, int y0, int x1, int y1, int lit) {
 void techview_update(TechView *v, const World *w) {
     memset(v->gray, 0, sizeof(v->gray));
     memset(v->lit, 0, sizeof(v->lit));
-    v->min_x = v->min_y = TECHVIEW_PLANE;
+    v->min_x = TECHVIEW_W;
+    v->min_y = TECHVIEW_H;
     v->max_x = v->max_y = 0;
     for (int i = 0; i < TECH_NODE_COUNT; i++) {
         v->visible[i] = (uint8_t)world_research_visible(w, v->nodes[i].content);

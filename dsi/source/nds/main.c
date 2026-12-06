@@ -1405,13 +1405,29 @@ static inline u16 *plane_entry(int px, int py) {
  * they are needed. */
 static u8 icon_shown[TECH_NODE_COUNT];   /* locked + 1; 0 = not built */
 
+/* BG1 holds the 64x64 cells of the tree from (tech_win_x, tech_win_y): the
+ * view with some cells around it */
+static int tech_win_x, tech_win_y;
+#define TECH_WIN_LEFT 16
+#define TECH_WIN_TOP  20
+
+/* whether the view at a scroll (px) is still inside the drawn window */
+static int tech_window_holds(int sx, int sy) {
+    int cx = sx >> 3, cy = sy >> 3;
+    return cx >= tech_win_x && cy >= tech_win_y && cx + SCREEN_W / 8 < tech_win_x + TECHVIEW_PLANE &&
+           cy + SCREEN_H / 8 < tech_win_y + TECHVIEW_PLANE;
+}
+
 static void draw_tech_plane(void) {
     static u16 line_key[SUB_LINE_TILES];
     static u8 buf[4 * 64];
     int lines = 0;
-    for (int y = 0; y < TECHVIEW_PLANE; y++)
-        for (int x = 0; x < TECHVIEW_PLANE; x++) {
-            int gray = tech_view.gray[y][x], lit = tech_view.lit[y][x];
+    tech_win_x = (tech_scroll_x >> 3) - TECH_WIN_LEFT;
+    tech_win_y = (tech_scroll_y >> 3) - TECH_WIN_TOP;
+    for (int y = tech_win_y; y < tech_win_y + TECHVIEW_PLANE; y++)
+        for (int x = tech_win_x; x < tech_win_x + TECHVIEW_PLANE; x++) {
+            int in = x >= 0 && y >= 0 && x < TECHVIEW_W && y < TECHVIEW_H;
+            int gray = in ? tech_view.gray[y][x] : 0, lit = in ? tech_view.lit[y][x] : 0;
             u16 tile = SUB_BLACK;
             if (gray | lit) {
                 u16 key = (u16)(gray | (lit << 8)), k;
@@ -1427,6 +1443,11 @@ static void draw_tech_plane(void) {
         }
     for (int i = 0; i < TECH_NODE_COUNT; i++) {
         if (!tech_view.visible[i]) continue;
+        int gx, gy;
+        techview_node_cell(&tech_view, i, &gx, &gy);
+        if (gx + 2 <= tech_win_x || gy + 2 <= tech_win_y || gx - 2 >= tech_win_x + TECHVIEW_PLANE ||
+            gy - 2 >= tech_win_y + TECHVIEW_PLANE)
+            continue;
         TechContent c = tech_view.nodes[i].content;
         int mode = techview_node_icon(&world, c);
         int kind = i == tech_sel ? FRAME_DOWN : techview_node_kind(&world, c);
@@ -1435,16 +1456,18 @@ static void draw_tech_plane(void) {
             vram_copy(sub_tiles + SUB_NODE_TILE(i) * 32, buf, 4 * 64);
             icon_shown[i] = (u8)(mode + 1);
         }
-        int gx, gy;
-        techview_node_cell(&tech_view, i, &gx, &gy);
         for (int k = 0; k < 16; k++) {
-            int kx = k % 4, ky = k / 4;
+            int kx = k % 4, ky = k / 4, x = gx - 2 + kx, y = gy - 2 + ky;
+            /* only the cells in the window: the rest would land on its other side */
+            if (x < tech_win_x || y < tech_win_y || x >= tech_win_x + TECHVIEW_PLANE ||
+                y >= tech_win_y + TECHVIEW_PLANE)
+                continue;
             u16 tile;
             if (kx >= 1 && kx <= 2 && ky >= 1 && ky <= 2)
                 tile = (u16)(SUB_NODE_TILE(i) + (ky - 1) * 2 + kx - 1);
             else
                 tile = SUB_FRAME(kind, (ky == 0 ? 0 : ky == 3 ? 2 : 1) * 3 + (kx == 0 ? 0 : kx == 3 ? 2 : 1));
-            *plane_entry(gx - 2 + kx, gy - 2 + ky) = tile;
+            *plane_entry(x, y) = tile;
         }
     }
 }
@@ -1809,7 +1832,7 @@ static void remove_at_cursor(void) {
 }
 
 /* scroll limits: an edge of the tree may come to the middle of the screen,
- * no further (the original's View.clamp()); the plane is 512 px and wraps */
+ * no further (the original's View.clamp()) */
 static void tech_clamp(int *sx, int *sy) {
     int x0 = tech_view.min_x * 8 - SCREEN_W / 2, x1 = (tech_view.max_x + 1) * 8 - SCREEN_W / 2;
     int y0 = tech_view.min_y * 8 - SCREEN_H / 2, y1 = (tech_view.max_y + 1) * 8 - SCREEN_H / 2;
@@ -1893,6 +1916,7 @@ static void tech_tick(void) {
     tech_scroll_x += dx / 4 ? dx / 4 : (dx > 0) - (dx < 0);
     tech_scroll_y += dy / 4 ? dy / 4 : (dy > 0) - (dy < 0);
     bgSetScroll(bg_sub, tech_scroll_x & 511, tech_scroll_y & 511);
+    if (!tech_window_holds(tech_scroll_x, tech_scroll_y)) ui_dirty = 1;   /* draw the cells it comes to */
     int shown = tech_box_place();
     static int last_col = -1, last_row = -1, last_sel = -1;
     if (shown != box_shown || (shown && (box_col != last_col || box_row != last_row || tech_sel != last_sel))) {
@@ -1929,8 +1953,7 @@ static void tech_tap(int x, int y) {
         close_tech();
         return;
     }
-    int node = techview_node_at(&tech_view, ((tech_scroll_x + x) >> 3) & (TECHVIEW_PLANE - 1),
-                                ((tech_scroll_y + y) >> 3) & (TECHVIEW_PLANE - 1), NULL);
+    int node = techview_node_at(&tech_view, (tech_scroll_x + x) >> 3, (tech_scroll_y + y) >> 3, NULL);
     if (node != tech_sel) fx_ui_sound(FX_SOUND_BUTTON);
     tech_sel = node;
     if (node >= 0) tech_focus(node);

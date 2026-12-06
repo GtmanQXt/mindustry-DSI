@@ -641,7 +641,7 @@ static void tech_screen(int scx, int scy, int sel, int collapsed, const char *na
     static uint8_t px[192][256];
     for (int y = 0; y < 192; y++)
         for (int x = 0; x < 256; x++) {
-            int cx = (scx + x / 8) & 63, cy = (scy + y / 8) & 63, ix = x % 8, iy = y % 8;
+            int cx = scx + x / 8, cy = scy + y / 8, ix = x % 8, iy = y % 8;
             int part, node = techview_node_at(&v, cx, cy, &part);
             uint8_t c;
             if (node >= 0) {
@@ -656,7 +656,8 @@ static void tech_screen(int scx, int scy, int sel, int collapsed, const char *na
                     c = frames[kind][t * 64 + iy * 8 + ix];
                 }
             } else {
-                gfx_build_line(line, v.gray[cy][cx], v.lit[cy][cx]);
+                int in = cx >= 0 && cy >= 0 && cx < TECHVIEW_W && cy < TECHVIEW_H;
+                gfx_build_line(line, in ? v.gray[cy][cx] : 0, in ? v.lit[cy][cx] : 0);
                 c = line[iy * 8 + ix];
             }
             px[y][x] = c ? c : gfx_black();
@@ -2021,6 +2022,28 @@ int main(int argc, char **argv) {
             techview_focus(&v, sel, &info, it.height, &scx, &scy);
             tech_screen(scx, scy, sel, k, names[k]);
         }
+        /* everything researched: the whole tree, here its far right end
+         * (wider than the DS's 64-cell background: main.c draws it as the
+         * view moves) */
+        uint8_t keep_blocks[sizeof(w.unlocked)], keep_liquids[sizeof(w.liquids_unlocked)];
+        memcpy(keep_blocks, w.unlocked, sizeof(keep_blocks));
+        memcpy(keep_liquids, w.liquids_unlocked, sizeof(keep_liquids));
+        memset(w.unlocked, 1, sizeof(w.unlocked));
+        memset(w.items_unlocked, 1, sizeof(w.items_unlocked));
+        memset(w.liquids_unlocked, 1, sizeof(w.liquids_unlocked));
+        {
+            TechView v;
+            techview_init(&v);
+            techview_update(&v, &w);
+            int sel = 0;
+            for (int i = 0; i < TECH_NODE_COUNT; i++)
+                if (v.nodes[i].content == BLOCK_INTERPLANETARY_ACCELERATOR) sel = i;
+            int gx, gy;
+            techview_node_cell(&v, sel, &gx, &gy);
+            tech_screen(gx - 20, gy - 12, sel, 1, "preview_tech_all_bottom");
+        }
+        memcpy(w.unlocked, keep_blocks, sizeof(keep_blocks));
+        memcpy(w.liquids_unlocked, keep_liquids, sizeof(keep_liquids));
         memcpy(w.items_unlocked, keep_unlocked, sizeof(keep_unlocked));
         memcpy(w.core_items, keep, sizeof(keep));
         memset(w.research_done, 0, sizeof(w.research_done));

@@ -419,6 +419,10 @@ Lo que ya funciona:
   - Fondo negro y un árbol de nodos con el núcleo en el medio: la mitad de sus ramas hacia arriba y el
     resto hacia abajo, colocadas con el mismo algoritmo (`BranchTreeLayout`). Las líneas van en ángulo
     recto, amarillas entre bloques investigados y grises si no.
+  - El árbol entero ocupa unas 125x84 casillas, más que el fondo más grande de la DS (64x64, que se
+    repite al pasar el borde), así que solo se dibujan las 64x64 alrededor de la vista y se vuelven a
+    dibujar al llegar a su borde: con todo investigado, las ramas de los extremos ya no se montan
+    sobre las del otro lado.
   - Los nodos y cuadros usan las texturas de botón del original (`button`, `button-over`, `button-red`,
     `button-down`) a media escala, como el resto de sprites. El borde es amarillo si ya está
     investigado, gris si se puede pagar algo y rojo si el núcleo no tiene nada de lo que falta; el
