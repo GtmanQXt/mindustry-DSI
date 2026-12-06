@@ -617,6 +617,227 @@ static void rock_depth_refresh(World *w) {
         }
 }
 
+static int powered(const World *w, int ox, int oy);
+
+/* ------------------------------------------------------------------ */
+/* Floor edges (Floor.drawEdges)                                       */
+/* ------------------------------------------------------------------ */
+
+/* the blend id order of the original (Blocks: the order the floors are
+ * made in; hot rock and magma rock blend as basalt) and the cache layer:
+ * only floors of one layer blend (water, tar, the rest) */
+static const uint8_t floor_rank[FLOOR_COUNT] = {
+    [FLOOR_DEEP_WATER] = 0, [FLOOR_SHALLOW_WATER] = 1, [FLOOR_SAND_WATER] = 2, [FLOOR_DARKSAND_WATER] = 3,
+    [FLOOR_TAR] = 4, [FLOOR_STONE] = 5, [FLOOR_BASALT] = 6, [FLOOR_HOTROCK] = 6, [FLOOR_MAGMAROCK] = 6,
+    [FLOOR_SAND] = 7, [FLOOR_DARKSAND] = 8, [FLOOR_SNOW] = 9, [FLOOR_ICE] = 10, [FLOOR_MOSS] = 11,
+};
+static const uint8_t floor_layer[FLOOR_COUNT] = {
+    [FLOOR_DEEP_WATER] = 1, [FLOOR_SHALLOW_WATER] = 1, [FLOOR_SAND_WATER] = 1, [FLOOR_DARKSAND_WATER] = 1,
+    [FLOOR_TAR] = 2,
+};
+
+/* the picture a floor spills over its neighbours: its blend group's first
+ * variant, without ore */
+static int edge_source(int f) {
+    if (f == FLOOR_HOTROCK || f == FLOOR_MAGMAROCK) f = FLOOR_BASALT;
+    if (f >= FLOOR_BASALT) return GFX_FLOOR_HOT + (f - FLOOR_BASALT) * SPR_FLOOR_VARIANTS;
+    if (f >= FLOOR_ORE_COUNT) return GFX_FLOOR_LIQUID + f - FLOOR_ORE_COUNT;
+    return GFX_FLOOR + f * SPR_FLOOR_VARIANTS * ORE_COUNT;
+}
+
+static int stencil_at(int sx, int sy) {
+    if (sx < 0 || sy < 0 || sx >= 48 || sy >= 48) return 0;
+    return edge_stencil[sy][sx >> 3] >> (7 - (sx & 7)) & 1;
+}
+
+/* does the stencil of a neighbour at (dx, dy) reach into quarter q? */
+static int edge_reaches(int dx, int dy, int q) {
+    static int8_t reach[3][3][4];
+    static int ready;
+    if (!ready) {
+        for (int ey = -1; ey <= 1; ey++)
+            for (int ex = -1; ex <= 1; ex++)
+                for (int k = 0; k < 4; k++) {
+                    int any = 0;
+                    for (int p = 0; p < 64 && !any; p++)
+                        any = stencil_at(16 - ex * 16 + (k & 1) * 8 + p % 8, 16 - ey * 16 + (k >> 1) * 8 + p / 8);
+                    reach[ey + 1][ex + 1][k] = (int8_t)any;
+                }
+        ready = 1;
+    }
+    return reach[dy + 1][dx + 1][q];
+}
+
+uint32_t gfx_floor_edge(World *w, int x, int y, int base, int q) {
+    const Tile *t = world_tile(w, x, y);
+    if (!t) return 0;
+    int f = t->floor, sx = (q & 1) ? 1 : -1, sy = (q & 2) ? 1 : -1;
+    static const int8_t dirs[3][2] = { { 1, 0 }, { 0, 1 }, { 1, 1 } };
+    uint32_t key = 0;
+    for (int i = 0; i < 3; i++) {
+        int dx = dirs[i][0] * sx, dy = dirs[i][1] * sy;
+        const Tile *n = world_tile(w, x + dx, y + dy);
+        if (!n || n->block == BLOCK_ROCK) continue;
+        int nf = n->floor;
+        if (floor_layer[nf] != floor_layer[f] || floor_rank[nf] <= floor_rank[f] || !edge_reaches(dx, dy, q)) continue;
+        key |= (uint32_t)(nf + 1) << (14 + 4 * i);
+    }
+    return key ? key | (uint32_t)q << 12 | (uint32_t)GFX_ID(base) : 0;
+}
+
+void gfx_floor_edge_tile(const uint8_t *tiles, uint32_t key, uint8_t *out) {
+    int q = (int)(key >> 12) & 3, base = (int)(key & 0xfff);
+    int sx = (q & 1) ? 1 : -1, sy = (q & 2) ? 1 : -1;
+    static const int8_t dirs[3][2] = { { 1, 0 }, { 0, 1 }, { 1, 1 } };
+    memcpy(out, tiles + base * GFX_BYTES + q * 64, 64);
+    /* the neighbours from the lowest blend id up: the higher ones on top */
+    int order[3], n = 0;
+    for (int i = 0; i < 3; i++)
+        if (key >> (14 + 4 * i) & 15) order[n++] = i;
+    for (int a = 1; a < n; a++)
+        for (int b = a; b > 0; b--) {
+            int fa = (int)(key >> (14 + 4 * order[b]) & 15) - 1, fb = (int)(key >> (14 + 4 * order[b - 1]) & 15) - 1;
+            if (floor_rank[fa] >= floor_rank[fb]) break;
+            int tmp = order[b]; order[b] = order[b - 1]; order[b - 1] = tmp;
+        }
+    for (int k = 0; k < n; k++) {
+        int i = order[k], dx = dirs[i][0] * sx, dy = dirs[i][1] * sy;
+        int src = edge_source((int)(key >> (14 + 4 * i) & 15) - 1);
+        for (int p = 0; p < 64; p++) {
+            int X = (q & 1) * 8 + p % 8, Y = (q >> 1) * 8 + p / 8;
+            if (!stencil_at(16 - dx * 16 + X, 16 - dy * 16 + Y)) continue;
+            uint8_t c = tiles[src * GFX_BYTES + ((Y / 8) * 2 + X / 8) * 64 + (Y % 8) * 8 + X % 8];
+            if (c) out[p] = c;
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Lighting (LightRenderer)                                            */
+/* ------------------------------------------------------------------ */
+
+/* Universe/Planet: a sector's ambient darkness follows the sun on it,
+ * a day of Planet.rotateTime (24 minutes); a game starts in the morning.
+ * alpha = clamp(map(light, 0, 0.8, 0.2, 1)), darkness = 1 - alpha.
+ * Ground Zero (noLighting) and free games are never dark. */
+#define DAY_TICKS (24 * 60 * 60)
+int gfx_ambient_dark(const World *w) {
+    if (!w->sector.id || w->sector.id - 1 == SECTOR_GROUND_ZERO) return 0;
+    uint32_t t = (w->tick + DAY_TICKS - DAY_TICKS / 6) % DAY_TICKS;   /* 0 = noon */
+    int light = (trig_cos((int)(t * 256u / DAY_TICKS)) + 4096) / 2;    /* 0..4096 */
+    int alpha = 51 + light * 205 / 3277;                                /* x256 */
+    return alpha >= 256 ? 0 : 256 - alpha;
+}
+
+#define LIGHT_MARGIN 16   /* tiles: lights further off the view are left out */
+#define LIGHT_MAX_TILES (32 * 32)
+static int16_t light_acc[LIGHT_MAX_TILES];
+static int light_x0, light_y0, light_w, light_h;
+
+/* Drawf.light: a soft circle of radius r (sub), alpha x256 at its middle */
+static void add_light(int cx, int cy, int r, int alpha) {
+    if (r <= 0 || alpha <= 0) return;
+    int x0 = (cx - r) / SUB_PER_TILE, x1 = (cx + r) / SUB_PER_TILE;
+    int y0 = (cy - r) / SUB_PER_TILE, y1 = (cy + r) / SUB_PER_TILE;
+    if (x0 < light_x0) x0 = light_x0;
+    if (y0 < light_y0) y0 = light_y0;
+    if (x1 >= light_x0 + light_w) x1 = light_x0 + light_w - 1;
+    if (y1 >= light_y0 + light_h) y1 = light_y0 + light_h - 1;
+    int64_t r2 = (int64_t)r * r;
+    for (int y = y0; y <= y1; y++)
+        for (int x = x0; x <= x1; x++) {
+            int64_t dx = x * SUB_PER_TILE + SUB_PER_TILE / 2 - cx, dy = y * SUB_PER_TILE + SUB_PER_TILE / 2 - cy;
+            int64_t d2 = dx * dx + dy * dy;
+            if (d2 >= r2) continue;
+            int16_t *a = &light_acc[(y - light_y0) * light_w + x - light_x0];
+            int v = *a + (int)(alpha * (r2 - d2) / r2);
+            *a = (int16_t)(v > 4096 ? 4096 : v);
+        }
+}
+
+
+/* the light a building gives (drawLight of its class), radius in sub */
+static void building_light(World *w, const Tile *o, int ox, int oy) {
+    int size = block_defs[o->block].size;
+    int cx = ox * SUB_PER_TILE + size * SUB_PER_TILE / 2, cy = oy * SUB_PER_TILE + size * SUB_PER_TILE / 2;
+    switch (o->block) {
+        case BLOCK_CORE: case BLOCK_CORE_FOUNDATION: case BLOCK_CORE_NUCLEUS:
+            add_light(cx, cy, WU(30 + 20 * size), 166); break;
+        case BLOCK_COMBUSTION_GENERATOR:
+            if (world_generator_working(w, ox, oy)) add_light(cx, cy, WU(60 * size), 128);
+            break;
+        case BLOCK_RTG_GENERATOR:
+            if (world_rtg_working(w, ox, oy)) add_light(cx, cy, WU(60 * size), 128);
+            break;
+        case BLOCK_STEAM_GENERATOR: case BLOCK_DIFFERENTIAL_GENERATOR:
+            if (o->timer > 0 && o->liquid_amount > 0) add_light(cx, cy, WU(60 * size), 128);
+            break;
+        case BLOCK_THERMAL_GENERATOR:
+            add_light(cx, cy, WU(40 * size), 102); break;
+        case BLOCK_THORIUM_REACTOR:
+            if (o->progress > 0) add_light(cx, cy, WU(90), 154);
+            break;
+        case BLOCK_SILICON_SMELTER:
+            if (world_smelter_working(w, ox, oy)) add_light(cx, cy, WU(60 * size), 166);
+            break;
+        case BLOCK_KILN: case BLOCK_SURGE_SMELTER: case BLOCK_SILICON_CRUCIBLE:
+            if (world_crafter_working(w, ox, oy)) add_light(cx, cy, WU(60 * size), 166);
+            break;
+        case BLOCK_MENDER: case BLOCK_MEND_PROJECTOR:
+            if (powered(w, ox, oy)) add_light(cx, cy, WU(60), 179);
+            break;
+        case BLOCK_OVERDRIVE_PROJECTOR: case BLOCK_OVERDRIVE_DOME:
+            if (o->aux) add_light(cx, cy, WU(60), 179);
+            break;
+        default: break;
+    }
+}
+
+int gfx_light_levels(World *w, int tx0, int ty0, int tw, int th, uint8_t *lvl) {
+    int dark = gfx_ambient_dark(w);
+    memset(lvl, 0, (size_t)(tw * th));
+    if (dark < 32 || tw * th > LIGHT_MAX_TILES) return 0;   /* nothing would be darker */
+    light_x0 = tx0; light_y0 = ty0; light_w = tw; light_h = th;
+    memset(light_acc, 0, sizeof(int16_t) * (size_t)(tw * th));
+    for (int y = ty0 - LIGHT_MARGIN; y < ty0 + th + LIGHT_MARGIN; y++)
+        for (int x = tx0 - LIGHT_MARGIN; x < tx0 + tw + LIGHT_MARGIN; x++) {
+            const Tile *t = world_tile(w, x, y);
+            if (!t) continue;
+            /* Floor.emitLight: hot rock, magma rock */
+            if (t->block != BLOCK_ROCK) {
+                if (t->floor == FLOOR_HOTROCK) add_light(x * SUB_PER_TILE + 128, y * SUB_PER_TILE + 128, WU(30), 38);
+                else if (t->floor == FLOOR_MAGMAROCK) add_light(x * SUB_PER_TILE + 128, y * SUB_PER_TILE + 128, WU(50), 77);
+            }
+            if (t->part == 0 && t->block != BLOCK_AIR && t->block != BLOCK_ROCK) building_light(w, t, x, y);
+        }
+    /* UnitType: rules.unitLight, radius max(60, hitSize * 2.3), opacity 0.6 */
+    for (int i = 0; i < MAX_UNITS; i++) {
+        const Unit *u = &w->units[i];
+        if (!u->alive) continue;
+        int r = unit_defs[u->type].hit_size * 23 / 10;
+        if (r < WU(60)) r = WU(60);
+        add_light(u->x, u->y, r, 154);
+    }
+    for (int i = 0; i < tw * th; i++) {
+        int d = dark - light_acc[i];
+        int b = 256 - (d > 0 ? d : 0);
+        lvl[i] = (uint8_t)(b > 224 ? 0 : b > 160 ? 1 : b > 96 ? 2 : 3);
+    }
+    return 1;
+}
+
+int gfx_shade(int g, int level) {
+    static const uint8_t shade_pal[4] = { 0, GFX_PAL_SHADE1, GFX_PAL_SHADE2, GFX_PAL_SHADE3 };
+    if (level <= 0 || GFX_ID(g) == GFX_EMPTY || GFX_ID(g) == GFX_DARK) return g;
+    int pal = GFX_PAL_OF(g), have = 0;
+    if (pal == GFX_PAL_SHADE1) have = 1;
+    else if (pal == GFX_PAL_SHADE2) have = 2;
+    else if (pal == GFX_PAL_SHADE3) have = 3;
+    else if (pal) return g;   /* drills, plans and sites keep their own palette */
+    if (level <= have) return g;
+    return GFX_ID(g) | GFX_PAL(shade_pal[level]);
+}
+
 static int rock_gfx(World *w, const Tile *t, int x, int y) {
     /* extended palettes 0 (lit edge) and the three shades */
     static const uint8_t shade[ROCK_DEPTH_DARK] = { 0, 0, GFX_PAL_SHADE1, GFX_PAL_SHADE2, GFX_PAL_SHADE3 };

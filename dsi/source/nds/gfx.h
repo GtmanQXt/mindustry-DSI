@@ -115,8 +115,12 @@ static inline uint16_t gfx_main_entry(int g, int k) {
     return (uint16_t)((id * 4 + k) | (g & 0xf000));
 }
 /* slots of the block set for virtual gfx */
-#define GFX_BLOCK_SLOT0 GFX_FLOOR_SET
-#define GFX_BLOCK_SLOTS (256 - GFX_FLOOR_SET)
+/* the block set from gfx 128 on; gfx GFX_FLOOR_SET..127 of it are tile
+ * numbers 512.. of the floor layer, where main.c keeps floor edges */
+#define GFX_BLOCK_SLOT0 128
+#define GFX_BLOCK_SLOTS (256 - GFX_BLOCK_SLOT0)
+_Static_assert(GFX_FLOOR_SET < GFX_BLOCK_SLOT0, "no room for floor edges in the block set");
+_Static_assert((GFX_BAR - GFX_FLOOR_SET) * 4 <= 512, "the floor set overflows its 32 KB");
 static inline uint16_t gfx_sub_entry(int g, int k) {
     return (uint16_t)(((GFX_ID(g) - GFX_STRIP) * 4 + k) | (g & 0xf000));
 }
@@ -156,6 +160,25 @@ void gfx_palette(uint16_t *pal);
  * bottom screen, palette ICON_* colours a toolbar icon (locked: darker;
  * selected: on the lighter button colour). */
 void gfx_ext_palette_main(uint16_t *pal, int item);
+
+/* Floor edges (Floor.drawEdges): a neighbour floor of a higher blend id
+ * spills a ragged border over the tile. gfx_floor_edge() gives the key of
+ * quarter q (0..3: TL, TR, BL, BR, one 8x8 hardware tile) of floor gfx
+ * `base` at (x, y), 0 when it has no edge; gfx_floor_edge_tile() draws
+ * the quarter of that key (64 bytes) from the gfx in `tiles`. */
+uint32_t gfx_floor_edge(World *w, int x, int y, int base, int q);
+void gfx_floor_edge_tile(const uint8_t *tiles, uint32_t key, uint8_t *out);
+extern const uint8_t edge_stencil[48][6];
+
+/* Lighting (LightRenderer): the ambient darkness of the sector (x256) and
+ * the light level (0 lit .. 3 dark) of each tile of a view of tw x th
+ * tiles from (tx0, ty0), with the lights of the core, units, working
+ * generators and smelters and hot rocks. Returns 0 when nothing is dark. */
+int gfx_ambient_dark(const World *w);
+int gfx_light_levels(World *w, int tx0, int ty0, int tw, int th, uint8_t *lvl);
+/* a gfx darkened to a light level (the GFX_PAL_SHADE* palettes) */
+int gfx_shade(int g, int level);
+
 void gfx_ext_palette_sub(uint16_t *pal, int state);
 /* the shared palette's closest entry to colour `idx` of an extended
  * palette (sub = 0: top screen), for the PC previews */

@@ -135,9 +135,25 @@ static void blit_item(int item, int px, int py) {
 static void render(int ox, int oy, const char *path) {
     memset(fb, 0, sizeof(fb));
     memset(dfb, 0, sizeof(dfb));
+    /* lighting, and the floor with its edges, quarter by quarter as main.c */
+    static uint8_t light[(VIEW_H / 16) * (VIEW_W / 16)];
+    gfx_light_levels(&w, ox / 16, oy / 16, VIEW_W / 16, VIEW_H / 16, light);
     for (int ty = 0; ty < VIEW_H / 16; ty++)
-        for (int tx = 0; tx < VIEW_W / 16; tx++)
-            blit_gfx(gfx_floor_at(&w, ox / 16 + tx, oy / 16 + ty), tx * 16, ty * 16);
+        for (int tx = 0; tx < VIEW_W / 16; tx++) {
+            int fg = gfx_shade(gfx_floor_at(&w, ox / 16 + tx, oy / 16 + ty), light[ty * (VIEW_W / 16) + tx]);
+            blit_gfx(fg, tx * 16, ty * 16);
+            for (int q = 0; q < 4; q++) {
+                uint32_t key = gfx_floor_edge(&w, ox / 16 + tx, oy / 16 + ty, fg, q);
+                if (!key) continue;
+                uint8_t quarter[64];
+                gfx_floor_edge_tile(tiles, key, quarter);
+                for (int p = 0; p < 64; p++) {
+                    uint8_t c = quarter[p];
+                    if (c && GFX_PAL_OF(fg)) c = gfx_ext_index(0, GFX_PAL_OF(fg), c);
+                    fb[ty * 16 + (q >> 1) * 8 + p / 8][tx * 16 + (q & 1) * 8 + p % 8] = c;
+                }
+            }
+        }
     /* rubble decals: 16 px pieces of the GFX_RUBBLE* tiles */
     for (int i = 0; i < nrubble; i++) {
         PRubble *r = &prubble[i];
@@ -154,6 +170,7 @@ static void render(int ox, int oy, const char *path) {
         for (int tx = 0; tx < VIEW_W / 16; tx++) {
             int g = gfx_block_planned(&w, ox / 16 + tx, oy / 16 + ty, plans[ty * (VIEW_W / 16) + tx] - 1);
             if (!g) continue;
+            g = gfx_shade(g, light[ty * (VIEW_W / 16) + tx]);
             blit_gfx(g, tx * 16, ty * 16);
             for (int y = 0; y < 16; y++)   /* blocks hide the decals under them */
                 for (int x = 0; x < 16; x++) {
@@ -1517,6 +1534,15 @@ static void campaign_scene(void) {
                 }
             snprintf(path, sizeof(path), "preview_sector%d_walls.ppm", s);
             render(bx * 16, by * 16, path);
+        }
+        {
+            /* the same sector at night (24 minute day, the game starts at
+             * 4 minutes before noon): lit by the core and the player's ship */
+            uint32_t tick = w.tick;
+            w.tick = 24 * 60 * 60 / 6 + 24 * 60 * 60 / 2;
+            snprintf(path, sizeof(path), "preview_sector%d_night.ppm", s);
+            render(ox, oy, path);
+            w.tick = tick;
         }
         snprintf(path, sizeof(path), "preview_sector%d_top.ppm", s);
         top_screen(VIEW_W / 2 - 128 + (w.core_x * 16 + 8 - VIEW_W / 2 - ox), VIEW_H / 2 - 92 + (w.core_y * 16 + 8 - VIEW_H / 2 - oy), path);

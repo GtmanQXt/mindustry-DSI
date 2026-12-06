@@ -173,8 +173,7 @@ Lo que ya funciona:
   - **Muros de chatarra** (1x1, 2x2, 3x3 y 4x4; 240 de vida por casilla, 6 de chatarra por casilla),
     con el dibujo elegido por posición entre las variantes del original; se construyen más deprisa
     que los demás muros (`buildCostMultiplier` 4).
-  - El **iluminador** no está: el original solo lo deja construir en mapas con oscuridad
-    (`BuildVisibility.lightingOnly`) y aquí no hay iluminación del entorno.
+  - El **iluminador** todavía no está (el original solo lo deja construir donde hay oscuridad).
   - **Reconstructor exponencial** (7x7; fase 10): mejora unidades de nivel 3 al 4 en 90 s con
     silicio 850, titanio 750 y plastanio 650, 13 de energía por tick y 1 de criofluido por tick (sin
     criofluido se para). Zenith → antumbra, spiroct → arkyid, fortress → scepter, mega → quad y
@@ -516,6 +515,17 @@ DS hacen el resto sin tiles extra: el color marcador del taladro se convierte en
 iluminada (elegido) según su paleta.
 
 ## Diferencias con el original (por las limitaciones de la DSi)
+
+- **Iluminación**: como en el original, los sectores (menos Ground Zero, que no la tiene) siguen el
+  día del planeta: 24 minutos, empezando por la mañana, y de noche quedan a un 20 % de luz. Dan luz el
+  núcleo, las unidades, los generadores y fundidoras mientras trabajan, los proyectores y la roca
+  caliente o de magma. La luz va por casilla y en 4 niveles (paletas oscurecidas), sin color.
+- **Paredes de roca**: el dibujo de pared sigue hasta 4 casillas dentro de la roca, cada vez más oscuro,
+  y más adentro solo oscuridad, como la oscuridad de las paredes del original.
+- **Bordes entre suelos** (`Floor.drawEdges`): el suelo de mayor prioridad se mete en el vecino con el
+  borde irregular de `edge-stencil.png` (reducido a 16 px por casilla); solo se mezclan suelos de la
+  misma capa (agua con agua, tierra con tierra). Los cuartos de casilla con borde se crean al vuelo
+  en una caché de 144 tiles de VRAM; si se llena, el resto se ve sin borde.
 
 La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual de Java, así que:
 

@@ -16,7 +16,7 @@ preview: preview_tool
 test_core: test_core.c $(CORE) $(HEADERS)
 	$(CC) $(CFLAGS) -o $@ test_core.c $(CORE)
 
-NDS_HOST := ../source/nds/gfx.c ../source/nds/sprites.c ../source/nds/font.c ../source/nds/techview.c ../source/nds/planetview.c ../source/nds/planet_data.c
+NDS_HOST := ../source/nds/gfx.c ../source/nds/sprites.c ../source/nds/font.c ../source/nds/techview.c ../source/nds/planetview.c ../source/nds/planet_data.c ../source/nds/edge_stencil.c
 preview_tool: preview.c $(NDS_HOST) $(CORE) $(HEADERS)
 	$(CC) $(CFLAGS) -o $@ preview.c $(NDS_HOST) $(CORE)
 

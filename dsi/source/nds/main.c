@@ -104,6 +104,7 @@ static uint32_t frame;
 
 /* Background tile set in VRAM and the animation frames currently shown. */
 static u16 *bg_tiles;
+static u16 *floor_tiles;   /* the floor layer's tile set (BG1, at 16 KB) */
 static int conveyor_frame = -1, ticonveyor_frame = -1, drill_frame = -1;
 
 /* Player state. */
@@ -373,14 +374,21 @@ static void video_init(void) {
         gfx_ext_palette_main(ext, i);
         dmaCopy(ext, VRAM_E_EXT_PALETTE[0][i], sizeof(ext));
     }
-    for (int slot = 1; slot < 4; slot++) dmaCopy(pal, VRAM_E_EXT_PALETTE[slot][0], sizeof(pal));
+    /* the floor and decal layers: the shades of the lighting (gfx_shade) */
+    for (int slot = 1; slot < 3; slot++)
+        for (int i = 0; i < GFX_EXT_PALS; i++) {
+            gfx_ext_palette_main(ext, i);
+            dmaCopy(ext, VRAM_E_EXT_PALETTE[slot][i], sizeof(ext));
+        }
+    dmaCopy(pal, VRAM_E_EXT_PALETTE[3][0], sizeof(pal));
     vramSetBankE(VRAM_E_BG_EXT_PALETTE);
     bgExtPaletteEnable();
 
     gfx_build_tiles(tiles);
     bg_tiles = bgGetGfxPtr(bg_block);
     vram_copy(bg_tiles, tiles, GFX_FLOOR_SET * GFX_BYTES);
-    vram_copy(bgGetGfxPtr(bg_floor), tiles + GFX_FLOOR_SET * GFX_BYTES, (GFX_BAR - GFX_FLOOR_SET) * GFX_BYTES);
+    floor_tiles = bgGetGfxPtr(bg_floor);
+    vram_copy(floor_tiles, tiles + GFX_FLOOR_SET * GFX_BYTES, (GFX_BAR - GFX_FLOOR_SET) * GFX_BYTES);
 
     /* extended sprite palettes (VRAM F): the normal one, crux units (team
      * colours swapped) and white for the hit flash; every sprite picks one */
@@ -493,6 +501,54 @@ static int block_gfx(int g) {
     return (GFX_BLOCK_SLOT0 + s) | (g & 0xf000);
 }
 
+/* Floor edges (gfx_floor_edge): quarters of floor tiles with a neighbour's
+ * border drawn in, made on demand into free tiles of the floor layer: the
+ * 40 after the floor set and the 104 of the block set it reaches (gfx
+ * GFX_FLOOR_SET..127). Like the block slots, one not used this frame is free. */
+#define EDGE_LOW0   ((GFX_BAR - GFX_FLOOR_SET) * 4)
+#define EDGE_LOW    (512 - EDGE_LOW0)
+#define EDGE_TILES  (EDGE_LOW + (GFX_BLOCK_SLOT0 - GFX_FLOOR_SET) * 4)
+static u32 edge_key[EDGE_TILES], edge_stamp[EDGE_TILES];
+static u8 edge_hash[256];   /* key hash -> slot + 1, a hint */
+
+static int edge_tile(u32 key) {
+    int h = (int)((key * 2654435761u) >> 24), s = edge_hash[h] - 1;
+    if (s < 0 || edge_key[s] != key) {
+        for (s = 0; s < EDGE_TILES && edge_key[s] != key; s++) {}
+        if (s == EDGE_TILES) {
+            int best = 0;
+            for (int i = 1; i < EDGE_TILES; i++)
+                if (edge_stamp[i] < edge_stamp[best]) best = i;
+            if (edge_key[best] && edge_stamp[best] == frame + 1) return -1;   /* all in use */
+            s = best;
+            edge_key[s] = key;
+            static u8 buf[64] __attribute__((aligned(4)));
+            gfx_floor_edge_tile(tiles, key, buf);
+            int idx = s < EDGE_LOW ? EDGE_LOW0 + s : 512 + GFX_FLOOR_SET * 4 + s - EDGE_LOW;
+            vram_copy(floor_tiles + idx * 32, buf, 64);
+        }
+        edge_hash[h] = (u8)(s + 1);
+    }
+    edge_stamp[s] = frame + 1;
+    return s < EDGE_LOW ? EDGE_LOW0 + s : 512 + GFX_FLOOR_SET * 4 + s - EDGE_LOW;
+}
+
+static void edges_forget(void) {
+    memset(edge_key, 0, sizeof(edge_key));
+    memset(edge_stamp, 0, sizeof(edge_stamp));
+    memset(edge_hash, 0, sizeof(edge_hash));
+}
+
+static void put_floor(int tx, int ty, int gfx) {
+    int hx = tx * 2, hy = ty * 2;
+    for (int k = 0; k < 4; k++) {
+        u32 key = gfx_floor_edge(&world, tx, ty, gfx, k);
+        int idx = key ? edge_tile(key) : -1;
+        map_floor[map_index(hx + (k & 1), hy + (k >> 1))] =
+            idx >= 0 ? (u16)(idx | (gfx & 0xf000)) : gfx_main_entry(gfx, k);
+    }
+}
+
 static void put_gfx(u16 *map, int tx, int ty, int gfx) {
     if (map == map_block) gfx = block_gfx(gfx);
     int hx = tx * 2, hy = ty * 2;
@@ -532,11 +588,14 @@ static void animate_tiles(void) {
 static void draw_map(void) {
     int tx0 = cam_x / TILE_PX, ty0 = cam_y / TILE_PX;
     static uint8_t plans[VIEW_TH * VIEW_TW];
+    static uint8_t light[VIEW_TH * VIEW_TW];
     gfx_plan_map(&world, tx0, ty0, VIEW_TW, VIEW_TH, plans);
+    gfx_light_levels(&world, tx0, ty0, VIEW_TW, VIEW_TH, light);
     for (int ty = ty0; ty < ty0 + VIEW_TH; ty++)
         for (int tx = tx0; tx < tx0 + VIEW_TW; tx++) {
-            put_gfx(map_floor, tx, ty, gfx_floor_at(&world, tx, ty));
-            put_gfx(map_block, tx, ty, gfx_block_planned(&world, tx, ty, plans[(ty - ty0) * VIEW_TW + tx - tx0] - 1));
+            int i = (ty - ty0) * VIEW_TW + tx - tx0;
+            put_floor(tx, ty, gfx_shade(gfx_floor_at(&world, tx, ty), light[i]));
+            put_gfx(map_block, tx, ty, gfx_shade(gfx_block_planned(&world, tx, ty, plans[i] - 1), light[i]));
         }
     fx_draw_decals(cam_x, cam_y);
     bgSetScroll(bg_floor, cam_x, cam_y);
@@ -2048,6 +2107,7 @@ static void planet_leave(void) {
     memset(virt_slot, 0, sizeof(virt_slot));
     memset(slot_gfx, 0, sizeof(slot_gfx));
     memset(slot_stamp, 0, sizeof(slot_stamp));
+    edges_forget();
     conveyor_frame = ticonveyor_frame = drill_frame = -1;
     bgShow(bg_floor);
     bgShow(bg_decal);
