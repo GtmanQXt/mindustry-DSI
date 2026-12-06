@@ -32,6 +32,7 @@ HOT_FLOORS = ["basalt", "hotrock", "magmarock", "snow", "ice", "moss"]   # then 
 ROCKS = ["stone-wall", "snow-wall", "ice-wall", "spore-wall", "dune-wall"]   # ROCK_* styles, 2 variants each
 LIQUIDS = ["water", "slag", "oil", "cryofluid"]       # LiquidId 1..4
 LIQUID_COLORS = ["596ab8", "ffa166", "313131", "6ecdec"]   # Liquids.java
+BOULDERS = ["boulder", "snow-boulder", "sand-boulder", "basalt-boulder"]   # BoulderId
 ORES = [None, "ore-copper", "ore-lead", "ore-coal", "ore-titanium", "ore-thorium", "ore-scrap"]   # OreId
 ITEMS = ["copper", "lead", "sand", "coal", "graphite", "silicon",
          "titanium", "thorium", "plastanium", "phase-fabric", "pyratite",
@@ -579,6 +580,9 @@ def build_images():
     imgs["hot_floor"] = [[half(load(find(f"{f}{v}"))) for v in range(1, FLOOR_VARIANTS + 1)] for f in HOT_FLOORS]
 
     imgs["rock"] = [[half(load(find(f"{r}{v}"))) for v in (1, 2)] for r in ROCKS]
+    # boulders (Prop): drawn at the tile centre over the floor, halved and
+    # centred in a 32x32 sprite
+    imgs["boulder"] = [[centered(half(load(find(f"{b}{v}"))), 32) for v in (1, 2)] for b in BOULDERS]
 
     conv = []
     for fr in range(CONVEYOR_FRAMES):
@@ -1159,6 +1163,7 @@ def main():
         # chunks, and where their shadow darkens the floor (non-zero)
         ("spr_ore", [len(ORES) - 1, FLOOR_VARIANTS, 256], conv(ore_layers()[0])),
         ("spr_ore_shadow", [len(ORES) - 1, FLOOR_VARIANTS, 256], conv(ore_layers()[1])),
+        ("spr_boulder", [len(BOULDERS), 2, 32 * 32], conv(imgs["boulder"])),
         ("spr_conveyor", [CONVEYOR_FRAMES, len(CONVEYOR_SHAPES), 4, 256], conv(imgs["conveyor"])),
         ("spr_ticonveyor", [CONVEYOR_FRAMES, len(CONVEYOR_SHAPES), 4, 256], conv(imgs["ticonveyor"])),
         ("spr_generic", [ngeneric, 256], conv(imgs["generic"])),

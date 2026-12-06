@@ -7,6 +7,7 @@
  * This file is part of Mindustry DSi, distributed under the GNU GPL v3.0.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "world.h"
@@ -260,6 +261,19 @@ static void render(int ox, int oy, const char *path) {
         if (n == 128) blit_big_team(spr, u->angle, cx, cy, -1);
         else blit_affine_team(spr, n, u->angle, cx, cy, -1);
     }
+    /* the boulders (over the shadows, as on the DS) */
+    for (int ty = -1; ty <= VIEW_H / 16; ty++)
+        for (int tx = -1; tx <= VIEW_W / 16; tx++) {
+            int b = gfx_boulder(&w, ox / 16 + tx, oy / 16 + ty);
+            if (b < 0) continue;
+            const uint8_t *spr = gfx_boulder_sprite(b);
+            for (int y = 0; y < 32; y++)
+                for (int x = 0; x < 32; x++) {
+                    int sx = tx * 16 - ox % 16 + 8 - 16 + x, sy = ty * 16 - oy % 16 + 8 - 16 + y;
+                    int c = spr[((y / 8) * 4 + x / 8) * 64 + (y % 8) * 8 + x % 8];   /* 8x8 tiles */
+                    if (c && sx >= 0 && sy >= 0 && sx < VIEW_W && sy < VIEW_H) fb[sy][sx] = (uint8_t)c;
+                }
+        }
     for (int air = 0; air <= 1; air++)
         for (int i = MAX_UNITS - 1; i >= 0; i--) {
             Unit *u = &w.units[i];
@@ -1717,10 +1731,26 @@ static void construct_scene(void) {
     render(0, 0, "preview_construct.ppm");
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     world_generate(&w, 0x4d494e44u);
     gfx_palette(pal);
     gfx_build_tiles(tiles);
+
+    if (argc == 5 && !strcmp(argv[1], "spot")) {
+        /* preview_tool spot SECTOR X Y: the view of a sector at its start,
+         * centred on tile (X, Y), with the player's ship there */
+        static Campaign c;
+        campaign_init(&c);
+        sector_start(&w, &c, (SectorId)atoi(argv[2]));
+        int x = atoi(argv[3]), y = atoi(argv[4]), boulders = 0;
+        for (int i = 0; i < WORLD_W * WORLD_H; i++)
+            boulders += (w.tiles[i].flags & TILE_BOULDER) != 0;
+        printf("rocas sueltas en el mapa: %d\n", boulders);
+        w.units[0].x = x * SUB_PER_TILE + SUB_PER_TILE / 2;
+        w.units[0].y = y * SUB_PER_TILE + SUB_PER_TILE / 2;
+        render(x * 16 + 8 - VIEW_W / 2, y * 16 + 8 - VIEW_H / 2, "preview_spot.ppm");
+        return 0;
+    }
 
     /* A small factory: 2x2 drills on the copper patch east of the core,
      * feeding a belt into the core, plus a router and some walls. */

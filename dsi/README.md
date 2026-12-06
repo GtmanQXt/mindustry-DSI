@@ -520,13 +520,19 @@ iluminada (elegido) según su paleta.
   día del planeta: 24 minutos, empezando por la mañana, y de noche quedan a un 20 % de luz. Dan luz el
   núcleo, las unidades, los generadores y fundidoras mientras trabajan, los proyectores y la roca
   caliente o de magma. La luz va por casilla y en 4 niveles (paletas oscurecidas), sin color.
-- **Paredes de roca**: el dibujo de pared sigue hasta 4 casillas dentro de la roca y se funde en negro
+- **Paredes de roca**: la primera fila junto al suelo se ve con toda su luz, como en el original; desde
+  ahí el dibujo de pared sigue hasta 4 casillas dentro de la roca y se funde en negro
   con un degradado suave por pixel (la oscuridad de cada casilla, mezclada entre las esquinas, con
   tramado), como la oscuridad difuminada de las paredes del original. Esas rocas se dibujan al vuelo en
   los huecos de VRAM de los bloques; si se acaban, se ven oscurecidas por casilla.
 - **Sombras**: las unidades voladoras (como la nave) proyectan su sombra abajo a la izquierda
   (`UnitType.drawShadow`), como sprites semitransparentes que dejan un 75 % de luz (el original, 78 %).
   Como la DS tiene una sola mezcla de transparencia, los escombros pasan a ser opacos.
+- **Rocas sueltas** (`boulder`, `snow-boulder`, `sand-boulder`, `basalt-boulder`): el original las
+  reparte al cargar el mapa con sus filtros (`genfilters`, un 1,5 % de las casillas libres de cada
+  suelo) al azar en cada partida; aquí se reparten una vez en `convert_maps.py`, con una semilla por
+  mapa, así que salen siempre en el mismo sitio. Se dibujan como sprites a la mitad de tamaño, el tipo
+  según el suelo, y construir encima las quita. Ocultan la sombra de las naves que pasan sobre ellas.
 - **Minerales**: llevan la sombra que el original les añade al cargar (`OreBlock.createIcons`) y se
   dibujan sobre el suelo del mapa (nieve, hielo, musgo...) como en el original: sobre piedra y arena
   van ya pintados en el suelo; sobre los demás se componen al vuelo en la misma caché que los bordes.

@@ -271,6 +271,11 @@ enum { GFX_SPR_PAL_NORMAL = 0, GFX_SPR_PAL_CRUX, GFX_SPR_PAL_WHITE, GFX_SPR_PAL_
 #define GFX_SHADOW_KEEP 12
 /* a palette colour as it looks under a shadow */
 uint8_t gfx_shadow_index(uint8_t c);
+/* boulder props: the one on a tile (or -1) and its 32x32 sprite, drawn
+ * centred on the tile */
+#define GFX_BOULDERS 8
+int gfx_boulder(World *w, int x, int y);
+const uint8_t *gfx_boulder_sprite(int b);
 void gfx_sprite_ext_palette(uint16_t *pal, int slot);
 /* a pixel of a unit sprite as a team shows it (for drawing without the
  * extended palettes) */

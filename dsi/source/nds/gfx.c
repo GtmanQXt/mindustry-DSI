@@ -558,6 +558,25 @@ static uint32_t tile_hash(int x, int y) {
     return h ^ (h >> 16);
 }
 
+/* boulders (Prop, scattered by the maps' generator filters): which one
+ * stands on a tile, by its floor like the original's (snow-boulder on snow
+ * and ice, sand-boulder on the sands, basalt-boulder on the basalts),
+ * 0..GFX_BOULDERS-1, or -1 */
+int gfx_boulder(World *w, int x, int y) {
+    const Tile *t = world_tile(w, x, y);
+    if (!t || !(t->flags & TILE_BOULDER) || t->block != BLOCK_AIR) return -1;
+    int kind;
+    switch (t->floor) {
+        case FLOOR_SNOW: case FLOOR_ICE: kind = 1; break;
+        case FLOOR_SAND: case FLOOR_DARKSAND: kind = 2; break;
+        case FLOOR_BASALT: case FLOOR_HOTROCK: case FLOOR_MAGMAROCK: kind = 3; break;
+        default: kind = 0;
+    }
+    return kind * 2 + (int)(tile_hash(x, y) & 1);
+}
+
+const uint8_t *gfx_boulder_sprite(int b) { return spr_boulder[b / 2][b % 2]; }
+
 static int is_rock(World *w, int x, int y) {
     Tile *t = world_tile(w, x, y);
     return !t || t->block == BLOCK_ROCK;
@@ -614,7 +633,7 @@ static void rock_depth_refresh(World *w) {
 static int powered(const World *w, int ox, int oy);
 
 /* palette colours darkened by k / DARK_STEPS (k = DARK_STEPS: black) */
-#define DARK_STEPS 8
+#define DARK_STEPS 16
 static uint8_t (*dark_luts(void))[256] {
     static uint8_t lut[DARK_STEPS + 1][256];
     static int ready;
@@ -879,12 +898,13 @@ static int rock_gfx(World *w, const Tile *t, int x, int y) {
 }
 
 /* Smooth darkness over walls, as the original blurs its darkness texture:
- * each rock tile has a darkness of 0..16 by its depth, the corners of a
+ * each rock tile has a darkness of 0..16 by its depth (the first row, by
+ * the open ground, stays fully lit), the corners of a
  * tile average the four tiles around them and each pixel mixes its tile's
  * corners, darkened through a table of palette colours (with an ordered
  * dither between steps). */
 static int wall_dark(int x, int y) {
-    static const uint8_t by_depth[ROCK_DEPTH_DARK + 1] = { 0, 3, 7, 12, 16, 16 };
+    static const uint8_t by_depth[ROCK_DEPTH_DARK + 1] = { 0, 0, 5, 10, 15, 16 };
     if (x < 0 || y < 0 || x >= WORLD_W || y >= WORLD_H) return 16;
     return by_depth[rock_depth[y * WORLD_W + x]];
 }

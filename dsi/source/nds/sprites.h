@@ -277,6 +277,7 @@ extern const uint8_t spr_hot_floor[6][3][256];
 extern const uint8_t spr_rock[5][2][256];
 extern const uint8_t spr_ore[6][3][256];
 extern const uint8_t spr_ore_shadow[6][3][256];
+extern const uint8_t spr_boulder[4][2][1024];
 extern const uint8_t spr_conveyor[4][7][4][256];
 extern const uint8_t spr_ticonveyor[4][7][4][256];
 extern const uint8_t spr_generic[1860][256];

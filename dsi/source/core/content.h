@@ -308,6 +308,7 @@ extern const BlockDef block_defs[BLOCK_COUNT];
 #define CONSTRUCT_HEALTH 10                     /* ConstructBlock: health = 10 */
 #define CONSTRUCT_MAX ((uint32_t)60000 << 8)    /* progress when finished */
 #define CONSTRUCT_BREAKING 1                    /* Tile.flags */
+#define TILE_BOULDER 0x80                       /* Tile.flags: a boulder prop on an air tile (Prop, breakable by building) */
 #define BUILD_RANGE WU(220)                     /* Vars.buildingRange */
 /* Block.buildTime in tenths of a tick: the items' Item.cost times their
  * amounts (20 ticks with none), times buildCostMultiplier */

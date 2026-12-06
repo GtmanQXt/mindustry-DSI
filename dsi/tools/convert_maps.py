@@ -16,6 +16,7 @@ Usage: python3 dsi/tools/convert_maps.py
 """
 import heapq
 import os
+import random
 import re
 import sys
 
@@ -172,6 +173,32 @@ def tiles_of(m):
     return cells
 
 
+# ScatterFilter boulders (the map's genfilters): the props the port draws,
+# by their names and old aliases
+BOULDERS = {"boulder", "rock", "snow-boulder", "snowrock", "sand-boulder", "basalt-boulder"}
+
+
+def scatter_boulders(name, m, cells):
+    """Map.genfilters: a scatter filter puts its prop on `chance` of the
+    free tiles of its floor when the map loads (at random: the filters keep
+    no seed). Here once, with a seed per map; the floor decides which
+    boulder the DS draws."""
+    flt = parse_hjson(m["meta"].get("genfilters", "[]")) or []
+    rng = random.Random(name)
+    w, h = m["w"], m["h"]
+    floors = {"sand": "sand-floor"}
+    for f in flt:
+        if f.get("block") not in BOULDERS:
+            continue
+        onto, chance = floors.get(f.get("flooronto"), f.get("flooronto")), float(f.get("chance", 0.013))
+        for cy in range(h):
+            for cx in range(w):
+                i = (h - 1 - cy) * w + cx
+                c = cells[cy][cx]
+                if m["floor"][i] == onto and m["block"][i] == "air" and "rock" not in c and rng.random() <= chance:
+                    c["boulder"] = True
+
+
 def to_cell(m, x, y):
     return (x, m["h"] - 1 - y)
 
@@ -259,6 +286,7 @@ def convert(name, sid, capture, start_mult):
     rules = parse_hjson(m["meta"]["rules"])
     assert m["w"] <= W and m["h"] <= H, name
     cells = tiles_of(m)
+    scatter_boulders(name, m, cells)
     cores = [(x, y) for x, y, b, team, _ in m["buildings"] if b.startswith("core") and team == 1]
     # several cores (the craters): the first one placed in the map
     core = to_cell(m, *cores[0])
@@ -267,6 +295,7 @@ def convert(name, sid, capture, start_mult):
     for y in range(core[1] - 1, core[1] + 2):
         for x in range(core[0] - 1, core[0] + 2):
             cells[y][x].pop("ore", None)
+            cells[y][x].pop("boulder", None)
     spawns = []
     for i, o in enumerate(m["ore"]):
         if o == "spawn":
@@ -297,7 +326,8 @@ def convert(name, sid, capture, start_mult):
             if "rock" in c:
                 v |= (rock_ids[c["rock"]] + 1) << 4
             tiles.append(v)
-            ores.append(ore_ids["ORE_" + c["ore"]] if "ore" in c else 0)
+            # the second pass: the ore, and 0x80 for a boulder (TILE_BOULDER)
+            ores.append((ore_ids["ORE_" + c["ore"]] if "ore" in c else 0) | (0x80 if c.get("boulder") else 0))
     data = rle(tiles) + rle(ores)
     print(f"  {len(data)} bytes comprimido ({2 * len(tiles)} sin comprimir)")
     lines = [f"/* {name}.msav ({m['w']}x{m['h']}): the tiles, then the ores, run-length coded */",

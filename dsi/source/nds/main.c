@@ -95,6 +95,7 @@ static u16 *spr_cursor[2][2];     /* [size 1 or 2 tiles][valid] */
 static u16 *vram_big[BIG_SLOTS][4];
 static int big_type[BIG_SLOTS];
 static uint32_t big_used[BIG_SLOTS];
+static u16 *vram_boulder[GFX_BOULDERS];
 static u16 *vram_unit[UNIT_TYPE_COUNT], *vram_head[BLOCK_COUNT], *vram_bullet[BULLET_TYPE_COUNT];
 static u16 *vram_bridge_seg[GFX_BRIDGE_KINDS][2];
 static u16 *vram_stack;   /* the plastanium conveyor's stack */
@@ -437,6 +438,10 @@ static void video_init(void) {
             vram_bridge_seg[k][i] = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
             vram_copy(vram_bridge_seg[k][i], gfx_bridge_segment(k, i), 16 * 16);
         }
+    for (int b = 0; b < GFX_BOULDERS; b++) {
+        vram_boulder[b] = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
+        vram_copy(vram_boulder[b], gfx_boulder_sprite(b), 32 * 32);
+    }
     vram_stack = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
     vram_copy(vram_stack, spr_stack, 16 * 16);
     memset(buf, 0, 64);
@@ -792,6 +797,20 @@ static void draw_sprites(void) {
             if (px == 128) put_big(u->type, u->x / 16, u->y / 16, u->angle, 1, pal);
             else put_rotated_pal(vram_unit[u->type], px, u->x / 16, u->y / 16, u->angle, 1, pal);
         }
+    /* the boulders, under the units (they hide the flying units' shadows:
+     * a blended sprite only mixes with the backgrounds) */
+    {
+        int bx0 = cam_x / TILE_PX - 1, by0 = cam_y / TILE_PX - 1;
+        for (int ty = by0; ty < by0 + VIEW_TH + 2; ty++)
+            for (int tx = bx0; tx < bx0 + VIEW_TW + 2 && sprite_id < MAX_SPRITES; tx++) {
+                int b = gfx_boulder(&world, tx, ty);
+                if (b < 0) continue;
+                int sx = tx * TILE_PX + TILE_PX / 2 - 16 - cam_x, sy = ty * TILE_PX + TILE_PX / 2 - 16 - cam_y;
+                if (sx <= -32 || sy <= -32 || sx >= SCREEN_W || sy >= MAP_H) continue;
+                oamSet(&oamMain, sprite_id++, sx, sy, 1, GFX_SPR_PAL_NORMAL, SpriteSize_32x32,
+                       SpriteColorFormat_256Color, vram_boulder[b], -1, false, false, false, false, false);
+            }
+    }
     /* under them all, the flying units' shadows */
     int first_shadow = sprite_id;
     for (int i = 0; i < MAX_UNITS; i++) {
