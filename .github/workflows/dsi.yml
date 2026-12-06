@@ -17,6 +17,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build the ROM
         run: make -C dsi -j"$(nproc)"
+      - name: Sizes
+        if: always()
+        run: |
+          $DEVKITARM/bin/arm-none-eabi-size -t dsi/build/*.o | sort -k4 -n | tail -25
+          for f in dsi/build/*.o; do $DEVKITARM/bin/arm-none-eabi-nm -S --size-sort $f | tail -4 | sed "s|^|$(basename $f) |"; done | sort -k3 | tail -30
       - uses: actions/upload-artifact@v4
         with:
           name: mindustry-dsi
