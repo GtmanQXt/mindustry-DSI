@@ -520,8 +520,10 @@ iluminada (elegido) según su paleta.
   día del planeta: 24 minutos, empezando por la mañana, y de noche quedan a un 20 % de luz. Dan luz el
   núcleo, las unidades, los generadores y fundidoras mientras trabajan, los proyectores y la roca
   caliente o de magma. La luz va por casilla y en 4 niveles (paletas oscurecidas), sin color.
-- **Paredes de roca**: la primera fila junto al suelo se ve con toda su luz, como en el original; desde
-  ahí el dibujo de pared sigue hasta 4 casillas dentro de la roca y se funde en negro
+- **Paredes de roca**: como en el original (`World.getWallDarkness`), la oscuridad va por la distancia
+  en cruz (4 vecinos) al suelo libre: la primera fila y las esquinas de los escalones se ven con toda
+  su luz, y cada casilla más adentro deja (d + 0,5) / 4 de oscuridad. El dibujo de pared sigue hasta 4
+  casillas dentro de la roca y se funde en negro
   con un degradado suave por pixel (la oscuridad de cada casilla, mezclada entre las esquinas, con
   tramado), como la oscuridad difuminada de las paredes del original. Esas rocas se dibujan al vuelo en
   los huecos de VRAM de los bloques; si se acaban, se ven oscurecidas por casilla.

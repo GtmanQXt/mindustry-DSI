@@ -585,7 +585,8 @@ static int is_rock(World *w, int x, int y) {
 /* Darkness of static walls (World.getDarkness / BlockRenderer): a rock is
  * drawn as a wall up to ROCK_DEPTH_DARK - 1 tiles into a rock mass, darker
  * the deeper it lies, and as plain darkness beyond. rock_depth holds the
- * distance (8 neighbours) to the nearest open tile, capped; it is rebuilt
+ * distance (4 neighbours, like getWallDarkness's Manhattan distance) to
+ * the nearest open tile, capped; it is rebuilt
  * when the terrain may have changed (world_blocks_gen). */
 #define ROCK_DEPTH_DARK 5
 static uint8_t *rock_depth;
@@ -599,19 +600,14 @@ static void rock_depth_refresh(World *w) {
     depth_world = w;
     depth_gen = gen;
     uint8_t *d = rock_depth;
-    /* two passes of a chessboard distance transform; outside the world is rock */
+    /* two passes of a city-block distance transform */
     for (int y = 0; y < WORLD_H; y++)
         for (int x = 0; x < WORLD_W; x++) {
             int i = y * WORLD_W + x;
             if (w->tiles[i].block != BLOCK_ROCK) { d[i] = 0; continue; }
             int m = ROCK_DEPTH_DARK;
             if (x > 0 && d[i - 1] < m) m = d[i - 1];
-            if (y > 0) {
-                const uint8_t *u = d + i - WORLD_W;
-                if (u[0] < m) m = u[0];
-                if (x > 0 && u[-1] < m) m = u[-1];
-                if (x < WORLD_W - 1 && u[1] < m) m = u[1];
-            }
+            if (y > 0 && d[i - WORLD_W] < m) m = d[i - WORLD_W];
             d[i] = (uint8_t)(m < ROCK_DEPTH_DARK ? m + 1 : ROCK_DEPTH_DARK);
         }
     for (int y = WORLD_H - 1; y >= 0; y--)
@@ -620,12 +616,7 @@ static void rock_depth_refresh(World *w) {
             if (!d[i]) continue;
             int m = d[i] - 1;
             if (x < WORLD_W - 1 && d[i + 1] < m) m = d[i + 1];
-            if (y < WORLD_H - 1) {
-                const uint8_t *u = d + i + WORLD_W;
-                if (u[0] < m) m = u[0];
-                if (x < WORLD_W - 1 && u[1] < m) m = u[1];
-                if (x > 0 && u[-1] < m) m = u[-1];
-            }
+            if (y < WORLD_H - 1 && d[i + WORLD_W] < m) m = d[i + WORLD_W];
             d[i] = (uint8_t)(m + 1);
         }
 }
@@ -904,7 +895,7 @@ static int rock_gfx(World *w, const Tile *t, int x, int y) {
  * corners, darkened through a table of palette colours (with an ordered
  * dither between steps). */
 static int wall_dark(int x, int y) {
-    static const uint8_t by_depth[ROCK_DEPTH_DARK + 1] = { 0, 0, 5, 10, 15, 16 };
+    static const uint8_t by_depth[ROCK_DEPTH_DARK + 1] = { 0, 0, 6, 10, 14, 16 };   /* (d + 0.5) / 4 */
     if (x < 0 || y < 0 || x >= WORLD_W || y >= WORLD_H) return 16;
     return by_depth[rock_depth[y * WORLD_W + x]];
 }
