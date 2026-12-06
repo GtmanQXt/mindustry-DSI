@@ -77,8 +77,9 @@ typedef struct {
 } PlanetView;
 
 /* Colour tables (once): the view is drawn in planet_palette, the sprites
- * in pal, the shared 256-colour palette. */
-void planet_init(const uint16_t pal[256]);
+ * in pal, the shared 256-colour palette. Allocates the view's tables:
+ * 0 if there is no memory for them (then nothing else may be called). */
+int planet_init(const uint16_t pal[256]);
 
 /* The turn and tilt that bring sector s to the middle of the view. */
 void planet_target(int s, int *turn, int *tilt);

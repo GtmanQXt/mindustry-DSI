@@ -9,6 +9,7 @@
 #include "sprites.h"
 #include "trig.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #define W PLANET_VIEW_W
@@ -35,7 +36,7 @@ enum {
 };
 
 static uint16_t pal_rgb[256], spr_rgb[256];
-static uint8_t memo[32768];                          /* nearest() per RGB555, +1 */
+static uint8_t *memo;                                /* [32768] nearest() per RGB555, +1 */
 static uint8_t base_lut[PLANET_COLORS][16][LEVELS];  /* colour, light colour, level */
 static uint8_t tint_lut[TINTS][256];
 static uint8_t cloud_lut[2][LEVELS][256];
@@ -45,9 +46,11 @@ static int8_t preset_of[PLANET_GRID_SECTORS];        /* SectorId of each sector,
 static int pow40[257];                               /* (i / 256)^40 x4096 */
 
 /* per pixel of the view: what the sphere shows there (for one tilt and zoom) */
-static uint16_t geo_lon[W * H];  /* longitude at turn 0, OFF = off the planet */
-static uint8_t geo_row[W * H];   /* texture row | RIM */
-static uint8_t back[W * H];      /* the stars and the atmosphere's glow (for one zoom) */
+/* (the big tables are allocated by planet_init: as static data they would
+ * not fit in the DS's RAM beside the rest of the game) */
+static uint16_t *geo_lon;  /* [W * H] longitude at turn 0, OFF = off the planet */
+static uint8_t *geo_row;   /* [W * H] texture row | RIM */
+static uint8_t *back;      /* [W * H] the stars and the atmosphere's glow (for one zoom) */
 static int cached_tilt = -1, cached_zoom = -1, back_radius = -1;
 
 /* the clouds (zoom 0 only): two shells over the planet (HexSkyMesh radius) */
@@ -60,16 +63,18 @@ static int cloud_r[2];
 static uint8_t hex_idx[PLANET_HEXES];
 /* the sector under each pixel (zoom > 0), or the clouds' shells (zoom 0):
  * never needed together, so they share the memory */
-static union {
+typedef union {
     uint16_t sec[W * H];
     struct {
         uint16_t lon[2][CLOUD_N];   /* as geo_lon */
         uint8_t row[2][CLOUD_N];
         uint8_t nz[2][CLOUD_N];     /* the shell's normal toward the camera, x127 */
     } cloud;
-} share;
+} Share;
+static Share *share_mem;
+#define share (*share_mem)
 #define sec_of share.sec
-_Static_assert(sizeof(share.cloud) <= sizeof(share.sec), "the clouds take more than the sectors");
+_Static_assert(sizeof(((Share *)0)->cloud) <= sizeof(((Share *)0)->sec), "the clouds take more than the sectors");
 
 /* ---------------------------------------------------------------- colours */
 
@@ -107,12 +112,24 @@ static uint8_t blend(int i, int r, int g, int b, int a) {
                             B5(c) + (b - B5(c)) * a / 256);
 }
 
-void planet_init(const uint16_t pal[256]) {
+int planet_init(const uint16_t pal[256]) {
+    if (!memo) {
+        memo = malloc(32768);
+        geo_lon = malloc(W * H * sizeof(*geo_lon));
+        geo_row = malloc(W * H);
+        back = malloc(W * H);
+        share_mem = malloc(sizeof(Share));
+        if (!memo || !geo_lon || !geo_row || !back || !share_mem) {
+            free(memo); free(geo_lon); free(geo_row); free(back); free(share_mem);
+            memo = NULL;
+            return 0;
+        }
+    }
     for (int i = 0; i < 256; i++) {
         pal_rgb[i] = planet_palette[i] & 0x7fff;
         spr_rgb[i] = pal[i] & 0x7fff;
     }
-    memset(memo, 0, sizeof(memo));
+    memset(memo, 0, 32768);
     black = (uint8_t)nearest(0, 0, 0);
     for (int i = 0; i <= 256; i++) {
         int v = 4096;
@@ -177,6 +194,7 @@ void planet_init(const uint16_t pal[256]) {
     memset(preset_of, -1, sizeof(preset_of));
     for (int s = 0; s < SECTOR_COUNT; s++) preset_of[planet_sectors[s].sector] = (int8_t)s;
     cached_tilt = cached_zoom = back_radius = -1;
+    return 1;
 }
 
 /* -------------------------------------------------------------- geometry */

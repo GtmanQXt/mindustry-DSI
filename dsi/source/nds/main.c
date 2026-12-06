@@ -15,7 +15,9 @@
  */
 #include <nds.h>
 #include <fat.h>
+#include <malloc.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "world.h"
@@ -1972,8 +1974,10 @@ _Static_assert(PLANET_TILE0 <= GFX_FLOOR_SET * 4, "the planet would cover the fi
 static int planet_turn, planet_tilt, planet_turn_to, planet_tilt_to, planet_zoom = PLANET_ZOOM_DEFAULT;
 static int planet_dirty, planet_pending;
 static uint32_t planet_time;
-static u8 planet_fb[PLANET_VIEW_W * PLANET_VIEW_H];
-static u8 planet_tile_buf[PLANET_VIEW_W * PLANET_VIEW_H] __attribute__((aligned(4)));
+/* allocated on the first visit (as static data they would not fit in the
+ * DS's RAM beside the rest); NULL: no memory, the planet is not drawn */
+#define PLANET_FB_SIZE (PLANET_VIEW_W * PLANET_VIEW_H)
+static u8 *planet_fb, *planet_tile_buf;
 static uint8_t planet_open[SECTOR_COUNT];
 
 static void planet_view(PlanetView *v) {
@@ -2003,8 +2007,14 @@ static void set_ext_palette(int n, const u16 *p) {
 static void planet_enter(void) {
     static int ready;
     if (!ready) {
-        planet_init(pal);
         ready = 1;
+        planet_fb = malloc(PLANET_FB_SIZE);
+        planet_tile_buf = memalign(32, PLANET_FB_SIZE);
+        if (!planet_fb || !planet_tile_buf || !planet_init(pal)) {
+            free(planet_fb);
+            free(planet_tile_buf);
+            planet_fb = planet_tile_buf = NULL;
+        }
     }
     set_ext_palette(PLANET_PAL, planet_palette);
     for (int row = 0; row < 24; row++)
@@ -2042,7 +2052,7 @@ static void planet_leave(void) {
 /* in vblank: the last frame drawn goes to VRAM */
 static void planet_vblank(void) {
     if (!planet_pending) return;
-    dmaCopy(planet_tile_buf, bg_tiles + PLANET_TILE0 * 32, sizeof(planet_tile_buf));
+    dmaCopy(planet_tile_buf, bg_tiles + PLANET_TILE0 * 32, PLANET_FB_SIZE);
     planet_pending = 0;
 }
 
@@ -2067,12 +2077,12 @@ static void planet_update(u32 held, u32 down) {
         planet_dirty = 1;
     }
     if (planet_time % 4 == 0) planet_dirty = 1;
-    if (!planet_dirty || planet_pending) return;
+    if (!planet_dirty || planet_pending || !planet_fb) return;
     PlanetView v;
     planet_view(&v);
     planet_render(planet_fb, &v);
     planet_to_tiles(planet_fb, planet_tile_buf);
-    DC_FlushRange(planet_tile_buf, sizeof(planet_tile_buf));
+    DC_FlushRange(planet_tile_buf, PLANET_FB_SIZE);
     planet_pending = 1;
     planet_dirty = 0;
 }

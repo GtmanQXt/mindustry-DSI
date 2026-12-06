@@ -8,6 +8,7 @@
 
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define SAVE_MAGIC "MDSI"
@@ -153,13 +154,21 @@ typedef struct {
 } WorldV9;
 
 /* the world is read here, so a bad file never touches the game in
- * progress (static: too big for the DS stack) */
-static union {
+ * progress. Allocated while reading: too big for the DS stack, and as
+ * static data it would not fit in the DS's RAM beside the rest */
+typedef union {
     World now;
     WorldV9 v9;
     WorldV8 v8;
     WorldV7 v7;
-} scratch;
+} Scratch;
+
+/* an old save, upgraded one version at a time */
+typedef struct {
+    WorldV7 v7;
+    WorldV8 v8;
+    WorldV9 v9;
+} Upgrade;
 
 static uint32_t fnv1a(const void *data, size_t n) {
     const uint8_t *p = data;
@@ -428,33 +437,39 @@ SaveResult save_read(World *w, const char *path) {
         fclose(f);
         return SAVE_BAD_FORMAT;
     }
-    memset(&scratch, 0, sizeof(scratch));
-    int ok = fread(&scratch, h.size, 1, f) == 1;
+    Scratch *scratch = calloc(1, sizeof(Scratch));
+    if (!scratch) { fclose(f); return SAVE_IO_ERROR; }
+    int ok = fread(scratch, h.size, 1, f) == 1;
     fclose(f);
-    if (!ok) return SAVE_IO_ERROR;
-    if (fnv1a(&scratch, h.size) != h.checksum) return SAVE_CORRUPT;
-    if (old) {
-        static WorldV7 v7;   /* static: too big for the DS stack */
-        static WorldV8 v8;
-        static WorldV9 v9;
-        if (old < 9) {
-            if (old < 8) {
-                v7 = scratch.v7;
-                if (old < 7) upgrade_v4(&v7, old);
-                upgrade_v7(&v8, &v7);
-            } else {
-                v8 = scratch.v8;
-            }
-            upgrade_v8(&v9, &v8);
+    SaveResult r = SAVE_OK;
+    if (!ok) r = SAVE_IO_ERROR;
+    else if (fnv1a(scratch, h.size) != h.checksum) r = SAVE_CORRUPT;
+    else if (old) {
+        Upgrade *u = malloc(sizeof(Upgrade));
+        if (!u) {
+            r = SAVE_IO_ERROR;
         } else {
-            v9 = scratch.v9;
+            if (old < 9) {
+                if (old < 8) {
+                    u->v7 = scratch->v7;
+                    if (old < 7) upgrade_v4(&u->v7, old);
+                    upgrade_v7(&u->v8, &u->v7);
+                } else {
+                    u->v8 = scratch->v8;
+                }
+                upgrade_v8(&u->v9, &u->v8);
+            } else {
+                u->v9 = scratch->v9;
+            }
+            upgrade_v9(&scratch->now, &u->v9);
+            free(u);
+            if (old < 6) world_sync_unlocks(&scratch->now);
         }
-        upgrade_v9(&scratch.now, &v9);
-        if (old < 6) world_sync_unlocks(&scratch.now);
     }
-    if (!save_validate(&scratch.now)) return SAVE_CORRUPT;
-    memcpy(w, &scratch.now, sizeof(World));
-    return SAVE_OK;
+    if (r == SAVE_OK && !save_validate(&scratch->now)) r = SAVE_CORRUPT;
+    if (r == SAVE_OK) memcpy(w, &scratch->now, sizeof(World));
+    free(scratch);
+    return r;
 }
 
 static int in_map(int x, int y) { return x >= 0 && y >= 0 && x < WORLD_W && y < WORLD_H; }
