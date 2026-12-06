@@ -282,6 +282,17 @@ static void render(int ox, int oy, const char *path) {
                     if (c && sx >= 0 && sy >= 0 && sx < VIEW_W && sy < VIEW_H) fb[sy][sx] = (uint8_t)c;
                 }
         }
+    /* units on payload conveyors and routers, under the others */
+    for (int ty = -3; ty <= VIEW_H / 16; ty++)
+        for (int tx = -3; tx <= VIEW_W / 16; tx++) {
+            int32_t ux, uy;
+            int angle, type = world_payload(&w, ox / 16 + tx, oy / 16 + ty, &ux, &uy, &angle);
+            if (type < 0) continue;
+            int n;
+            const uint8_t *spr = gfx_unit_sprite(type, &n);
+            if (n == 128) blit_big_team(spr, angle, ux / 16 - ox, uy / 16 - oy, TEAM_SHARDED);
+            else blit_affine_team(spr, n, angle, ux / 16 - ox, uy / 16 - oy, TEAM_SHARDED);
+        }
     for (int air = 0; air <= 1; air++)
         for (int i = MAX_UNITS - 1; i >= 0; i--) {
             Unit *u = &w.units[i];
@@ -1142,6 +1153,38 @@ static void units_scene(void) {
     render(0, 0, "preview_units.ppm");
 }
 
+/* Payload conveyors and routers carrying units, the launch pads and the
+ * accelerator (preview_payload.ppm) */
+static void payload_scene(void) {
+    memset(&w, 0, sizeof(w));
+    for (int y = 0; y < WORLD_H; y++)
+        for (int x = 0; x < WORLD_W; x++)
+            world_tile(&w, x, y)->floor = (uint8_t)((x * 5 + y * 3) % 13 == 0 ? FLOOR_DARKSAND : FLOOR_STONE);
+    w.core_x = 30; w.core_y = 30;
+    w.wave_timer = 1 << 30;
+    w.mine_x = w.mine_y = -1;
+    w.respawn_timer = 0xffff;
+    for (int i = 0; i < ITEM_COUNT; i++) w.core_items[i] = 30000;
+    world_place(&w, BLOCK_GROUND_FACTORY, 0, 0, 0);
+    world_place(&w, BLOCK_PAYLOAD_CONVEYOR, 3, 0, 0);
+    world_place(&w, BLOCK_PAYLOAD_ROUTER, 6, 0, 3);
+    world_place(&w, BLOCK_PAYLOAD_CONVEYOR, 9, 0, 0);
+    world_place(&w, BLOCK_PAYLOAD_CONVEYOR, 6, 3, 3);
+    world_place(&w, BLOCK_ADVANCED_LAUNCH_PAD, 0, 6, 0);
+    world_place(&w, BLOCK_LANDING_PAD, 4, 6, 0);
+    world_place(&w, BLOCK_INTERPLANETARY_ACCELERATOR, 9, 4, 0);
+    Tile *c = world_tile(&w, 3, 0);
+    c->aux = UNIT_DAGGER + 1; c->timer = 30; c->slot_item[0] = 2; c->slot_item[1] = 0xff;
+    c = world_tile(&w, 6, 3);
+    c->aux = UNIT_MACE + 1; c->timer = 10; c->slot_item[0] = 1; c->slot_item[1] = 0xff;
+    c = world_tile(&w, 9, 0);
+    c->aux = UNIT_NOVA + 1; c->timer = 22; c->slot_item[0] = 2; c->slot_item[1] = 0xff;
+    memset(pbeam, 0, sizeof(pbeam));
+    memset(pfx, 0, sizeof(pfx));
+    nrubble = 0;
+    render(0, 0, "preview_payload.ppm");
+}
+
 /* The 4x4 turrets (docs/preview_turrets4.png): Spectre, Meltdown (cooled
  * with water) and Foreshadow on a field of generators, against a wave of
  * big units; drawn just after the Foreshadow fires. */
@@ -1883,6 +1926,7 @@ int main(int argc, char **argv) {
     serpulo_scene();
     liquids_scene();
     units_scene();
+    payload_scene();
     turrets4_scene();
     serpulo2_scene();
     construct_scene();

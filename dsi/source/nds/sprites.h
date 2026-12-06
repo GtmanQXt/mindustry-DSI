@@ -251,7 +251,17 @@
 #define SPR_GEN_TETRATIVE_RECONSTRUCTOR_VARIANTS 4
 #define SPR_GEN_NAVAL_FACTORY 1860
 #define SPR_GEN_NAVAL_FACTORY_VARIANTS 4
-#define SPR_GENERIC 1896
+#define SPR_GEN_PAYLOAD_CONVEYOR 1896
+#define SPR_GEN_PAYLOAD_CONVEYOR_VARIANTS 4
+#define SPR_GEN_PAYLOAD_ROUTER 1932
+#define SPR_GEN_PAYLOAD_ROUTER_VARIANTS 4
+#define SPR_GEN_ADVANCED_LAUNCH_PAD 1968
+#define SPR_GEN_ADVANCED_LAUNCH_PAD_VARIANTS 2
+#define SPR_GEN_LANDING_PAD 2000
+#define SPR_GEN_LANDING_PAD_VARIANTS 1
+#define SPR_GEN_INTERPLANETARY_ACCELERATOR 2016
+#define SPR_GEN_INTERPLANETARY_ACCELERATOR_VARIANTS 1
+#define SPR_GENERIC 2065
 /* spr_ui_icons: 16x16 masks (1 = icon) */
 #define SPR_UI_TURRET 0
 #define SPR_UI_PRODUCTION 1
@@ -284,7 +294,7 @@ extern const uint8_t spr_ore_shadow[6][3][256];
 extern const uint8_t spr_boulder[4][2][1024];
 extern const uint8_t spr_conveyor[4][7][4][256];
 extern const uint8_t spr_ticonveyor[4][7][4][256];
-extern const uint8_t spr_generic[1896][256];
+extern const uint8_t spr_generic[2065][256];
 extern const uint8_t spr_router[256];
 extern const uint8_t spr_junction[256];
 extern const uint8_t spr_sorter[17][256];

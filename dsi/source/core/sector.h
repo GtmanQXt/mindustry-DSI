@@ -53,6 +53,9 @@ typedef struct Campaign {
     uint16_t research_done[BLOCK_SLOTS][ITEM_SLOTS];
     uint8_t items_unlocked[ITEM_SLOTS];
     uint8_t liquids_unlocked[8];
+    /* items launched to each sector, waiting for its landing pads
+     * (version 2; zero in a version 1 file) */
+    uint32_t imports[SECTOR_COUNT][ITEM_SLOTS];
 } Campaign;
 
 void campaign_init(Campaign *c);   /* a new campaign: only the starting blocks */
@@ -67,7 +70,7 @@ void sector_start(World *w, const Campaign *c, SectorId s);
  * and captures, which may have moved on in other sectors */
 void campaign_apply(const Campaign *c, World *w);
 /* Copies back what the game changed (research, captures) */
-void campaign_store(Campaign *c, const World *w);
+void campaign_store(Campaign *c, World *w);   /* also sends w->exports */
 
 /* the wave groups of a game: the sector's or Waves.java's defaults */
 const SpawnGroup *world_spawn_groups(const World *w, int *count);

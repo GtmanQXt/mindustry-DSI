@@ -277,6 +277,19 @@ typedef enum {
     BLOCK_EXPONENTIAL_RECONSTRUCTOR,
     BLOCK_TETRATIVE_RECONSTRUCTOR,
     BLOCK_NAVAL_FACTORY,  /* UnitFactory (floating): risso, retusa */
+    /* payload blocks (units only): origin aux = unit + 1, timer = ticks
+     * along the block (0..PAYLOAD_MOVE), slot_item[0] = side it came in by
+     * (direction from the center), slot_item[1] = router: output picked
+     * (0xff not yet) */
+    BLOCK_PAYLOAD_CONVEYOR,
+    BLOCK_PAYLOAD_ROUTER,
+    /* LaunchPad: item = the item it holds, timer = items, slot_time[0..1] =
+     * launch counter; the destination is World.launch_dest */
+    BLOCK_ADVANCED_LAUNCH_PAD,
+    BLOCK_LANDING_PAD,    /* aux = item to receive + 1, timer = state ticks,
+                             progress = state (LANDING_*), item/slot: stock */
+    BLOCK_INTERPLANETARY_ACCELERATOR, /* slot_item[]: no; items in a storage
+                             slot (timer), progress = charge %, aux = done */
     BLOCK_COUNT
 } BlockId;
 
@@ -375,7 +388,7 @@ TechContent tech_parent(TechContent c);
 /* The tree's nodes in the original's order (the core first): children are
  * laid out in this order. */
 #define THERMAL_POWER 180   /* ThermalGenerator.powerProduction 1.8 per unit of heat */
-#define TECH_NODE_COUNT 143
+#define TECH_NODE_COUNT 148
 extern const TechContent tech_order[TECH_NODE_COUNT];
 /* Item.cost x10 (copper 0.5, lead 0.7...): weighs each item in the
  * research progress percentage */

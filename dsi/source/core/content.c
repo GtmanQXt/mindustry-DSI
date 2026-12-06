@@ -263,6 +263,18 @@ const BlockDef block_defs[BLOCK_COUNT] = {
                               [ITEM_PHASE_FABRIC] = 600, [ITEM_SURGE_ALLOY] = 800 } },
     [BLOCK_NAVAL_FACTORY]       = { "naval-factory", "Fabrica naval", 1, 1, 3, 1, 0, 360,
                             { [ITEM_COPPER] = 150, [ITEM_LEAD] = 130, [ITEM_METAGLASS] = 120 } },
+    [BLOCK_PAYLOAD_CONVEYOR]    = { "payload-conveyor", "Cinta de carga", 1, 1, 3, 0, 1, 360,
+                            { [ITEM_GRAPHITE] = 10, [ITEM_COPPER] = 10 } },
+    [BLOCK_PAYLOAD_ROUTER]      = { "payload-router", "Enrutador carga", 1, 1, 3, 0, 1, 360,
+                            { [ITEM_GRAPHITE] = 15, [ITEM_COPPER] = 10 } },
+    [BLOCK_ADVANCED_LAUNCH_PAD] = { "advanced-launch-pad", "Lanzadera", 1, 0, 4, 1, 0, 640,
+                            { [ITEM_COPPER] = 350, [ITEM_SILICON] = 250, [ITEM_LEAD] = 300, [ITEM_TITANIUM] = 200 } },
+    [BLOCK_LANDING_PAD]         = { "landing-pad", "Plat. aterrizaje", 1, 0, 4, 1, 0, 640,
+                            { [ITEM_COPPER] = 200, [ITEM_GRAPHITE] = 100, [ITEM_TITANIUM] = 100 } },
+    /* scaledHealth 80 */
+    [BLOCK_INTERPLANETARY_ACCELERATOR] = { "interplanetary-accelerator", "Acelerador", 1, 0, 7, 1, 0, 3920,
+                            { [ITEM_COPPER] = 16000, [ITEM_SILICON] = 11000, [ITEM_THORIUM] = 13000,
+                              [ITEM_TITANIUM] = 12000, [ITEM_SURGE_ALLOY] = 3500, [ITEM_PHASE_FABRIC] = 3000 } },
 };
 
 int32_t block_build_time10(int block) {
@@ -339,6 +351,9 @@ const uint8_t block_category[BLOCK_COUNT] = {
     [BLOCK_SCRAP_WALL_HUGE] = CAT_DEFENSE, [BLOCK_SCRAP_WALL_GIGANTIC] = CAT_DEFENSE,
     [BLOCK_EXPONENTIAL_RECONSTRUCTOR] = CAT_UNITS, [BLOCK_TETRATIVE_RECONSTRUCTOR] = CAT_UNITS,
     [BLOCK_NAVAL_FACTORY] = CAT_UNITS,
+    [BLOCK_PAYLOAD_CONVEYOR] = CAT_UNITS, [BLOCK_PAYLOAD_ROUTER] = CAT_UNITS,
+    [BLOCK_ADVANCED_LAUNCH_PAD] = CAT_EFFECT, [BLOCK_LANDING_PAD] = CAT_EFFECT,
+    [BLOCK_INTERPLANETARY_ACCELERATOR] = CAT_EFFECT,
 };
 
 const char *const category_labels[CAT_COUNT] = {
@@ -448,6 +463,17 @@ const TechNode tech_tree[BLOCK_COUNT] = {
                                 [ITEM_PLASTANIUM] = 24000, [ITEM_PHASE_FABRIC] = 24000, [ITEM_SURGE_ALLOY] = 33000 } },
     /* SectorComplete(ruinousShores): a sector this port does not have */
     [BLOCK_NAVAL_FACTORY] = { BLOCK_AIR_FACTORY, { [ITEM_COPPER] = 5300, [ITEM_LEAD] = 4500, [ITEM_METAGLASS] = 4100 } },
+    [BLOCK_PAYLOAD_CONVEYOR] = { BLOCK_TITANIUM_CONVEYOR, { [ITEM_GRAPHITE] = 300, [ITEM_COPPER] = 300 } },
+    [BLOCK_PAYLOAD_ROUTER] = { BLOCK_PAYLOAD_CONVEYOR, { [ITEM_GRAPHITE] = 500, [ITEM_COPPER] = 300 } },
+    /* SectorComplete(extractionOutpost) and (planetaryTerminal): sectors
+     * this port does not have */
+    [BLOCK_ADVANCED_LAUNCH_PAD] = { BLOCK_ROUTER, { [ITEM_COPPER] = 13000, [ITEM_SILICON] = 9200, [ITEM_LEAD] = 11000,
+                                                    [ITEM_TITANIUM] = 7200 } },
+    [BLOCK_LANDING_PAD] = { BLOCK_ADVANCED_LAUNCH_PAD, { [ITEM_COPPER] = 7200, [ITEM_GRAPHITE] = 3400, [ITEM_TITANIUM] = 3400 } },
+    /* researchCostMultiplier 0.1 */
+    [BLOCK_INTERPLANETARY_ACCELERATOR] = { BLOCK_LANDING_PAD,
+                              { [ITEM_COPPER] = 93000, [ITEM_SILICON] = 61000, [ITEM_THORIUM] = 74000,
+                                [ITEM_TITANIUM] = 67000, [ITEM_SURGE_ALLOY] = 31000, [ITEM_PHASE_FABRIC] = 26000 } },
     /* the rest of Serpulo */
     [BLOCK_DISTRIBUTOR]   = { BLOCK_ROUTER, { [ITEM_LEAD] = 200, [ITEM_COPPER] = 200 } },
     /* researchCostMultiplier 0.07 and 0.11 */
@@ -571,9 +597,11 @@ TechContent tech_parent(TechContent c) {
 
 const TechContent tech_order[TECH_NODE_COUNT] = {
     BLOCK_CORE,
-    BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_DISTRIBUTOR, BLOCK_SORTER, BLOCK_OVERFLOW_GATE,
+    BLOCK_CONVEYOR, BLOCK_JUNCTION, BLOCK_ROUTER, BLOCK_ADVANCED_LAUNCH_PAD, BLOCK_LANDING_PAD,
+    BLOCK_INTERPLANETARY_ACCELERATOR, BLOCK_DISTRIBUTOR, BLOCK_SORTER, BLOCK_OVERFLOW_GATE,
     BLOCK_INVERTED_SORTER, BLOCK_UNDERFLOW_GATE, BLOCK_CONTAINER, BLOCK_UNLOADER, BLOCK_VAULT,
-    BLOCK_BRIDGE, BLOCK_TITANIUM_CONVEYOR, BLOCK_MASS_DRIVER, BLOCK_PHASE_CONVEYOR, BLOCK_PLASTANIUM_CONVEYOR,
+    BLOCK_BRIDGE, BLOCK_TITANIUM_CONVEYOR, BLOCK_MASS_DRIVER, BLOCK_PHASE_CONVEYOR, BLOCK_PAYLOAD_CONVEYOR,
+    BLOCK_PAYLOAD_ROUTER, BLOCK_PLASTANIUM_CONVEYOR,
     BLOCK_ARMORED_CONVEYOR,
     BLOCK_CORE_FOUNDATION, BLOCK_CORE_NUCLEUS,
     BLOCK_DRILL, BLOCK_MECHANICAL_PUMP, BLOCK_CONDUIT, BLOCK_LIQUID_JUNCTION, BLOCK_LIQUID_ROUTER,
@@ -1131,6 +1159,10 @@ int liquid_capacity(int block) {
         case BLOCK_TSUNAMI:          return 40;
         case BLOCK_EXPONENTIAL_RECONSTRUCTOR: return 600;
         case BLOCK_TETRATIVE_RECONSTRUCTOR:   return 1800;   /* consumeLiquid 3: liquidCapacity 3 * 60 * 10 */
+        case BLOCK_ADVANCED_LAUNCH_PAD:       return 90;     /* oil 9/60 a tick */
+        /* 3000 in the original: 2000 is what a tile's tank holds here
+         * (still more than the 1500 a landing uses) */
+        case BLOCK_LANDING_PAD:               return 2000;
         default:
             /* turrets with coolant: Turret.liquidCapacity = 20 */
             return turret_def(block) && turret_def(block)->coolant ? 20 : 0;

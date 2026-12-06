@@ -786,6 +786,20 @@ static void draw_sprites(void) {
         vram_copy(vram_unit[UNIT_ALPHA], gfx_unit_sprite(ship, NULL), 32 * 32);
         ship_loaded = ship;
     }
+    /* units carried by payload conveyors and routers, under the others */
+    {
+        int bx0 = cam_x / TILE_PX - 2, by0 = cam_y / TILE_PX - 2;
+        for (int ty = by0; ty < by0 + VIEW_TH + 3; ty++)
+            for (int tx = bx0; tx < bx0 + VIEW_TW + 3; tx++) {
+                int32_t ux, uy;
+                int angle, type = world_payload(&world, tx, ty, &ux, &uy, &angle);
+                if (type < 0) continue;
+                int px;
+                gfx_unit_sprite(type, &px);
+                if (px == 128) put_big(type, ux / 16, uy / 16, angle, 1, GFX_SPR_PAL_NORMAL);
+                else put_rotated_pal(vram_unit[type], px, ux / 16, uy / 16, angle, 1, GFX_SPR_PAL_NORMAL);
+            }
+    }
     /* flying units over ground units; the player's ship (units[0]) on top */
     for (int air = 1; air >= 0; air--)
         for (int i = 0; i < MAX_UNITS; i++) {
@@ -1153,6 +1167,33 @@ static void block_info(char lines[3][24]) {
             else snprintf(lines[1], 24, "Esperando unidad");
             break;
         }
+        case BLOCK_PAYLOAD_CONVEYOR: case BLOCK_PAYLOAD_ROUTER: {
+            int32_t px, py;
+            int unit = world_payload(&world, ox, oy, &px, &py, 0);
+            snprintf(lines[1], 24, "%s", unit >= 0 ? unit_label(unit) : "Vacio");
+            break;
+        }
+        case BLOCK_ADVANCED_LAUNCH_PAD:
+            /* the items and where they go */
+            snprintf(lines[1], 24, "%s %d -> %s", o->timer ? item_short[o->item] : "", o->timer,
+                     world.launch_dest ? sector_defs[world.launch_dest - 1].label : "nada");
+            break;
+        case BLOCK_LANDING_PAD:
+            snprintf(lines[1], 24, "%s: %lu",
+                     o->aux ? item_defs[o->aux].label : "sin item", o->aux ? (unsigned long)world.imports[o->aux] : 0ul);
+            break;
+        case BLOCK_INTERPLANETARY_ACCELERATOR:
+            if (o->aux) snprintf(lines[1], 24, "Listo: sin planetas");
+            else {
+                int len = 0, need;
+                ItemId it;
+                for (int s2 = 0; s2 < 4 && len < 20; s2++) {
+                    int have = world_accel_items(&world, ox, oy, s2, &need, &it);
+                    if (have >= 0) len += snprintf(lines[1] + len, (size_t)(24 - len), "%s%d ", item_short[it], have * 100 / need);
+                }
+                if (o->progress) snprintf(lines[1], 24, "Carga %d%%", o->progress);
+            }
+            break;
         default: {
             const CrafterDef *c = crafter_def(t->block);
             if (c && t->block != BLOCK_SILICON_SMELTER) {
@@ -1438,7 +1479,7 @@ static void draw_game_text(void) {
         }
     if (!unlocked) tx_put(HUD_INFO_ROW + 5, HUD_TEXT_COL, TEXT_RED, "Bloqueado");
     else {
-        if (block_is_sorter(sel) || sel == BLOCK_UNLOADER)
+        if (block_is_sorter(sel) || sel == BLOCK_UNLOADER || sel == BLOCK_LANDING_PAD)
             snprintf(buf, sizeof(buf), "Filtro %s", item_defs[sorter_filter].label);
         else snprintf(buf, sizeof(buf), "Rotar %s", rot_text[rotation]);
         tx_putn(HUD_INFO_ROW + 5, HUD_TEXT_COL, HUD_TEXT_W, TEXT_GRAY, buf);
@@ -1499,11 +1540,25 @@ static void try_place(int x, int y, int dragging) {
         ui_dirty = 1;
         return;
     }
-    int configurable = block_is_sorter(b) || b == BLOCK_UNLOADER;
+    int configurable = block_is_sorter(b) || b == BLOCK_UNLOADER || b == BLOCK_LANDING_PAD;
     if (!dragging && configurable && t && t->block == b) {
         /* A on an existing sorter or unloader: reconfigure it, like tapping it on PC */
         world_configure(&world, x, y, sorter_filter);
-        message = b == BLOCK_UNLOADER ? "Descargador configurado" : "Clasificador configurado";
+        message = b == BLOCK_UNLOADER ? "Descargador configurado"
+                : b == BLOCK_LANDING_PAD ? "Plataforma configurada" : "Clasificador configurado";
+        ui_dirty = 1;
+        return;
+    }
+    if (!dragging && t && t->block == BLOCK_ADVANCED_LAUNCH_PAD) {
+        /* A on a launch pad: the next destination (a captured sector) */
+        static char text[2][32];
+        static int k;
+        k ^= 1;
+        int d = world_launch_next_dest(&world);
+        snprintf(text[k], sizeof(text[k]), "Destino: %s",
+                 !world.sector.id ? "solo en campana" : d ? sector_defs[d - 1].label : "ninguno");
+        message = text[k];
+        fx_ui_sound(FX_SOUND_BUTTON);
         ui_dirty = 1;
         return;
     }

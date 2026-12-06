@@ -108,17 +108,26 @@ void campaign_apply(const Campaign *c, World *w) {
     memcpy(w->items_unlocked, c->items_unlocked, sizeof(w->items_unlocked));
     memcpy(w->liquids_unlocked, c->liquids_unlocked, sizeof(w->liquids_unlocked));
     w->sector.done = done_mask(c);
+    memcpy(w->imports, c->imports[w->sector.id - 1], sizeof(w->imports));
     if (c->captured[w->sector.id - 1]) w->sector.captured = 1;
     world_sync_unlocks(w);
 }
 
-void campaign_store(Campaign *c, const World *w) {
+void campaign_store(Campaign *c, World *w) {
     if (!w->sector.id) return;
     memcpy(c->unlocked, w->unlocked, sizeof(c->unlocked));
     memcpy(c->research_done, w->research_done, sizeof(c->research_done));
     memcpy(c->items_unlocked, w->items_unlocked, sizeof(c->items_unlocked));
     memcpy(c->liquids_unlocked, w->liquids_unlocked, sizeof(c->liquids_unlocked));
     if (w->sector.captured) c->captured[w->sector.id - 1] = 1;
+    memcpy(c->imports[w->sector.id - 1], w->imports, sizeof(w->imports));
+    /* LaunchPad: the launched items reach their sector */
+    if (w->launch_dest && w->launch_dest <= SECTOR_COUNT)
+        for (int i = 0; i < ITEM_SLOTS; i++) {
+            c->imports[w->launch_dest - 1][i] += w->exports[i];
+            if (w->launch_dest == w->sector.id) w->imports[i] += w->exports[i];
+        }
+    memset(w->exports, 0, sizeof(w->exports));
 }
 
 const SpawnGroup *world_spawn_groups(const World *w, int *count) {

@@ -224,8 +224,15 @@ typedef struct {
     SectorState sector;
     /* the map's size: the rest of the world is rock (0: all of it) */
     uint16_t map_w, map_h;
+    /* launch pads (zero in old saves): the sector their items go to
+     * (SectorId + 1, 0 = none), the items launched and not yet sent to
+     * the campaign (campaign_store) and the items waiting for this
+     * sector's landing pads (a copy of the campaign's) */
+    uint8_t launch_dest, accel_done, pad_[2];
+    uint32_t exports[ITEM_SLOTS];
+    uint32_t imports[ITEM_SLOTS];
     /* zero for now: room for later additions without a new layout */
-    uint8_t reserved[256];
+    uint8_t reserved[256 - 4 - 8 * ITEM_SLOTS];
 } World;
 
 void world_generate(World *w, uint32_t seed);
@@ -445,7 +452,9 @@ typedef enum {
     EV_BEAM,             /* a line from (x, y) to (x2, y2), arg = BeamKind */
     EV_HEAL,             /* a mender healed around it, arg = its size */
     EV_UNIT_CREATED,     /* a factory or reconstructor let a unit out, arg = UnitTypeId */
-    EV_BUILT             /* a site was finished (arg = size) or taken down (arg2 = 1) */
+    EV_BUILT,            /* a site was finished (arg = size) or taken down (arg2 = 1) */
+    EV_LAUNCH,           /* a launch pad sent its items */
+    EV_LAND              /* a pod came down on a landing pad */
 } EventType;
 
 typedef struct {
@@ -490,6 +499,28 @@ int world_factory_unit(const World *w, int x, int y);
 int world_unit_block_items(World *w, int x, int y, int slot);   /* items in a unit block's slot */
 int world_factory_progress(const World *w, int x, int y);
 int world_factory_next_plan(World *w, int x, int y);
+
+/* Payload conveyors and routers (units only): the unit on the block whose
+ * origin is (x,y) and where it is (sub units, facing), -1 if none */
+#define PAYLOAD_MOVE 45     /* PayloadConveyor.moveTime */
+int block_is_payload(int block);
+int world_payload(const World *w, int x, int y, int32_t *px, int32_t *py, int *angle);
+
+/* Launch pads (LaunchPad, LandingPad) and the interplanetary accelerator */
+#define LAUNCH_CAPACITY 100   /* itemCapacity */
+#define LAUNCH_TIME 1800      /* launchTime, ticks */
+#define LAUNCH_POWER 800      /* consumePower(8), hundredths a tick */
+#define LANDING_WATER 1500    /* consumeLiquid per landing */
+#define LANDING_TIME 150      /* arrivalDuration, and the cooldown */
+enum { LANDING_IDLE = 0, LANDING_ARRIVING, LANDING_UNLOADING, LANDING_COOLING };
+#define ACCEL_POWER 1000      /* consumePower(10) */
+#define ACCEL_CHARGE 6000     /* power satisfaction (x100) for 1% of the charge */
+/* chooses the next destination of the launch pads among the captured
+ * sectors (0 = none, only in a campaign); returns it */
+int world_launch_next_dest(World *w);
+/* the accelerator's slot: items it holds (-1: no such slot), how many it
+ * needs and which */
+int world_accel_items(const World *w, int x, int y, int slot, int *need, ItemId *item);
 
 /* Player: fly the ship towards a tile; it mines that tile when it is copper
  * or lead ore with nothing built on it (like tapping ore on mobile). It

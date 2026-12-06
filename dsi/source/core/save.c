@@ -136,7 +136,9 @@ SaveResult save_write(const World *w, const char *path) {
 }
 
 #define CAMPAIGN_MAGIC "MDCA"
-#define CAMPAIGN_VERSION 1
+#define CAMPAIGN_VERSION 2
+/* version 1: without the imports at the end */
+#define CAMPAIGN_V1_SIZE (sizeof(Campaign) - sizeof(((Campaign *)0)->imports))
 
 SaveResult campaign_write(const Campaign *c, const char *path) {
     return write_file(path, CAMPAIGN_MAGIC, CAMPAIGN_VERSION, c, sizeof(Campaign));
@@ -148,15 +150,16 @@ SaveResult campaign_read(Campaign *c, const char *path) {
     if (!f) return SAVE_NO_FILE;
     SaveHeader h;
     int ok = fread(&h, sizeof(h), 1, f) == 1;
-    if (!ok || memcmp(h.magic, CAMPAIGN_MAGIC, 4) != 0 || h.version != CAMPAIGN_VERSION ||
-        h.size != sizeof(Campaign)) {
+    size_t size = !ok ? 0 : h.version == CAMPAIGN_VERSION ? sizeof(Campaign) : h.version == 1 ? CAMPAIGN_V1_SIZE : 0;
+    if (!ok || memcmp(h.magic, CAMPAIGN_MAGIC, 4) != 0 || !size || h.size != size) {
         fclose(f);
         return SAVE_BAD_FORMAT;
     }
-    ok = fread(&tmp, sizeof(tmp), 1, f) == 1;
+    memset(&tmp, 0, sizeof(tmp));
+    ok = fread(&tmp, size, 1, f) == 1;
     fclose(f);
     if (!ok) return SAVE_IO_ERROR;
-    if (fnv1a(&tmp, sizeof(tmp)) != h.checksum) return SAVE_CORRUPT;
+    if (fnv1a(&tmp, size) != h.checksum) return SAVE_CORRUPT;
     for (int s = 0; s < SECTOR_COUNT; s++)
         if (tmp.captured[s] > 1) return SAVE_CORRUPT;
     for (int b = 0; b < BLOCK_COUNT; b++)

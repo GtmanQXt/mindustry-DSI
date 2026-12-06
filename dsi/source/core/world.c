@@ -306,7 +306,8 @@ static int is_power_block(int block) {
            pump_power(block) || liquid_generator_def(block) || separator_def(block) || block == BLOCK_THORIUM_REACTOR ||
            factory_def(block) || reconstructor_def(block) || repair_def(block) || block == BLOCK_PHASE_CONVEYOR ||
            block == BLOCK_OVERDRIVE_DOME || block == BLOCK_IMPACT_REACTOR || block == BLOCK_MASS_DRIVER ||
-           block == BLOCK_THERMAL_GENERATOR;
+           block == BLOCK_THERMAL_GENERATOR || block == BLOCK_ADVANCED_LAUNCH_PAD ||
+           block == BLOCK_INTERPLANETARY_ACCELERATOR;
 }
 
 /* blocks with their items in World.storages (Tile.timer = slot) */
@@ -1057,6 +1058,11 @@ void world_rotate(World *w, int x, int y, int rot) {
 void world_configure(World *w, int x, int y, ItemId item) {
     Tile *t = world_tile(w, x, y);
     if (t && (block_is_sorter(t->block) || t->block == BLOCK_UNLOADER) && item < ITEM_COUNT) t->aux = (uint8_t)item;
+    if (t && t->block == BLOCK_LANDING_PAD && item < ITEM_COUNT) {
+        int ox, oy;
+        world_origin(w, x, y, &ox, &oy);
+        world_tile(w, ox, oy)->aux = (uint8_t)item;
+    }
 }
 
 int world_door_open(const World *w, int x, int y) {
@@ -1548,6 +1554,8 @@ int world_driver_info(const World *w, int x, int y, int *lx, int *ly, int *items
     return 1;
 }
 
+static int accel_accept(World *w, int x, int y, ItemId item, int commit);
+
 static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit, int from_sorter) {
     Tile *t = world_tile(w, x, y);
     if (!t) return 0;
@@ -1581,6 +1589,16 @@ static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit,
         case BLOCK_EXPONENTIAL_RECONSTRUCTOR:
         case BLOCK_TETRATIVE_RECONSTRUCTOR:
             return unit_block_accept(w, x, y, item, commit);
+        case BLOCK_ADVANCED_LAUNCH_PAD: {
+            int ox, oy;
+            world_origin(w, x, y, &ox, &oy);
+            Tile *o = world_tile(w, ox, oy);
+            if (o->timer >= LAUNCH_CAPACITY || (o->timer && o->item != item)) return 0;
+            if (commit) { o->item = (uint8_t)item; o->timer++; }
+            return 1;
+        }
+        case BLOCK_INTERPLANETARY_ACCELERATOR:
+            return accel_accept(w, x, y, item, commit);
         case BLOCK_INCINERATOR:
             /* Incinerator: burns everything while it has power */
             return graph_of(w, x, y) && w->power_sat[graph_of(w, x, y)] > 0;
@@ -1867,6 +1885,12 @@ static int liquid_target(World *w, int x, int y, int dir, int liquid, Tile **tan
                     break;
                 case BLOCK_REPAIR_TURRET:
                     if (!liquid_defs[liquid].coolant) return 0;
+                    break;
+                case BLOCK_ADVANCED_LAUNCH_PAD:
+                    if (liquid != LIQUID_OIL) return 0;
+                    break;
+                case BLOCK_LANDING_PAD:
+                    if (liquid != LIQUID_WATER) return 0;
                     break;
                 case BLOCK_WAVE:
                 case BLOCK_TSUNAMI:
@@ -3188,29 +3212,237 @@ static void unit_progress_add(Tile *o, int sat) {
 }
 static void unit_progress_reset(Tile *o) { o->timer = 0; o->slot_time[1] = 0; }
 
-/* PayloadBlock.moveOutPayload(): the unit leaves by the front. Into a
- * reconstructor touching the middle of that side, if it upgrades it and is
- * empty (and does not face us); otherwise onto the ground (or in the air)
- * in front. 0 while it cannot. */
-static int unit_block_output(World *w, Tile *o, int ox, int oy) {
-    int unit = o->progress - 1, size = block_defs[o->block].size, d = o->rot & 3;
-    int fx = ox + size / 2 + dir_dx[d] * (size / 2 + 1), fy = oy + size / 2 + dir_dy[d] * (size / 2 + 1);
+/* ---- payloads (units only) ----
+ * PayloadConveyor / PayloadRouter: a unit goes in by a side, reaches the
+ * middle in PAYLOAD_MOVE / 2 ticks and leaves by the front (a router: the
+ * next side that takes it, PayloadRouter.pickNext) in as many more. */
+int block_is_payload(int block) { return block == BLOCK_PAYLOAD_CONVEYOR || block == BLOCK_PAYLOAD_ROUTER; }
+
+/* PayloadBlock.moveOutPayload() / PayloadConveyor: hand `unit` out of the
+ * side d of a block (origin ox,oy, size): into a reconstructor touching the
+ * middle of that side if it upgrades it (not facing back), into a payload
+ * block in line with this one (empty, not facing back, payloadLimit 3
+ * blocks), or onto the ground (or in the air) when nothing is built there.
+ * 1 = done (or possible, without commit), 0 = wait (the block there is
+ * busy), -1 = blocked (another building). force: the blocked case goes to
+ * the ground (unit blocks do that). */
+static int payload_offer(World *w, int ox, int oy, int size, int d, int unit, int commit, int force) {
+    int cx = ox + size / 2, cy = oy + size / 2;
+    int fx = cx + dir_dx[d] * (size / 2 + 1), fy = cy + dir_dy[d] * (size / 2 + 1);
     Tile *f = world_tile(w, fx, fy);
-    if (f && reconstructor_def(f->block)) {
+    int blocked = 0;
+    if (!f || f->block == BLOCK_ROCK) blocked = 1;
+    else if (f->block != BLOCK_AIR) {
         int rx, ry;
         world_origin(w, fx, fy, &rx, &ry);
         Tile *r = world_tile(w, rx, ry);
-        if (reconstructor_upgrade(r->block, unit) >= 0 && (r->rot & 3) != DIR_OPPOSITE(d)) {
+        if (reconstructor_def(r->block) && reconstructor_upgrade(r->block, unit) >= 0 &&
+            (r->rot & 3) != DIR_OPPOSITE(d)) {
             if (r->progress) return 0;   /* busy: wait */
-            r->progress = (uint8_t)(unit + 1);
-            r->slot_time[0] = 0;
-            unit_progress_reset(r);
+            if (commit) {
+                r->progress = (uint8_t)(unit + 1);
+                r->slot_time[0] = 0;
+                unit_progress_reset(r);
+            }
             return 1;
         }
+        if (block_is_payload(r->block) && rx + 1 == cx + dir_dx[d] * (size / 2 + 2) &&
+            ry + 1 == cy + dir_dy[d] * (size / 2 + 2) &&
+            !(r->block == BLOCK_PAYLOAD_CONVEYOR && (r->rot & 3) == DIR_OPPOSITE(d)) &&
+            unit_defs[unit].hit_size <= WU(24)) {
+            if (r->aux) return 0;
+            if (commit) {
+                r->aux = (uint8_t)(unit + 1);
+                r->timer = 0;
+                r->slot_item[0] = (uint8_t)DIR_OPPOSITE(d);
+                r->slot_item[1] = 0xff;
+            }
+            return 1;
+        }
+        blocked = 1;
     }
-    int32_t cx = ox * SUB_PER_TILE + size * SUB_PER_TILE / 2, cy = oy * SUB_PER_TILE + size * SUB_PER_TILE / 2;
+    if (blocked && !force) return -1;
+    if (!commit) return combat_can_create(w, unit) ? 1 : 0;
+    int32_t px = cx * SUB_PER_TILE + SUB_PER_TILE / 2, py = cy * SUB_PER_TILE + SUB_PER_TILE / 2;
     int32_t out = size * SUB_PER_TILE / 2 + unit_defs[unit].hit_size / 2 + SUB_PER_TILE / 4;
-    return combat_spawn_unit(w, unit, cx + dir_dx[d] * out, cy + dir_dy[d] * out, d * 64);   /* dir 1 = up = 64 */
+    return combat_spawn_unit(w, unit, px + dir_dx[d] * out, py + dir_dy[d] * out, d * 64) ? 1 : 0;   /* dir 1 = up = 64 */
+}
+
+/* the unit made by a factory or reconstructor leaves by the front; 0
+ * while it cannot */
+static int unit_block_output(World *w, Tile *o, int ox, int oy) {
+    return payload_offer(w, ox, oy, block_defs[o->block].size, o->rot & 3, o->progress - 1, 1, 1) > 0;
+}
+
+static void payload_update(World *w, Tile *t, int x, int y) {
+    if (!t->aux) return;
+    int unit = t->aux - 1, half = PAYLOAD_MOVE / 2;
+    if (t->block == BLOCK_PAYLOAD_ROUTER && t->timer >= half && t->slot_item[1] == 0xff) {
+        /* pickNext: the next side (not the one it came by) that takes it */
+        for (int i = 1; i <= 4; i++) {
+            int d = (t->rot + i) & 3;
+            if (d == t->slot_item[0] || payload_offer(w, x, y, 3, d, unit, 0, 0) <= 0) continue;
+            t->rot = (uint8_t)d;
+            t->slot_item[1] = (uint8_t)d;
+            break;
+        }
+        if (t->slot_item[1] == 0xff) return;   /* waits in the middle */
+    }
+    if (t->timer < PAYLOAD_MOVE) {
+        t->timer++;
+        return;
+    }
+    int d = t->block == BLOCK_PAYLOAD_ROUTER ? t->slot_item[1] : t->rot & 3;
+    if (payload_offer(w, x, y, 3, d, unit, 1, 0) > 0) {
+        t->aux = 0;
+        t->timer = 0;
+        t->slot_item[1] = 0xff;
+    }
+}
+
+int world_payload(const World *w, int x, int y, int32_t *px, int32_t *py, int *angle) {
+    const Tile *t = world_tile_c(w, x, y);
+    if (!t || !block_is_payload(t->block) || t->part || !t->aux) return -1;
+    int half = PAYLOAD_MOVE / 2, d, k;
+    if (t->timer < half) { d = DIR_OPPOSITE(t->slot_item[0] & 3); k = t->timer - half; }
+    else {
+        d = t->block == BLOCK_PAYLOAD_ROUTER ? (t->slot_item[1] == 0xff ? t->rot & 3 : t->slot_item[1]) : t->rot & 3;
+        k = t->block == BLOCK_PAYLOAD_ROUTER && t->slot_item[1] == 0xff ? 0 : t->timer - half;
+    }
+    /* from the middle: k / half of 1.5 tiles along d */
+    int32_t len = (int32_t)k * (3 * SUB_PER_TILE / 2) / half;
+    *px = (x + 1) * SUB_PER_TILE + SUB_PER_TILE / 2 + dir_dx[d] * len;
+    *py = (y + 1) * SUB_PER_TILE + SUB_PER_TILE / 2 + dir_dy[d] * len;
+    if (angle) *angle = d * 64;
+    return t->aux - 1;
+}
+
+/* ---- launch pads ---- */
+
+/* LaunchPad: holds one kind of item (itemCapacity 100); with power and oil
+ * it launches them every launchTime ticks to World.launch_dest */
+static void launch_pad_update(World *w, Tile *t, int x, int y) {
+    if (t->slot_item[2]) t->slot_item[2]--;   /* the pod flying off (drawing) */
+    int sat = power_use(w, x, y, LAUNCH_POWER);
+    int oil = (w->tick % 5 == 0) ? 24 : 0;   /* 9/60 a tick: 4.8 / LIQ_UNIT 32 */
+    if (!sat || tank_has(t, LIQUID_OIL) < oil) return;
+    tank_take(t, oil);
+    uint16_t c = (uint16_t)(t->slot_time[0] | t->slot_time[1] << 8);
+    if (c < LAUNCH_TIME) c = (uint16_t)(c + 1);
+    if (c >= LAUNCH_TIME && t->timer >= LAUNCH_CAPACITY && w->launch_dest && w->sector.id) {
+        w->exports[t->item] += t->timer;
+        t->timer = 0;
+        t->item = ITEM_NONE;
+        t->slot_item[2] = 60;
+        c = 0;
+        world_emit(EV_LAUNCH, x * SUB_PER_TILE + 2 * SUB_PER_TILE, y * SUB_PER_TILE + 2 * SUB_PER_TILE, 0, 0);
+    }
+    t->slot_time[0] = (uint8_t)c;
+    t->slot_time[1] = (uint8_t)(c >> 8);
+}
+
+/* LandingPad: with 1500 water, items launched to this sector (of its
+ * configured kind) come down in LANDING_TIME ticks and are handed out;
+ * then it cools down as long */
+static void landing_pad_update(World *w, Tile *t, int x, int y) {
+    switch (t->progress) {
+        case LANDING_IDLE:
+            if (!t->aux || !w->imports[t->aux] || tank_has(t, LIQUID_WATER) < LANDING_WATER * LIQ_UNIT) return;
+            tank_take(t, LANDING_WATER * LIQ_UNIT);
+            {
+                uint32_t n = w->imports[t->aux] < LAUNCH_CAPACITY ? w->imports[t->aux] : LAUNCH_CAPACITY;
+                w->imports[t->aux] -= n;
+                t->item = t->aux;
+                t->slot_time[0] = (uint8_t)n;
+            }
+            t->progress = LANDING_ARRIVING;
+            t->timer = 0;
+            return;
+        case LANDING_ARRIVING:
+            if (++t->timer < LANDING_TIME) return;
+            t->progress = LANDING_UNLOADING;
+            world_emit(EV_LAND, x * SUB_PER_TILE + 2 * SUB_PER_TILE, y * SUB_PER_TILE + 2 * SUB_PER_TILE, 0, 0);
+            return;
+        case LANDING_UNLOADING:
+            if (t->slot_time[0] && dump_around(w, x, y, 4, &t->rot, (ItemId)t->item)) t->slot_time[0]--;
+            if (!t->slot_time[0]) { t->progress = LANDING_COOLING; t->timer = 0; }
+            return;
+        default:
+            if (++t->timer >= LANDING_TIME) { t->progress = LANDING_IDLE; t->item = ITEM_NONE; }
+            return;
+    }
+}
+
+/* Accelerator: the items of a nucleus (in hundreds in slot_item[], units
+ * in slot_time[]), then a charge of ACCEL_CHARGE ticks at full power. The
+ * original launches to another planet: this port has none. */
+static int accel_need(int slot, ItemId *item) {
+    int k = 0;
+    for (int i = 0; i < ITEM_COUNT; i++)
+        if (block_defs[BLOCK_CORE_NUCLEUS].cost[i] && k++ == slot) {
+            if (item) *item = (ItemId)i;
+            return block_defs[BLOCK_CORE_NUCLEUS].cost[i];
+        }
+    return 0;
+}
+
+int world_accel_items(const World *w, int x, int y, int slot, int *need, ItemId *item) {
+    const Tile *t = world_tile_c(w, x, y);
+    if (!t || t->block != BLOCK_INTERPLANETARY_ACCELERATOR || slot >= 4) return -1;
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    t = world_tile_c(w, ox, oy);
+    int n = accel_need(slot, item);
+    if (need) *need = n;
+    return n ? t->slot_item[slot] * 100 + t->slot_time[slot] : -1;
+}
+
+static int accel_accept(World *w, int x, int y, ItemId item, int commit) {
+    int ox, oy;
+    world_origin(w, x, y, &ox, &oy);
+    Tile *o = world_tile(w, ox, oy);
+    if (o->aux) return 0;
+    for (int s = 0; s < 4; s++) {
+        ItemId it;
+        int need = accel_need(s, &it);
+        if (!need || it != item) continue;
+        if (o->slot_item[s] * 100 + o->slot_time[s] >= need) return 0;
+        if (commit && ++o->slot_time[s] >= 100) { o->slot_time[s] = 0; o->slot_item[s]++; }
+        return 1;
+    }
+    return 0;
+}
+
+static void accel_update(World *w, Tile *t, int x, int y) {
+    if (t->aux) return;
+    for (int s = 0; s < 4; s++) {
+        int need = accel_need(s, 0);
+        if (need && t->slot_item[s] * 100 + t->slot_time[s] < need) return;
+    }
+    int sat = power_use(w, x, y, ACCEL_POWER);
+    t->timer = (uint16_t)(t->timer + sat);
+    while (t->timer >= ACCEL_CHARGE) {
+        t->timer = (uint16_t)(t->timer - ACCEL_CHARGE);
+        if (++t->progress >= 100) {
+            t->aux = 1;
+            w->accel_done = 1;
+            memset(t->slot_item, 0, sizeof(t->slot_item));
+            memset(t->slot_time, 0, sizeof(t->slot_time));
+            break;
+        }
+    }
+}
+
+int world_launch_next_dest(World *w) {
+    if (!w->sector.id) return 0;
+    for (int i = 1; i <= SECTOR_COUNT + 1; i++) {
+        int s = (w->launch_dest + i) % (SECTOR_COUNT + 1);   /* 0 = none */
+        if (!s || (s != w->sector.id && (w->sector.done >> (s - 1) & 1))) {
+            w->launch_dest = (uint8_t)s;
+            return s;
+        }
+    }
+    return w->launch_dest;
 }
 
 /* UnitFactory.updateTile(): with the items of its plan and power, it makes
@@ -3401,6 +3633,11 @@ void world_update(World *w) {
                 case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
                 case BLOCK_EXPONENTIAL_RECONSTRUCTOR:
                 case BLOCK_TETRATIVE_RECONSTRUCTOR: if (t->part == 0) reconstructor_update(w, t, x, y); break;
+                case BLOCK_PAYLOAD_CONVEYOR:
+                case BLOCK_PAYLOAD_ROUTER: if (t->part == 0) payload_update(w, t, x, y); break;
+                case BLOCK_ADVANCED_LAUNCH_PAD: if (t->part == 0) launch_pad_update(w, t, x, y); break;
+                case BLOCK_LANDING_PAD: if (t->part == 0) landing_pad_update(w, t, x, y); break;
+                case BLOCK_INTERPLANETARY_ACCELERATOR: if (t->part == 0) accel_update(w, t, x, y); break;
                 default:
                     if (t->part == 0 && turret_def(t->block)) turret_update(w, t, x, y);
                     break;

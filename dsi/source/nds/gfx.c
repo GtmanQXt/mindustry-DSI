@@ -77,6 +77,8 @@ static const GenericBlock generic_blocks[] = {
     GEN(PLASTANIUM_CONVEYOR), GEN(MASS_DRIVER), GEN(CORE_FOUNDATION), GEN(CORE_NUCLEUS),
     GEN(THERMAL_GENERATOR), GEN(SCRAP_WALL), GEN(SCRAP_WALL_LARGE), GEN(SCRAP_WALL_HUGE), GEN(SCRAP_WALL_GIGANTIC),
     GEN(EXPONENTIAL_RECONSTRUCTOR), GEN(TETRATIVE_RECONSTRUCTOR), GEN(NAVAL_FACTORY),
+    GEN(PAYLOAD_CONVEYOR), GEN(PAYLOAD_ROUTER), GEN(ADVANCED_LAUNCH_PAD), GEN(LANDING_PAD),
+    GEN(INTERPLANETARY_ACCELERATOR),
 };
 #undef GEN
 
@@ -170,6 +172,7 @@ static int construct_gfx(int b, int rot, int part) {
         case BLOCK_PLATED_CONDUIT: case BLOCK_GROUND_FACTORY: case BLOCK_AIR_FACTORY: case BLOCK_NAVAL_FACTORY:
         case BLOCK_ADDITIVE_RECONSTRUCTOR: case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
         case BLOCK_EXPONENTIAL_RECONSTRUCTOR: case BLOCK_TETRATIVE_RECONSTRUCTOR:
+        case BLOCK_PAYLOAD_CONVEYOR: case BLOCK_PAYLOAD_ROUTER:
             return src + (rot & 3) * size * size + part;
         default: return src + part;
     }
@@ -1056,7 +1059,10 @@ static int generic_variant(World *w, const Tile *t, int x, int y) {
         case BLOCK_GROUND_FACTORY: case BLOCK_AIR_FACTORY: case BLOCK_NAVAL_FACTORY:
         case BLOCK_ADDITIVE_RECONSTRUCTOR: case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
         case BLOCK_EXPONENTIAL_RECONSTRUCTOR: case BLOCK_TETRATIVE_RECONSTRUCTOR:
+        case BLOCK_PAYLOAD_CONVEYOR: case BLOCK_PAYLOAD_ROUTER:
             return o->rot & 3;
+        /* the pod sits on the pad, except while it flies off */
+        case BLOCK_ADVANCED_LAUNCH_PAD: return !o->slot_item[2];
         default: return 0;
     }
 }

@@ -213,7 +213,22 @@ Lo que ya funciona:
     - **Risso** (280, blindaje 2): ametralladoras giratorias y un lanzamisiles teledirigido.
     - **Retusa** (270, blindaje 3): láseres que curan edificios propios y minas submarinas
       teledirigidas que solo dañan unidades de tierra y agua (40 de área).
-  - Faltan (próximas fases): los bloques de cargas (`payload`) y la lógica.
+  - **Cargas y lanzamientos** (fase 13):
+    - **Cinta de carga** y **enrutador de carga** (3x3): llevan unidades (de hasta 3 bloques de
+      tamaño, `payloadLimit`) de bloque en bloque, un bloque cada 45 ticks. Las fábricas y los
+      reconstructores sueltan su unidad en la cinta que tienen delante (alineada y que no los mire),
+      y una cinta lleva la unidad al reconstructor que tenga delante. Al final de la cinta, si no
+      hay nada construido, la unidad baja al suelo. El enrutador la manda al siguiente lado que la
+      acepte, girando como `PayloadRouter.pickNext`.
+    - **Lanzadera** (`advanced-launch-pad`, 4x4): guarda hasta 100 items de un tipo y, con 8 de
+      energía y petróleo, los lanza cada 30 s al sector elegido (A sobre la lanzadera: el siguiente
+      sector capturado). Los items llegan al sector al guardar la partida.
+    - **Plataforma de aterrizaje** (4x4): se configura con un item como el clasificador; con 1500 de
+      agua recibe hasta 100 de ese item de los lanzados a este sector y los reparte alrededor.
+    - **Acelerador interplanetario** (7x7): recoge los materiales de un núcleo (cobre y plomo 8000,
+      silicio 5000, torio 4000) y se carga con 10 de energía. Como este port solo tiene Serpulo,
+      al terminar muestra «Listo: sin planetas».
+  - Falta (próxima fase): la lógica.
 - Items: cobre, plomo, arena, carbón, grafito, silicio, titanio, torio, plastanio, tejido de fase,
   pirotita, metavidrio, chatarra (vetas nuevas), esporas, compuesto explosivo y aleación sobrecargada.
   Cadenas de producción: carbón → prensa → grafito, carbón + arena + energía → silicio,
@@ -610,8 +625,14 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
   los cuatro sectores del port, y los 59 sectores con base enemiga no se pueden jugar. Mientras está
   abierto, la pantalla de arriba no muestra el mundo, y el planeta ocupa la memoria de algunos
   bloques y de una paleta de los taladros, que se reponen al salir.
-- Campaña: solo los cuatro primeros sectores, sin lanzamientos
-  entre sectores, sin producción en segundo plano de los sectores capturados ni ataques a ellos. Se
+- Cargas: solo unidades (no bloques), sin la configuración de unidad del enrutador (`sorted`), y la
+  unidad pierde la vida que le faltaba al bajar de la cinta. Las cintas no muestran los bordes de
+  los lados sin entrada. Si se quita una cinta con una unidad encima, la unidad se pierde.
+- Lanzamientos: el destino es el mismo para todas las lanzaderas del sector; no hay animación del
+  cohete subiendo ni bajando (solo desaparece de la lanzadera). La plataforma de aterrizaje guarda
+  2000 de agua (en el original, 3000). Se investigan sin completar Extraction Outpost ni Planetary
+  Terminal, que este port no tiene.
+- Campaña: solo los cuatro primeros sectores, sin producción en segundo plano de los sectores capturados ni ataques a ellos. Se
   pierden los bloques del mapa (los edificios enemigos y las ruinas). Los objetivos del árbol que no son de
   sector (`Produce`, `Research`) sí están. En la partida libre, la investigación sigue siendo de la
   partida. La cinta, el taladro y la Duo empiezan investigados.
@@ -633,10 +654,9 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 
 1. Probar la ROM en hardware real (DSi con TWiLight Menu++) y en melonDS.
 2. Probar en hardware las paletas extendidas de sprites (colores de equipo y parpadeo).
-3. Más sectores de la campaña (Ruinous Shores, Windswept Islands, Stained Mountains…) y lanzar
-   materiales entre sectores.
-4. Resto de bloques de Serpulo (cargas).
-5. El resto de unidades navales (reconstructores) y la lógica.
+3. Más sectores de la campaña (Ruinous Shores, Windswept Islands, Stained Mountains…).
+4. La lógica (procesadores, memoria, pantallas, mensaje, interruptor, iluminador).
+5. El resto de unidades navales (reconstructores).
 6. Música.
 
 ## Licencia y créditos

@@ -176,6 +176,14 @@ GENERIC = [
     ("EXPONENTIAL_RECONSTRUCTOR", 7, "unit:exponential-reconstructor:reconstructor"),
     ("TETRATIVE_RECONSTRUCTOR", 9, "unit:tetrative-reconstructor:reconstructor"),
     ("NAVAL_FACTORY", 3, "unit:naval-factory:factory"),
+    # PayloadConveyor.draw(): the block, its top turned (the edges of the
+    # sides are left out); PayloadRouter: the top turned, then the over
+    # region; variant = rotation
+    ("PAYLOAD_CONVEYOR", 3, "rotated:payload-conveyor:payload-conveyor-top"),
+    ("PAYLOAD_ROUTER", 3, "rotated:payload-router:payload-router-top:payload-router-over"),
+    ("ADVANCED_LAUNCH_PAD", 4, [["advanced-launch-pad"], ["advanced-launch-pad", "advanced-launch-pad-pod"]]),
+    ("LANDING_PAD", 4, [["landing-pad"]]),
+    ("INTERPLANETARY_ACCELERATOR", 7, [["interplanetary-accelerator"]]),
 ]
 DRIVER_ANGLES = 16
 # Drills (sprite, size, item region): the item region is drawn in the marker
@@ -373,7 +381,10 @@ def tint(img, color):
 
 def over(base, top):
     out = base.copy()
-    out.alpha_composite(top)
+    if top.size != base.size:   # a smaller layer goes in the middle
+        out.alpha_composite(top, ((base.size[0] - top.size[0]) // 2, (base.size[1] - top.size[1]) // 2))
+    else:
+        out.alpha_composite(top)
     return out
 
 
@@ -433,9 +444,12 @@ def generic_variants(spec, size=1):
             out.append(over(over(img, out_arrow.rotate(90 * r)), top))
         return out
     if isinstance(spec, str) and spec.startswith("rotated:"):
-        _, name, arrow = spec.split(":")
+        _, name, arrow, *after = spec.split(":")
         base, top = load(find(name)), load(find(arrow))
-        return [over(base, top.rotate(90 * r)) for r in range(4)]
+        out = [over(base, top.rotate(90 * r)) for r in range(4)]
+        for extra in after:
+            out = [over(img, load(find(extra))) for img in out]
+        return out
     if isinstance(spec, str) and spec.startswith("stack:"):
         name = spec.split(":")[1]
         edge = load(find(name + "-edge"))

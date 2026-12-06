@@ -2163,6 +2163,122 @@ static void test_naval(void) {
     CHECK(world_factory_next_plan(&w, 23, 20) == UNIT_RETUSA);
 }
 
+static void test_payload_and_pads(void) {
+    printf("cinta y enrutador de carga, lanzadera, aterrizaje y acelerador\n");
+    flat_world();
+    w.spawn_x = 55; w.spawn_y = 40;
+    for (int i = 0; i < ITEM_COUNT; i++) w.core_items[i] = 5000;
+    /* factory -> conveyor -> router (walls above and below) -> conveyor -> ground */
+    CHECK(world_place(&w, BLOCK_GROUND_FACTORY, 30, 20, 0) == BUILD_OK);
+    generators(29, 18, 5);
+    CHECK(world_place(&w, BLOCK_PAYLOAD_CONVEYOR, 33, 20, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_PAYLOAD_ROUTER, 36, 20, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_WALL_COPPER, 37, 19, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_WALL_COPPER, 37, 23, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_PAYLOAD_CONVEYOR, 39, 20, 0) == BUILD_OK);
+    world_tile(&w, 30, 20)->slot_item[0] = world_tile(&w, 30, 20)->slot_item[1] = 10;
+    int t, on_belt = 0, on_router = 0, moved = 0;
+    for (t = 0; t < 60 * 30 && !alive_of(TEAM_SHARDED, UNIT_DAGGER); t++) {
+        feed_column(29, 18, 5);
+        run(1);
+        int32_t px, py, px2, py2;
+        if (world_payload(&w, 33, 20, &px, &py, 0) == UNIT_DAGGER) {
+            on_belt = 1;
+            run(1);
+            t++;
+            if (world_payload(&w, 33, 20, &px2, &py2, 0) == UNIT_DAGGER && px2 > px && py2 == py) moved = 1;
+        }
+        if (world_payload(&w, 36, 20, &px, &py, 0) == UNIT_DAGGER) on_router = 1;
+    }
+    Unit *d = first_of(TEAM_SHARDED, UNIT_DAGGER);
+    printf("  dagger por la cinta en %d s, x = %d\n", t / 60, d ? (int)(d->x / SUB_PER_TILE) : -1);
+    CHECK(on_belt && moved && on_router && d && d->x > 41 * SUB_PER_TILE);
+    /* a conveyor facing the factory takes nothing: the unit goes on the ground */
+    flat_world();
+    for (int i = 0; i < ITEM_COUNT; i++) w.core_items[i] = 5000;
+    CHECK(world_place(&w, BLOCK_GROUND_FACTORY, 30, 20, 0) == BUILD_OK);
+    generators(29, 18, 5);
+    CHECK(world_place(&w, BLOCK_PAYLOAD_CONVEYOR, 33, 20, 2) == BUILD_OK);
+    world_tile(&w, 30, 20)->slot_item[0] = world_tile(&w, 30, 20)->slot_item[1] = 10;
+    for (t = 0; t < 60 * 20 && !alive_of(TEAM_SHARDED, UNIT_DAGGER); t++) { feed_column(29, 18, 5); run(1); }
+    CHECK(alive_of(TEAM_SHARDED, UNIT_DAGGER) == 1 && !world_tile(&w, 33, 20)->aux);
+
+    /* launch pad: 100 copper, oil and power; to a captured sector */
+    flat_world();
+    for (int i = 0; i < ITEM_COUNT; i++) w.core_items[i] = 20000;
+    w.sector.id = SECTOR_GROUND_ZERO + 1;
+    CHECK(world_launch_next_dest(&w) == 0);   /* nothing captured */
+    w.sector.done = 1u << SECTOR_FROZEN_FOREST;
+    CHECK(world_launch_next_dest(&w) == SECTOR_FROZEN_FOREST + 1);
+    CHECK(world_place(&w, BLOCK_ADVANCED_LAUNCH_PAD, 30, 30, 0) == BUILD_OK);
+    generators(29, 30, 4);
+    Tile *pad = world_tile(&w, 30, 30);
+    CHECK(world_place(&w, BLOCK_CONVEYOR, 31, 34, 1) == BUILD_OK);
+    Tile *belt = world_tile(&w, 31, 34);
+    belt->item = ITEM_COPPER;
+    belt->progress = PROGRESS_MAX;
+    run(2);
+    CHECK(pad->item == ITEM_COPPER && pad->timer == 1);
+    belt->item = ITEM_LEAD;   /* one kind at a time */
+    belt->progress = PROGRESS_MAX;
+    run(2);
+    CHECK(belt->item == ITEM_LEAD && pad->timer == 1);
+    world_remove(&w, 31, 34);
+    pad->timer = LAUNCH_CAPACITY;
+    pad->liquid = LIQUID_OIL;
+    pad->liquid_amount = 90 * LIQ_UNIT;
+    for (t = 0; t < LAUNCH_TIME * 2 && pad->timer; t++) { feed_column(29, 30, 4); pad->liquid_amount = 90 * LIQ_UNIT; run(1); }
+    printf("  lanzamiento en %d s\n", t / 60);
+    CHECK(!pad->timer && w.exports[ITEM_COPPER] == LAUNCH_CAPACITY && t >= LAUNCH_TIME - 2);
+    Campaign c;
+    campaign_init(&c);
+    campaign_store(&c, &w);
+    CHECK(c.imports[SECTOR_FROZEN_FOREST][ITEM_COPPER] == LAUNCH_CAPACITY && !w.exports[ITEM_COPPER]);
+
+    /* the landing pad in the other sector */
+    flat_world();
+    for (int i = 0; i < ITEM_COUNT; i++) w.core_items[i] = 20000;
+    w.sector.id = SECTOR_FROZEN_FOREST + 1;
+    campaign_apply(&c, &w);
+    CHECK(w.imports[ITEM_COPPER] == LAUNCH_CAPACITY);
+    CHECK(world_place(&w, BLOCK_LANDING_PAD, 30, 30, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_CONTAINER, 34, 30, 0) == BUILD_OK);
+    world_configure(&w, 31, 31, ITEM_COPPER);
+    Tile *land = world_tile(&w, 30, 30);
+    CHECK(land->aux == ITEM_COPPER);
+    run(10);
+    CHECK(land->progress == LANDING_IDLE);   /* no water */
+    land->liquid = LIQUID_WATER;
+    land->liquid_amount = LANDING_WATER * LIQ_UNIT;
+    for (t = 0; t < 60 * 10 && world_storage_items(&w, 34, 30) < LAUNCH_CAPACITY; t++) run(1);
+    printf("  %d de cobre aterrizan en %d s\n", world_storage_items(&w, 34, 30), t / 60);
+    CHECK(world_storage_items(&w, 34, 30) == LAUNCH_CAPACITY && !w.imports[ITEM_COPPER] && !land->liquid_amount);
+    campaign_store(&c, &w);
+    CHECK(!c.imports[SECTOR_FROZEN_FOREST][ITEM_COPPER]);
+
+    /* the accelerator: a nucleus' items, then the charge */
+    flat_world();
+    for (int i = 0; i < ITEM_COUNT; i++) w.core_items[i] = 20000;
+    CHECK(world_place(&w, BLOCK_INTERPLANETARY_ACCELERATOR, 30, 30, 0) == BUILD_OK);
+    generators(29, 30, 7);
+    Tile *a = world_tile(&w, 30, 30);
+    int need;
+    ItemId item;
+    CHECK(world_accel_items(&w, 33, 33, 0, &need, &item) == 0 && item == ITEM_COPPER && need == 8000);
+    CHECK(world_place(&w, BLOCK_CONVEYOR, 31, 37, 1) == BUILD_OK);
+    belt = world_tile(&w, 31, 37);
+    belt->item = ITEM_COPPER;
+    belt->progress = PROGRESS_MAX;
+    run(2);
+    CHECK(world_accel_items(&w, 30, 30, 0, 0, 0) == 1);
+    for (int s = 0; s < 4; s++)
+        if (world_accel_items(&w, 30, 30, s, &need, 0) >= 0) { a->slot_item[s] = (uint8_t)(need / 100); a->slot_time[s] = 0; }
+    a->progress = 98;
+    for (t = 0; t < 60 * 60 && !w.accel_done; t++) { feed_column(29, 30, 7); run(1); }
+    printf("  acelerador cargado en %d s\n", t / 60);
+    CHECK(w.accel_done && a->aux && world_accel_items(&w, 30, 30, 0, 0, 0) == 0);
+}
+
 static void test_new_enemies(void) {
     printf("unidades nuevas de las oleadas atacan el nucleo\n");
     static const UnitTypeId types[] = { UNIT_MACE, UNIT_FORTRESS, UNIT_NOVA, UNIT_PULSAR, UNIT_QUASAR,
@@ -2558,6 +2674,7 @@ int main(void) {
     test_support_units();
     test_new_enemies();
     test_naval();
+    test_payload_and_pads();
     test_save_load();
     if (failures) { printf("%d comprobaciones fallidas\n", failures); return 1; }
     printf("todas las pruebas pasaron\n");
