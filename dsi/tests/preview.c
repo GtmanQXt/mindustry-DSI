@@ -1548,6 +1548,23 @@ static void campaign_scene(void) {
             render(bx * 16, by * 16, path);
         }
         {
+            /* ores over the map's own floor: the one nearest the core on a
+             * floor without baked ores (snow, ice, moss...) */
+            int best = -1, bx = 0, by = 0;
+            for (int y = 0; y < world_map_h(&w); y++)
+                for (int x = 0; x < world_map_w(&w); x++) {
+                    Tile *t = world_tile(&w, x, y);
+                    if (!t->ore || t->floor < FLOOR_BASALT || t->block != BLOCK_AIR) continue;
+                    int d = (x - w.core_x) * (x - w.core_x) + (y - w.core_y) * (y - w.core_y);
+                    if (best < 0 || d < best) { best = d; bx = x; by = y; }
+                }
+            if (best >= 0) {
+                int px = bx * 16 + 8 - VIEW_W / 2, py = by * 16 + 8 - VIEW_H / 2;
+                snprintf(path, sizeof(path), "preview_sector%d_ore.ppm", s);
+                render(px < 0 ? 0 : px, py < 0 ? 0 : py, path);
+            }
+        }
+        {
             /* the same sector at night (24 minute day, the game starts at
              * 4 minutes before noon): lit by the core and the player's ship */
             uint32_t tick = w.tick;

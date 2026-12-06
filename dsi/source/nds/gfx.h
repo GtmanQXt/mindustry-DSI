@@ -165,7 +165,8 @@ void gfx_ext_palette_main(uint16_t *pal, int item);
  * spills a ragged border over the tile. gfx_floor_edge() gives the key of
  * quarter q (0..3: TL, TR, BL, BR, one 8x8 hardware tile) of floor gfx
  * `base` at (x, y), 0 when it has no edge; gfx_floor_edge_tile() draws
- * the quarter of that key (64 bytes) from the gfx in `tiles`. */
+ * the quarter of that key (64 bytes) from the gfx in `tiles`. The same
+ * keys carry the ores over floors without baked ores (snow, ice, moss...). */
 uint32_t gfx_floor_edge(World *w, int x, int y, int base, int q);
 void gfx_floor_edge_tile(const uint8_t *tiles, uint32_t key, uint8_t *out);
 extern const uint8_t edge_stencil[48][6];

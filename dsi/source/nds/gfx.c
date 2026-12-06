@@ -613,6 +613,25 @@ static void rock_depth_refresh(World *w) {
 
 static int powered(const World *w, int ox, int oy);
 
+/* palette colours darkened by k / DARK_STEPS (k = DARK_STEPS: black) */
+#define DARK_STEPS 8
+static uint8_t (*dark_luts(void))[256] {
+    static uint8_t lut[DARK_STEPS + 1][256];
+    static int ready;
+    if (!ready) {
+        for (int k = 0; k <= DARK_STEPS; k++)
+            for (int i = 0; i < 256; i++) {
+                uint16_t v = spr_palette[i];
+                int m = DARK_STEPS - k;
+                lut[k][i] = !i ? 0 : k == 0 ? (uint8_t)i
+                          : nearest((v & 31) * m / DARK_STEPS, ((v >> 5) & 31) * m / DARK_STEPS, ((v >> 10) & 31) * m / DARK_STEPS);
+            }
+        ready = 1;
+    }
+    return lut;
+}
+static const uint8_t *dark_lut(int k) { return dark_luts()[k]; }
+
 /* ------------------------------------------------------------------ */
 /* Floor edges (Floor.drawEdges)                                       */
 /* ------------------------------------------------------------------ */
@@ -676,7 +695,12 @@ uint32_t gfx_floor_edge(World *w, int x, int y, int base, int q) {
         if (floor_layer[nf] != floor_layer[f] || floor_rank[nf] <= floor_rank[f] || !edge_reaches(dx, dy, q)) continue;
         key |= (uint32_t)(nf + 1) << (14 + 4 * i);
     }
-    return key ? key | (uint32_t)q << 12 | (uint32_t)GFX_ID(base) : 0;
+    /* an ore over a floor without baked ores: drawn over it, with the
+     * floor's variant (bits 26..28 ore, 29..30 variant) */
+    int id = GFX_ID(base);
+    if (t->ore && f >= FLOOR_BASALT && id >= GFX_FLOOR_HOT && id < GFX_FLOOR_HOT + SPR_HOT_FLOORS * SPR_FLOOR_VARIANTS)
+        key |= (uint32_t)t->ore << 26 | (uint32_t)((id - GFX_FLOOR_HOT) % SPR_FLOOR_VARIANTS) << 29;
+    return key ? key | (uint32_t)q << 12 | (uint32_t)id : 0;
 }
 
 void gfx_floor_edge_tile(const uint8_t *tiles, uint32_t key, uint8_t *out) {
@@ -703,6 +727,15 @@ void gfx_floor_edge_tile(const uint8_t *tiles, uint32_t key, uint8_t *out) {
             uint8_t c = tiles[src * GFX_BYTES + ((Y / 8) * 2 + X / 8) * 64 + (Y % 8) * 8 + X % 8];
             if (c) out[p] = c;
         }
+    }
+    /* the ore on top (OreBlock: an overlay), its shadow darkening the floor */
+    int ore = (int)(key >> 26 & 7), v = (int)(key >> 29 & 3);
+    if (ore) {
+        const uint8_t *chunk = spr_ore[ore - 1][v] + q * 64, *shadow = spr_ore_shadow[ore - 1][v] + q * 64;
+        const uint8_t *dark = dark_lut(2);   /* black at 0.3 */
+        for (int p = 0; p < 64; p++)
+            if (chunk[p]) out[p] = chunk[p];
+            else if (shadow[p]) out[p] = dark[out[p]];
     }
 }
 
@@ -872,20 +905,8 @@ uint32_t gfx_wall_shade(World *w, int x, int y) {
     return 0x80000000u | (uint32_t)(g - GFX_ROCK) << 20 | c[0] | c[1] << 5 | c[2] << 10 | c[3] << 15;
 }
 
-#define DARK_STEPS 8
 void gfx_wall_shade_tile(const uint8_t *tiles, uint32_t key, uint8_t *out) {
-    static uint8_t lut[DARK_STEPS + 1][256];
-    static int ready;
-    if (!ready) {
-        for (int k = 0; k <= DARK_STEPS; k++)
-            for (int i = 0; i < 256; i++) {
-                uint16_t v = spr_palette[i];
-                int m = DARK_STEPS - k;
-                lut[k][i] = !i ? 0 : k == 0 ? (uint8_t)i
-                          : nearest((v & 31) * m / DARK_STEPS, ((v >> 5) & 31) * m / DARK_STEPS, ((v >> 10) & 31) * m / DARK_STEPS);
-            }
-        ready = 1;
-    }
+    uint8_t (*lut)[256] = dark_luts();
     static const uint8_t bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
     const uint8_t *src = tiles + (GFX_ROCK + (int)(key >> 20 & 0x7ff)) * GFX_BYTES;
     int c0 = (int)(key & 31), c1 = (int)(key >> 5 & 31), c2 = (int)(key >> 10 & 31), c3 = (int)(key >> 15 & 31);

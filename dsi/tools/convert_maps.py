@@ -46,7 +46,6 @@ FLOORS = {
     "sand-water": "SAND_WATER", "darksand-water": "DARKSAND_WATER", "darksand-tainted-water": "DARKSAND_WATER",
     "tar": "TAR",
 }
-ORE_FLOORS = {"STONE", "SAND", "DARKSAND"}   # FLOOR_ORE_COUNT: the floors ores are drawn on
 ROCKS = {
     "stone-wall": "STONE", "dark-metal": "STONE",
     "snow-wall": "SNOW", "snow-pine": "SNOW",
@@ -167,9 +166,7 @@ def tiles_of(m):
                 cell["rock"] = ROCKS[b]
             o = ORES.get(ore[i])
             if o and "WATER" not in f and f != "TAR":
-                cell["ore"] = o
-                if f not in ORE_FLOORS:
-                    cell["floor"] = "STONE"
+                cell["ore"] = o   # over its own floor, like the original
             row.append(cell)
         cells.append(row)
     return cells

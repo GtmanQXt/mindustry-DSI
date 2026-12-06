@@ -535,6 +535,31 @@ def build_generic():
     return out
 
 
+def ore_layers():
+    """Each ore with its shadow (ore_shadow), halved like the floors: the
+    chunks where the halved image is opaque, the shadow where it is a
+    little dark (white in the second list)"""
+    chunks, shadows = [], []
+    for o in ORES[1:]:
+        cv, sv = [], []
+        for v in range(1, FLOOR_VARIANTS + 1):
+            img = half(ore_shadow(load(find(f"{o}{v}"))))
+            chunk = Image.new("RGBA", img.size, (0, 0, 0, 0))
+            shadow = Image.new("RGBA", img.size, (0, 0, 0, 0))
+            for y in range(img.size[1]):
+                for x in range(img.size[0]):
+                    r, g, b, a = img.getpixel((x, y))
+                    if a >= 128:
+                        chunk.putpixel((x, y), (r, g, b, 255))
+                    elif a >= 24:
+                        shadow.putpixel((x, y), (255, 255, 255, 255))
+            cv.append(chunk)
+            sv.append(shadow)
+        chunks.append(cv)
+        shadows.append(sv)
+    return chunks, shadows
+
+
 def build_images():
     imgs = {}
 
@@ -1130,6 +1155,10 @@ def main():
         ("spr_liquid_floor", [len(LIQUID_FLOORS), 256], conv(imgs["liquid_floor"])),
         ("spr_hot_floor", [len(HOT_FLOORS), FLOOR_VARIANTS, 256], conv(imgs["hot_floor"])),
         ("spr_rock", [len(ROCKS), 2, 256], conv(imgs["rock"])),
+        # ores alone, over any floor (the floors without baked ores): the
+        # chunks, and where their shadow darkens the floor (non-zero)
+        ("spr_ore", [len(ORES) - 1, FLOOR_VARIANTS, 256], conv(ore_layers()[0])),
+        ("spr_ore_shadow", [len(ORES) - 1, FLOOR_VARIANTS, 256], conv(ore_layers()[1])),
         ("spr_conveyor", [CONVEYOR_FRAMES, len(CONVEYOR_SHAPES), 4, 256], conv(imgs["conveyor"])),
         ("spr_ticonveyor", [CONVEYOR_FRAMES, len(CONVEYOR_SHAPES), 4, 256], conv(imgs["ticonveyor"])),
         ("spr_generic", [ngeneric, 256], conv(imgs["generic"])),

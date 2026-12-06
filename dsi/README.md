@@ -524,7 +524,9 @@ iluminada (elegido) según su paleta.
   con un degradado suave por pixel (la oscuridad de cada casilla, mezclada entre las esquinas, con
   tramado), como la oscuridad difuminada de las paredes del original. Esas rocas se dibujan al vuelo en
   los huecos de VRAM de los bloques; si se acaban, se ven oscurecidas por casilla.
-- **Minerales**: llevan la sombra que el original les añade al cargar (`OreBlock.createIcons`).
+- **Minerales**: llevan la sombra que el original les añade al cargar (`OreBlock.createIcons`) y se
+  dibujan sobre el suelo del mapa (nieve, hielo, musgo...) como en el original: sobre piedra y arena
+  van ya pintados en el suelo; sobre los demás se componen al vuelo en la misma caché que los bordes.
 - **Bordes entre suelos** (`Floor.drawEdges`): el suelo de mayor prioridad se mete en el vecino con el
   borde irregular de `edge-stencil.png` (reducido a 16 px por casilla); solo se mezclan suelos de la
   misma capa (agua con agua, tierra con tierra). Los cuartos de casilla con borde se crean al vuelo

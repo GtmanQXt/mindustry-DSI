@@ -83,8 +83,8 @@ typedef enum {
     FLOOR_BASALT,         /* around the hot rocks */
     FLOOR_HOTROCK,
     FLOOR_MAGMAROCK,
-    FLOOR_SNOW,           /* the campaign maps' floors (no ores on them: */
-    FLOOR_ICE,            /* the converter puts ores on stone) */
+    FLOOR_SNOW,           /* the campaign maps' floors (their ores are drawn over */
+    FLOOR_ICE,            /* them at run time, gfx_floor_edge) */
     FLOOR_MOSS,
     FLOOR_COUNT
 } FloorId;
