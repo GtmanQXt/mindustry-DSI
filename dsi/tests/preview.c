@@ -438,6 +438,8 @@ static void bottom_screen(int cam_x, int cam_y, BlockId sel, int rotation, const
     ICON(HUD_PAUSE_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_PAUSE);
     ICON(HUD_TREE_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_TREE);
     ICON(HUD_SWAP_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_SWAP);
+    ICON(HUD_UNDO_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_UNDO);
+    ICON(HUD_CANCEL_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_CANCEL);
     BORDER(0, HUD_WAVE_ROW, HUD_WAVE_W, HUD_WAVE_H);
     ICON(HUD_SHIP_COL, HUD_SHIP_ROW + 1, GFX_SHIP);
     /* the ship's health bars (over: 2000 + tile, + 100 flipped) */

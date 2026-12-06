@@ -773,6 +773,15 @@ BuildResult world_plan_remove(World *w, int x, int y) {
     return BUILD_OK;
 }
 
+int world_plan_cancel(World *w, int x, int y) {
+    int i = world_plan_at(w, x, y);
+    if (i < 0) return 0;
+    plan_delete(w, i);
+    return 1;
+}
+
+void world_plans_clear(World *w) { w->plan_count = 0; }
+
 /* items of a requirement paid at some progress, and given back when
  * taken down to it (deconstructRefundMultiplier = 0.5, rounded) */
 static int paid_at(int amount, uint32_t p) { return (int)((uint64_t)amount * p / CONSTRUCT_MAX); }

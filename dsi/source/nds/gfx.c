@@ -39,6 +39,17 @@ static uint8_t *gfx_px(uint8_t *out, int gfx, int x, int y) {
     return out + gfx * GFX_BYTES + ((y / 8) * 2 + x / 8) * GFX_TILE_BYTES + (y % 8) * 8 + x % 8;
 }
 
+/* the block about to be placed (gfx_set_preview) */
+static int preview_block, preview_x, preview_y, preview_rot, preview_valid;
+
+void gfx_set_preview(int block, int x, int y, int rot, int valid) {
+    preview_block = block;
+    preview_x = x;
+    preview_y = y;
+    preview_rot = rot;
+    preview_valid = valid;
+}
+
 /* the palette entry closest to a BGR15 colour */
 static uint8_t nearest(int r, int g, int b) {
     int best = 1 << 30;
@@ -298,7 +309,8 @@ static void build_toolbar(uint8_t *out) {
         for (int x = 0; x < 16; x++) {
             *gfx_px(out, GFX_ROTATE, x, y) = spr_ui_icons[SPR_UI_ROTATE][y * 16 + x] ? SPR_PAL_WHITE : black;
         }
-    static const uint8_t hud_icon[HUD_ICONS] = { SPR_UI_MENU, SPR_UI_PAUSE, SPR_UI_PLAY, SPR_UI_TREE, SPR_UI_TERRAIN };
+    static const uint8_t hud_icon[HUD_ICONS] = { SPR_UI_MENU, SPR_UI_PAUSE, SPR_UI_PLAY, SPR_UI_TREE, SPR_UI_TERRAIN,
+                                                  SPR_UI_ROTATE, SPR_UI_UNDO, SPR_UI_CANCEL };
     for (int i = 0; i < HUD_ICONS; i++)
         for (int y = 0; y < 16; y++)
             for (int x = 0; x < 16; x++)
@@ -1177,10 +1189,25 @@ void gfx_plan_map(World *w, int x0, int y0, int tw, int th, uint8_t *out) {
                 if (x >= 0 && y >= 0 && x < tw && y < th) out[y * tw + x] = (uint8_t)(i + 1);
             }
     }
+    if (preview_block) {
+        int size = block_defs[preview_block].size;
+        for (int dy = 0; dy < size; dy++)
+            for (int dx = 0; dx < size; dx++) {
+                int x = preview_x + dx - x0, y = preview_y + dy - y0;
+                if (x >= 0 && y >= 0 && x < tw && y < th) out[y * tw + x] = GFX_PREVIEW_PLAN + 1;
+            }
+    }
 }
 
 int gfx_block_planned(World *w, int x, int y, int plan) {
     int g = gfx_block_at(w, x, y);
+    if (plan == GFX_PREVIEW_PLAN && preview_block) {
+        /* the block about to be placed: like a plan, red where it cannot go */
+        int size = block_defs[preview_block].size;
+        int part = (y - preview_y) * size + (x - preview_x);
+        int pg = construct_gfx(preview_block, preview_rot, part);
+        return pg == GFX_EMPTY ? g : pg | GFX_PAL(preview_valid ? GFX_PAL_PLAN : GFX_PAL_BREAK);
+    }
     if (plan < 0 || plan >= w->plan_count) return g;
     const BuildPlan *p = &w->plans[plan];
     const Tile *t = world_tile(w, x, y);
@@ -1329,6 +1356,23 @@ void gfx_build_cursor(uint8_t *out, int size_px, int valid) {
                 out[tile * 64 + (y % 8) * 8 + x % 8] = col;
             }
         }
+}
+
+void gfx_build_arrow(uint8_t *out, int vertical, int valid) {
+    uint8_t front = valid ? nearest(31, 26, 15) : nearest(28, 10, 10);   /* Pal.accent ffd37f, Pal.remove e55454 */
+    uint8_t back = valid ? nearest(26, 16, 13) : nearest(20, 7, 7);      /* Pal.accentBack d4816b, Pal.removeBack a73e3e */
+    memset(out, 0, 32 * 32);
+    for (int pass = 0; pass < 2; pass++)   /* the back one pixel lower, then the arrow */
+        for (int y = 0; y < 32; y++)
+            for (int x = 0; x < 32; x++) {
+                /* up: as stored; right: turned a quarter clockwise */
+                int yy = y - (pass == 0);
+                int sx = vertical ? x : yy, sy = vertical ? yy : 31 - x;
+                if (sx < 0 || sy < 0 || sx > 31 || sy > 31) continue;
+                int m = spr_place_arrow[sy * 32 + sx];
+                if (!m) continue;
+                out[((y / 8) * 4 + x / 8) * 64 + (y % 8) * 8 + x % 8] = pass == 0 ? back : front;
+            }
 }
 
 /* ------------------------------------------------------------------ */

@@ -153,6 +153,7 @@ static const Options default_options = { 100, 1, 1, 0, 1 };
 static Options opt = { 100, 1, 1, 0, 1 };
 static int fps = 60;
 
+static u16 *spr_arrow[2][2];       /* the place arrow: [vertical][valid] */
 static u16 *vram_logo[4];         /* title logo, four 64x32 sprites */
 static uint32_t menu_frames;      /* drives the title's camera */
 
@@ -433,6 +434,12 @@ static void video_init(void) {
         gfx_build_cursor(buf, 32, valid);
         vram_copy(spr_cursor[1][valid], buf, 32 * 32);
     }
+    for (int vertical = 0; vertical < 2; vertical++)
+        for (int valid = 0; valid < 2; valid++) {
+            spr_arrow[vertical][valid] = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
+            gfx_build_arrow(buf, vertical, valid);
+            vram_copy(spr_arrow[vertical][valid], buf, 32 * 32);
+        }
     for (int i = 0; i < UNIT_TYPE_COUNT; i++) {
         int px;
         const uint8_t *spr = gfx_unit_sprite(i, &px);
@@ -666,6 +673,18 @@ static void draw_map(void) {
     int tx0 = cam_x / TILE_PX, ty0 = cam_y / TILE_PX;
     static uint8_t plans[VIEW_TH * VIEW_TW];
     static uint8_t light[VIEW_TH * VIEW_TW];
+    /* the chosen block under the cursor, like a plan (red if it cannot go
+     * there); not over buildings, which it would hide */
+    BlockId sel = build_menu[selected];
+    int show = app_state == ST_GAME && !paused && !tech_open && !logic_view.open && !world.game_over &&
+               !(keysHeld() & KEY_B);
+    for (int dy = 0; show && dy < block_defs[sel].size; dy++)
+        for (int dx = 0; dx < block_defs[sel].size; dx++) {
+            const Tile *t = world_tile(&world, cur_x + dx, cur_y + dy);
+            if (!t || t->block != BLOCK_AIR) show = 0;
+        }
+    gfx_set_preview(show ? sel : 0, cur_x, cur_y, rotation,
+                    show && world_can_plan(&world, sel, cur_x, cur_y) == BUILD_OK && world_unlocked(&world, sel));
     gfx_plan_map(&world, tx0, ty0, VIEW_TW, VIEW_TH, plans);
     gfx_light_levels(&world, tx0, ty0, VIEW_TW, VIEW_TH, light);
     for (int ty = ty0; ty < ty0 + VIEW_TH; ty++)
@@ -807,10 +826,19 @@ static void draw_sprites(void) {
     oamSet(&oamMain, 0, cur_x * TILE_PX - cam_x, cur_y * TILE_PX - cam_y, 1, 0,
            big ? SpriteSize_32x32 : SpriteSize_16x16, SpriteColorFormat_256Color,
            spr_cursor[big][valid], -1, false, false, false, false, false);
+    int first = 1;
+    if (block_defs[sel].rotatable && !(keysHeld() & KEY_B)) {
+        /* where the block will point (Placement.drawArrow), over its middle */
+        int half = block_defs[sel].size * TILE_PX / 2;
+        int vertical = rotation & 1;
+        oamSet(&oamMain, first++, cur_x * TILE_PX + half - 16 - cam_x, cur_y * TILE_PX + half - 16 - cam_y, 1, 0,
+               SpriteSize_32x32, SpriteColorFormat_256Color, spr_arrow[vertical][valid], -1, false, false,
+               rotation == 2, rotation == 3, false);
+    }
 
     /* lower OAM index = drawn on top: bullets, units, turret heads, items.
      * World sub units -> pixels: 256 sub per 16 px tile. */
-    sprite_id = fx_draw(1, MAX_SPRITES, cam_x, cam_y);   /* effects on top */
+    sprite_id = fx_draw(first, MAX_SPRITES, cam_x, cam_y);   /* effects on top */
     /* force projector shields: a ring of dots that turns slowly */
     for (int i = 0, sx, sy; world_shield_at(i, &sx, &sy); i++) {
         int r = world_shield_radius(&world, sx, sy) / 16;
@@ -1038,6 +1066,8 @@ static void draw_sub_layer(int screen) {
     sub_icon(HUD_PAUSE_COL, HUD_BAR_ROW, GFX_HUD + (sim_paused ? HUD_ICON_PLAY : HUD_ICON_PAUSE));
     sub_icon(HUD_TREE_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_TREE);
     sub_icon(HUD_SWAP_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_SWAP);
+    sub_icon(HUD_UNDO_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_UNDO);
+    sub_icon(HUD_CANCEL_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_CANCEL);
     over_border(0, HUD_WAVE_ROW, HUD_WAVE_W, HUD_WAVE_H, FRAME_GRAY);
     sub_icon(HUD_SHIP_COL, HUD_SHIP_ROW + 1, GFX_SHIP);
     ship_icon_shown = -1;
@@ -1612,6 +1642,37 @@ static void draw_ui(void) {
 /* Input                                                               */
 /* ------------------------------------------------------------------ */
 
+/* The plans placed, the last one on top, for undo (a ring: the oldest go) */
+#define UNDO_MAX 64
+static int16_t undo_x[UNDO_MAX], undo_y[UNDO_MAX];
+static int undo_top, undo_count;
+
+static void undo_push(int x, int y) {
+    undo_x[undo_top] = (int16_t)x;
+    undo_y[undo_top] = (int16_t)y;
+    undo_top = (undo_top + 1) % UNDO_MAX;
+    if (undo_count < UNDO_MAX) undo_count++;
+}
+
+/* the last plan still in the queue, out (built ones stay) */
+static void undo_plan(void) {
+    while (undo_count) {
+        undo_top = (undo_top + UNDO_MAX - 1) % UNDO_MAX;
+        undo_count--;
+        if (world_plan_cancel(&world, undo_x[undo_top], undo_y[undo_top])) {
+            message = "Plan deshecho";
+            return;
+        }
+    }
+    message = "Nada que deshacer";
+}
+
+static void cancel_plans(void) {
+    message = world.plan_count ? "Planes cancelados" : "No hay planes";
+    world_plans_clear(&world);
+    undo_count = 0;
+}
+
 /* `dragging`: placing while moving with A held; walking over existing
  * blocks is then not reported as an error. */
 static void try_place(int x, int y, int dragging) {
@@ -1699,7 +1760,7 @@ static void try_place(int x, int y, int dragging) {
     }
     /* a plan for the ship (the place sound comes when it is built) */
     BuildResult r = world_plan_build(&world, b, x, y, rotation, configurable ? sorter_filter : 0);
-    if (r == BUILD_OK) fx_ui_sound(FX_SOUND_BUTTON);
+    if (r == BUILD_OK) { fx_ui_sound(FX_SOUND_BUTTON); undo_push(x, y); }
     if (!(dragging && r == BUILD_OCCUPIED))
         message = r != BUILD_OK ? build_result_text(r)
                 : world_can_place(&world, b, x, y) == BUILD_NO_RESOURCES ? "Plan (faltan materiales)" : "Plan";
@@ -1717,7 +1778,10 @@ static void step_cursor(int dir, int build, int remove) {
     int nx = cur_x + dir_dx[dir], ny = cur_y + dir_dy[dir];
     if (nx < 0 || ny < 0 || nx >= world_map_w(&world) || ny >= world_map_h(&world)) return;
     if (remove) {
-        if (world_plan_remove(&world, nx, ny) == BUILD_OK) fx_ui_sound(FX_SOUND_BUTTON);
+        if (world_plan_remove(&world, nx, ny) == BUILD_OK) {
+            fx_ui_sound(FX_SOUND_BUTTON);
+            if (world_plan_at(&world, nx, ny) >= 0) undo_push(nx, ny);   /* to take down */
+        }
         ui_dirty = 1;
     } else if (build && (block_is_conveyor(build_menu[selected]) || build_menu[selected] == BLOCK_PLASTANIUM_CONVEYOR)) {
         /* the belt follows the cursor */
@@ -1738,6 +1802,7 @@ static void remove_at_cursor(void) {
     if (message == build_result_text(BUILD_OK)) {
         message = t && t->block != BLOCK_AIR ? "Para desmontar" : had_plan ? "Plan quitado" : "Quitado";
         fx_ui_sound(FX_SOUND_BUTTON);
+        if (world_plan_at(&world, cur_x, cur_y) >= 0) undo_push(cur_x, cur_y);
     }
     ui_dirty = 1;
 }
@@ -2676,6 +2741,15 @@ static void hud_button(int icon) {
             save_settings();
             message = opt.swap_screens ? "Lapiz: mover la nave" : "";
             break;
+        case HUD_ICON_ROTATE:
+            rotation = (rotation + 3) & 3;   /* clockwise, like R */
+            break;
+        case HUD_ICON_UNDO:
+            undo_plan();
+            break;
+        case HUD_ICON_CANCEL:
+            cancel_plans();
+            break;
     }
     fx_ui_sound(FX_SOUND_BUTTON);
     ui_dirty = 1;
@@ -2725,10 +2799,10 @@ static void handle_touch(u32 down, u32 held) {
     if (!(down & KEY_TOUCH)) return;
     int col = touch.px / 8, row = touch.py / 8;
     /* the top-left buttons and the skip-wave button */
-    if (row >= HUD_BAR_ROW && row < HUD_BAR_ROW + 2 && col < HUD_BAR_COLS &&
-        (col < HUD_ROTATE_COL || col >= HUD_SWAP_COL)) {
+    if (row >= HUD_BAR_ROW && row < HUD_BAR_ROW + 2 && col < HUD_BAR_COLS) {
         hud_button(col < HUD_PAUSE_COL ? HUD_ICON_MENU : col < HUD_TREE_COL ? HUD_ICON_PAUSE
-                   : col < HUD_ROTATE_COL ? HUD_ICON_TREE : HUD_ICON_SWAP);
+                   : col < HUD_ROTATE_COL ? HUD_ICON_TREE : col < HUD_SWAP_COL ? HUD_ICON_ROTATE
+                   : col < HUD_UNDO_COL ? HUD_ICON_SWAP : col < HUD_CANCEL_COL ? HUD_ICON_UNDO : HUD_ICON_CANCEL);
         return;
     }
     if (row >= HUD_SKIP_ROW && row < HUD_SKIP_ROW + 2 && col >= HUD_SKIP_COL && col < HUD_SKIP_COL + 2) {
@@ -2740,13 +2814,7 @@ static void handle_touch(u32 down, u32 held) {
         ui_dirty = 1;
         return;
     }
-    /* the block panel: rotate, the categories, the blocks */
-    if (col >= HUD_ROTATE_COL && col < HUD_ROTATE_COL + 2 && row >= HUD_ROTATE_ROW && row < HUD_ROTATE_ROW + 2) {
-        rotation = (rotation + 1) & 3;
-        fx_ui_sound(FX_SOUND_BUTTON);
-        ui_dirty = 1;
-        return;
-    }
+    /* the block panel: the categories, the blocks */
     if (col >= HUD_CAT_COL && col < HUD_CAT_COL + 4 && row >= HUD_CAT_ROW && row < HUD_CAT_ROW + 10) {
         int c = ((row - HUD_CAT_ROW) / 2) * 2 + (col - HUD_CAT_COL) / 2;
         if (c < CAT_COUNT) {

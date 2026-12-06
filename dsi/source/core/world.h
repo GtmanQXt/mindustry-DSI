@@ -294,6 +294,10 @@ BuildResult world_can_plan(const World *w, BlockId block, int x, int y);
 BuildResult world_plan_build(World *w, BlockId block, int x, int y, int rot, int config);
 BuildResult world_plan_remove(World *w, int x, int y);
 int world_plan_at(const World *w, int x, int y);
+/* the plan over (x,y) (to build or to take down) out of the queue: 1 if
+ * there was one; and every plan out (sites already started stay) */
+int world_plan_cancel(World *w, int x, int y);
+void world_plans_clear(World *w);
 /* A builder works on a plan for a tick (BuilderComp.updateBuildLogic()):
  * begins it if it is not a site yet, then builds or takes it down with
  * buildSpeed `speed` (x100), paying the items as the work goes on (or

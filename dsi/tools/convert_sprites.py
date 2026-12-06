@@ -1102,7 +1102,9 @@ UI_ICONS = ["turret", "production", "distribution", "power", "defense", "craftin
             "menu", "pause",
             # the other categories (liquid, units, effect, logic: Icon.logic is
             # a font glyph, drawn here as a chip)
-            "liquid", "units", "effect", "#logic"]
+            "liquid", "units", "effect", "#logic",
+            # the building buttons: undo the last plan, cancel every plan
+            "undo", "cancel"]
 LOGIC_ICON = ["................",
               "...#..#..#..#...",
               "...#..#..#..#...",
@@ -1172,6 +1174,16 @@ def build_frames():
     buttonDown) as 24x24 frames: drawn at 48x48 and halved like every other
     sprite of the port. As 3x3 tiles: corners, edges and middle."""
     return [nine_patch(n, 48, 48).resize((24, 24), Image.NEAREST) for n in FRAMES]
+
+
+def place_arrow_mask():
+    """blocks/extra/place-arrow (96x96, 24 world units: 48 px here), cut to
+    the 32x32 around its middle: 2 = the arrow, 1 = its edge (alpha > 40),
+    pointing up, row by row."""
+    im = load(find("place-arrow")).resize((48, 48), Image.LANCZOS).crop((8, 8, 40, 40))
+    a = im.split()[3]
+    return [2 if a.getpixel((x, y)) > 128 else 1 if a.getpixel((x, y)) > 40 else 0
+            for y in range(32) for x in range(32)]
 
 
 def ui_icon_masks():
@@ -1262,6 +1274,7 @@ def main():
         ("spr_rubble3", [9, 256], conv(imgs["rubble"][2])),
         ("spr_ui_icons", [len(UI_ICONS), 256], ui_icon_masks()),
         ("spr_logo", [4, 64 * 32], conv(imgs["logo"])),
+        ("spr_place_arrow", [32 * 32], place_arrow_mask()),
         ("spr_frames", [len(FRAMES), 9 * 64], conv(build_frames())),
         # item.uiIcon at the port's half scale, for the tech tree's item nodes
         ("spr_item_icons", [nitems, 256],

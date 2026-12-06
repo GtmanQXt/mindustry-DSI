@@ -25,13 +25,17 @@
 #define HUD_ROTATE_COL 6
 #define HUD_ROTATE_ROW HUD_BAR_ROW
 #define HUD_SWAP_COL   8      /* the game to the touch screen and back */
-#define HUD_BAR_COLS   10
+#define HUD_UNDO_COL   10     /* the last plan out of the queue */
+#define HUD_CANCEL_COL 12     /* every plan out */
+#define HUD_BAR_COLS   14
 
 /* with the game on the touch screen: buttons over the world's top-left
- * corner (2x2 cells each): the menu, pause, and the game back up */
+ * corner (2x2 cells each): the menu, pause, rotate, undo, cancel the plans
+ * and the game back up (HUD_ICON_* of gfx.h) */
 #define TOUCH_BTN_ROW  0
-#define TOUCH_BTNS     3
-static const int touch_btn_icon[TOUCH_BTNS] = { 0 /* HUD_ICON_MENU */, 1 /* HUD_ICON_PAUSE */, 4 /* HUD_ICON_SWAP */ };
+#define TOUCH_BTNS     6
+static const int touch_btn_icon[TOUCH_BTNS] = { 0 /* MENU */, 1 /* PAUSE */, 5 /* ROTATE */, 6 /* UNDO */,
+                                                7 /* CANCEL */, 4 /* SWAP */ };
 
 /* wave box: a frame; at the left the player's ship between its two health
  * bars (HudFragment), then four lines of text (wave, next, enemies, core)

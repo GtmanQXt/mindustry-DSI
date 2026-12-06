@@ -452,7 +452,9 @@ Lo que ya funciona:
 | A | Poner un plan del bloque elegido; tu nave lo construye al llegar (el taladro 2x2 se coloca desde la esquina superior izquierda) |
 | Mantener A + cruceta | Tender cintas siguiendo el cursor |
 | B (o mantener B + cruceta) | Quitar planes, o marcar bloques y obras para desmontar (devuelve el 50 %) |
-| L / R | Rotar |
+| L / R, o el botón de rotar | Rotar: una flecha sobre el cursor muestra hacia dónde apuntará el bloque, y el bloque se ve bajo el cursor como un plan (en rojo si no se puede poner ahí) |
+| Botón de deshacer (flecha hacia atrás) | Quitar de la cola el último plan puesto (o el último desmontaje marcado) que aún no se haya hecho |
+| Botón de cancelar (X) | Quitar todos los planes de la cola (las obras empezadas se quedan) |
 | X / Y | Bloque siguiente / anterior (pasa de una categoría a otra) |
 | SELECT | Cambiar el item del clasificador |
 | A sobre un clasificador o descargador | Configurarlo con el filtro elegido |
@@ -467,7 +469,7 @@ Lo que ya funciona:
 | Menús | Cruceta + A, o tocar; B vuelve. En las opciones, izquierda/derecha cambia el valor |
 | Botón del mapa (HUD) | Pasar el juego a la pantalla táctil, o devolverlo arriba |
 | Tocar el mapa (juego en la pantalla táctil) | Mover la nave ahí (y minar el mineral que haya); arrastrar la sigue llevando |
-| Botones sobre el mapa (juego en la pantalla táctil) | Menú, pausar/continuar, devolver el juego arriba |
+| Botones sobre el mapa (juego en la pantalla táctil) | Menú, pausar/continuar, rotar, deshacer, cancelar los planes, devolver el juego arriba |
 
 ## Compilar
 

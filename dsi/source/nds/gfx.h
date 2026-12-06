@@ -31,7 +31,8 @@
 #define STRIP_TILES (ITEM_COUNT + 10 + 3)
 #define STRIP_GFX   ((STRIP_TILES + 3) / 4)
 /* the HUD's buttons (GFX_HUD + n); swap: the game to the other screen */
-enum { HUD_ICON_MENU = 0, HUD_ICON_PAUSE, HUD_ICON_PLAY, HUD_ICON_TREE, HUD_ICON_SWAP, HUD_ICONS };
+enum { HUD_ICON_MENU = 0, HUD_ICON_PAUSE, HUD_ICON_PLAY, HUD_ICON_TREE, HUD_ICON_SWAP, HUD_ICON_ROTATE,
+       HUD_ICON_UNDO, HUD_ICON_CANCEL, HUD_ICONS };
 #define GFX_ICON_SLOTS (ICON_SLOTS_HUD + 1)   /* the panel's blocks and the chosen one */
 #define ICON_SLOTS_HUD 20
 enum {
@@ -341,5 +342,13 @@ void gfx_quarter_offset(int angle, int quarter, int *dx, int *dy);
 int gfx_rotation_index(int angle);
 void gfx_affine(int index, int *pa, int *pb, int *pc, int *pd);
 void gfx_build_cursor(uint8_t *out, int size_px, int valid);
+/* Placement.drawArrow: the place-arrow over the block to place, 32x32
+ * (sprite tiles), pointing up (vertical) or right, in Pal.accent over
+ * Pal.accentBack, or Pal.remove where it cannot go */
+void gfx_build_arrow(uint8_t *out, int vertical, int valid);
+/* the block about to be placed, drawn like a plan under the cursor by
+ * gfx_plan_map / gfx_block_planned (block 0: none) */
+#define GFX_PREVIEW_PLAN 254
+void gfx_set_preview(int block, int x, int y, int rot, int valid);
 
 #endif
