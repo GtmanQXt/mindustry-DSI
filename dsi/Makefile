@@ -47,8 +47,10 @@ NITRO    :=
 #---------------------------------------------------------------------------------
 ARCH := -march=armv5te -mtune=arm946e-s
 
+# the build's version, shown in "Acerca de": the git commit (CI: VERSION=...)
+VERSION  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
 CFLAGS   := -std=gnu11 -g -Wall -Wextra -O2 -ffunction-sections -fdata-sections\
-            $(ARCH) $(INCLUDE) -DARM9
+            $(ARCH) $(INCLUDE) -DARM9 -DMDSI_VERSION=\"$(VERSION)\"
 CXXFLAGS := $(CFLAGS) -fno-rtti -fno-exceptions
 ASFLAGS  := -g $(ARCH)
 LDFLAGS   = -specs=ds_arm9.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)

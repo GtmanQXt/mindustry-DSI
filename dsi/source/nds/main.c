@@ -1863,13 +1863,17 @@ static void draw_options(void) {
     line(23, " B: volver");
 }
 
+#ifndef MDSI_VERSION
+#define MDSI_VERSION "dev"   /* the Makefile passes the git commit */
+#endif
+
 static void draw_about(void) {
     static const char *const text[24] = {
         " ACERCA DE",
         "",
         " Mindustry DSi (pre-alfa)",
-        "",
-        " Port para Nintendo DSi y DS de",
+        " Version " MDSI_VERSION ", mapas 256x256",
+        " Port para Nintendo DSi de",
         " Mindustry, de Anuken y sus",
         " colaboradores:",
         " github.com/Anuken/Mindustry",

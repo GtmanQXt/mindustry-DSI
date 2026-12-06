@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build the ROM
-        run: make -C dsi -j"$(nproc)"
+        run: make -C dsi -j"$(nproc)" VERSION="$(echo "$GITHUB_SHA" | cut -c1-7)"
       - name: Sizes
         if: always()
         run: |
