@@ -6,6 +6,8 @@ original, que usamos como base y referencia.
 
 ![Las dos pantallas: el juego arriba y, abajo, el HUD: botones, oleada, minimapa y panel de bloques](docs/preview_screens.png)
 
+![El juego en la pantalla táctil: arriba el HUD (con el botón nuevo de cambiar de pantalla), abajo el mapa con los botones de menú, pausa y devolver el juego arriba, y la barra de vida de la nave a la derecha de la franja](docs/preview_touch.png)
+
 ![Vista previa más amplia del mapa](docs/preview.png)
 
 ![El menú de inicio y las opciones](docs/preview_menus.png)
@@ -344,14 +346,21 @@ Lo que ya funciona:
     - `tools/convert_planet.py` lo genera a partir del código del original, con una paleta propia de
       256 colores. La DS lo dibuja por software, porque no hay sitio para mallas 3D ni sombreadores.
 - **Opciones** (se guardan en `mindustry-dsi.cfg` en la tarjeta): volumen de los efectos, autoguardado,
-  jugar con el juego en la pantalla táctil (entonces se construye tocando el mapa y arrastrando, y el
-  panel pasa arriba), mostrar los FPS y la velocidad del cursor. Se abren desde el inicio o la pausa.
+  jugar con el juego en la pantalla táctil (también con un botón del HUD), mostrar los FPS y la
+  velocidad del cursor. Se abren desde el inicio o la pausa.
 - **Pantalla superior**: el juego, con scroll suave, y abajo una franja con los materiales que tiene el
-  núcleo (los que caben).
+  núcleo (los que caben) y, a la derecha, la **barra de vida de la nave** en `Pal.health`, como las
+  barras laterales del HUD del original.
+- **Juego en la pantalla táctil** (botón del HUD u opción): el juego baja a la pantalla táctil y el HUD
+  sube. El lápiz **solo mueve la nave**: va adonde se toca o se arrastra, y mina el mineral que haya ahí.
+  La cruceta mueve el cursor de construcción y A/B ponen o quitan bloques, como siempre. Encima del
+  mapa, arriba a la izquierda, hay tres botones: menú (pausa), pausar/continuar y devolver el juego a la
+  pantalla de arriba.
 - **Pantalla inferior (táctil)**, ordenada como el HUD del original en el móvil (`HudFragment` y
   `PlacementFragment`), sobre fondo negro con los marcos del juego:
   - **Botones arriba a la izquierda** con los iconos del original: menú (abre la pausa), pausa/continuar
-    (detiene la partida sin abrir el menú) y la **rama de tecnología**.
+    (detiene la partida sin abrir el menú), la **rama de tecnología** y, tras el de rotar, el de pasar
+    el juego a la pantalla táctil.
   - **Recuadro de oleada** debajo: «Oleada N», el tiempo hasta la próxima (o «En pausa»), los enemigos
     que quedan y la vida del núcleo, con el botón ▶ para llamar la siguiente oleada ya.
   - **Minimapa** de todo el mapa, con las unidades y el recuadro de lo que se ve arriba. Tocarlo o
@@ -398,7 +407,7 @@ Lo que ya funciona:
 | Tocar los botones de arriba a la izquierda | Menú de pausa, pausar/continuar la partida, rama de tecnología |
 | Tocar ▶ en el recuadro de oleada | Llamar la siguiente oleada ya |
 | Tocar el botón del árbol | Abrir el árbol: arrástralo, toca un nodo para ver qué pide y «Investigar» para pagarlo; la cruceta y A también sirven; B o «Atrás» vuelve |
-| Cruceta | Mover el cursor (tu nave lo sigue y mina el mineral que haya debajo) |
+| Cruceta | Mover el cursor (tu nave lo sigue y mina el mineral que haya debajo; con el juego en la pantalla táctil, la nave va adonde la manda el lápiz) |
 | A | Poner un plan del bloque elegido; tu nave lo construye al llegar (el taladro 2x2 se coloca desde la esquina superior izquierda) |
 | Mantener A + cruceta | Tender cintas siguiendo el cursor |
 | B (o mantener B + cruceta) | Quitar planes, o marcar bloques y obras para desmontar (devuelve el 50 %) |
@@ -413,7 +422,9 @@ Lo que ya funciona:
 | Campaña (menú de inicio) | Cruceta + A, o tocar un sector: jugarlo o seguirlo; L/R giran el planeta; X/Y acercan y alejan; B vuelve |
 | START | Pausa: rama de tecnología, llamar la oleada ahora, guardar, cargar, opciones, salir al menú |
 | Menús | Cruceta + A, o tocar; B vuelve. En las opciones, izquierda/derecha cambia el valor |
-| Tocar el mapa (opción «Juego en táctil») | Construir ahí; arrastrar sigue construyendo; con B pulsado, quitar |
+| Botón del mapa (HUD) | Pasar el juego a la pantalla táctil, o devolverlo arriba |
+| Tocar el mapa (juego en la pantalla táctil) | Mover la nave ahí (y minar el mineral que haya); arrastrar la sigue llevando |
+| Botones sobre el mapa (juego en la pantalla táctil) | Menú, pausar/continuar, devolver el juego arriba |
 
 ## Compilar
 

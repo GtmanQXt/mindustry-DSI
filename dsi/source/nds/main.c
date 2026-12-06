@@ -546,21 +546,20 @@ static void draw_strip(void) {
     u16 *row = map_ui + STRIP_ROW * 32;
     if (app_state != ST_GAME) {   /* the title shows the whole world */
         for (int c = 0; c < 32; c++) row[c] = 0;
+        for (int i = 0; i < 2 * 32; i++) map_ui[TOUCH_BTN_ROW * 32 + i] = 0;
         return;
     }
-    for (int c = 0; c < 32; c++) row[c] = STRIP_MAIN(STRIP_BLANK);
-    /* the items the core has, as many as fit */
-    int col = 1;
-    for (int i = ITEM_COPPER; i < ITEM_COUNT; i++) {
-        if (!world.core_items[i]) continue;
-        unsigned n = world.core_items[i] > 9999 ? 9999 : (unsigned)world.core_items[i];
-        char digits[8];
-        int len = snprintf(digits, sizeof(digits), "%u", n);
-        if (col + 1 + len > 32) break;
-        row[col] = STRIP_MAIN(STRIP_ITEM + i);
-        for (int k = 0; k < len; k++) row[col + 1 + k] = STRIP_MAIN(STRIP_DIGIT + digits[k] - '0');
-        col += len + 2;
-    }
+    /* the core's items, and the ship's health bar at the right */
+    uint8_t strip[32];
+    gfx_fill_strip(&world, strip);
+    for (int c = 0; c < 32; c++) row[c] = STRIP_MAIN(strip[c]);
+    /* the game on the touch screen: its buttons over the world */
+    int swapped = screens_swapped();
+    for (int b = 0; b < TOUCH_BTNS; b++)
+        for (int k = 0; k < 4; k++) {
+            int icon = touch_btn_icon[b] == HUD_ICON_PAUSE && sim_paused ? HUD_ICON_PLAY : touch_btn_icon[b];
+            map_ui[(TOUCH_BTN_ROW + k / 2) * 32 + b * 2 + k % 2] = swapped ? gfx_main_entry(GFX_HUD + icon, k) : 0;
+        }
 }
 
 /* The 32 hardware rotation matrices share memory with the sprite
@@ -850,6 +849,7 @@ static void draw_sub_layer(int screen) {
     sub_icon(HUD_MENU_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_MENU);
     sub_icon(HUD_PAUSE_COL, HUD_BAR_ROW, GFX_HUD + (sim_paused ? HUD_ICON_PLAY : HUD_ICON_PAUSE));
     sub_icon(HUD_TREE_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_TREE);
+    sub_icon(HUD_SWAP_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_SWAP);
     over_border(0, HUD_WAVE_ROW, HUD_WAVE_W, HUD_WAVE_H, FRAME_GRAY);
     sub_icon(HUD_SKIP_COL, HUD_SKIP_ROW, GFX_HUD + HUD_ICON_PLAY);
     for (int y = 0; y < MINI_CELLS; y++)
@@ -1639,9 +1639,12 @@ static void center_camera(void) {
     cam_y = cur_y * TILE_PX + 8 - MAP_H / 2;
 }
 
+static int ship_x = -1, ship_y;   /* where the stylus sent the ship (game on the touch screen) */
+
 static void center_cursor(void) {
     cur_x = world.core_x + 2;
     cur_y = world.core_y;
+    ship_x = -1;
     center_camera();
 }
 
@@ -2318,29 +2321,50 @@ static int pause_input(u32 down, u32 rep) {
 static int touching_minimap;   /* the stylus went down on the minimap and is still there */
 static int touching_world;     /* the same, on the world (game on the touch screen) */
 
-/* Game on the touch screen: tap to build there (with B held, to remove),
- * drag to keep going; belts follow the stylus. */
+/* The HUD's buttons (both screens): the menu, pause, the tech tree, and the
+ * game to the other screen. */
+static void hud_button(int icon) {
+    switch (icon) {
+        case HUD_ICON_MENU:
+            paused = 1;
+            pause_sel = PAUSE_RESUME;
+            message = "";
+            break;
+        case HUD_ICON_PAUSE:
+            sim_paused = !sim_paused;
+            break;
+        case HUD_ICON_TREE:
+            open_tech();
+            break;
+        case HUD_ICON_SWAP:
+            opt.swap_screens ^= 1;
+            save_settings();
+            message = opt.swap_screens ? "Lapiz: mover la nave" : "";
+            break;
+    }
+    fx_ui_sound(FX_SOUND_BUTTON);
+    ui_dirty = 1;
+}
+
+/* Game on the touch screen: the stylus only moves the ship (and mines the
+ * ore it is sent to); the +Control Pad and A/B build. The buttons over the
+ * corner: the menu, pause, and the game back to the top screen. */
 static void world_touch(u32 down, u32 held) {
     if (!(held & KEY_TOUCH)) { touching_world = 0; return; }
     touchPosition touch;
     touchRead(&touch);
-    if (touch.py >= MAP_H) return;
-    int tx = (cam_x + touch.px) / TILE_PX, ty = (cam_y + touch.py) / TILE_PX;
     if (down & KEY_TOUCH) {
-        touching_world = 1;
-        cur_x = tx;
-        cur_y = ty;
-        if (held & KEY_B) remove_at_cursor();
-        else try_place(cur_x, cur_y, 0);
-        return;
+        int b = touch.px / 16;
+        if (touch.py >= TOUCH_BTN_ROW * 8 && touch.py < TOUCH_BTN_ROW * 8 + 16 && b < TOUCH_BTNS) {
+            hud_button(touch_btn_icon[b]);
+            return;
+        }
+        touching_world = touch.py < MAP_H;
     }
     if (!touching_world) return;
-    /* walk to the stylus one tile at a time, so belts stay connected */
-    for (int n = 0; n < 4 && (tx != cur_x || ty != cur_y); n++) {
-        int dx = tx - cur_x, dy = ty - cur_y;
-        int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
-        step_cursor(ax >= ay ? (dx > 0 ? 0 : 2) : (dy > 0 ? 3 : 1), !(held & KEY_B), held & KEY_B);
-    }
+    int py = touch.py >= MAP_H ? MAP_H - 1 : touch.py;
+    ship_x = (cam_x + touch.px) / TILE_PX;
+    ship_y = (cam_y + py) / TILE_PX;
 }
 
 /* Stylus on the bottom screen: the minimap moves the cursor (and the ship
@@ -2365,18 +2389,10 @@ static void handle_touch(u32 down, u32 held) {
     if (!(down & KEY_TOUCH)) return;
     int col = touch.px / 8, row = touch.py / 8;
     /* the top-left buttons and the skip-wave button */
-    if (row >= HUD_BAR_ROW && row < HUD_BAR_ROW + 2 && col < HUD_ROTATE_COL) {
-        if (col < HUD_PAUSE_COL) {
-            paused = 1;
-            pause_sel = PAUSE_RESUME;
-            message = "";
-        } else if (col < HUD_TREE_COL) {
-            sim_paused = !sim_paused;
-        } else {
-            open_tech();
-        }
-        fx_ui_sound(FX_SOUND_BUTTON);
-        ui_dirty = 1;
+    if (row >= HUD_BAR_ROW && row < HUD_BAR_ROW + 2 && col < HUD_BAR_COLS &&
+        (col < HUD_ROTATE_COL || col >= HUD_SWAP_COL)) {
+        hud_button(col < HUD_PAUSE_COL ? HUD_ICON_MENU : col < HUD_TREE_COL ? HUD_ICON_PAUSE
+                   : col < HUD_ROTATE_COL ? HUD_ICON_TREE : HUD_ICON_SWAP);
         return;
     }
     if (row >= HUD_SKIP_ROW && row < HUD_SKIP_ROW + 2 && col >= HUD_SKIP_COL && col < HUD_SKIP_COL + 2) {
@@ -2562,8 +2578,10 @@ int main(int argc, char *argv[]) {
         if (!handle_input()) break;
         if (app_state == ST_SECTORS) planet_update(keysHeld(), keysDown());
         if (app_state == ST_GAME && !paused && !sim_paused && !tech_open) {
-            /* the ship follows the cursor and mines the ore under it */
-            world_player_goal(&world, cur_x, cur_y);
+            /* the ship follows the cursor and mines the ore under it; with
+             * the game on the touch screen it goes where the stylus sends it */
+            if (!screens_swapped() || ship_x < 0) { ship_x = cur_x; ship_y = cur_y; }
+            world_player_goal(&world, ship_x, ship_y);
             world_update(&world);
             fx_tick();
         }

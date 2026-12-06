@@ -302,26 +302,23 @@ static uint8_t tile_px(int cell, int x, int y) {
 }
 
 /* The top screen as the ROM shows it: 256x184 of the last render from
- * (x0, y0) and the core's items strip below (as draw_strip in main.c). */
-static void top_screen(int x0, int y0, const char *path) {
+ * (x0, y0) and the core's items strip below, with the ship's health (as
+ * draw_strip in main.c); `touch`: the game on the touch screen, with its
+ * buttons over the corner. */
+static void world_screen(int x0, int y0, const char *path, int touch) {
     FILE *f = fopen(path, "wb");
     if (!f) return;
     fprintf(f, "P6\n256 192\n255\n");
+    uint8_t s[32];
     int strip[32];
-    for (int c = 0; c < 32; c++) strip[c] = STRIP_FIRST_TILE + STRIP_BLANK;
-    int col = 1;
-    for (int i = ITEM_COPPER; i < ITEM_COUNT; i++) {
-        if (!w.core_items[i]) continue;
-        char d[8];
-        int len = snprintf(d, sizeof(d), "%u", w.core_items[i] > 9999 ? 9999u : (unsigned)w.core_items[i]);
-        if (col + 1 + len > 32) break;
-        strip[col] = STRIP_FIRST_TILE + STRIP_ITEM + i;
-        for (int k = 0; k < len; k++) strip[col + 1 + k] = STRIP_FIRST_TILE + STRIP_DIGIT + d[k] - '0';
-        col += len + 2;
-    }
+    gfx_fill_strip(&w, s);
+    for (int c = 0; c < 32; c++) strip[c] = STRIP_FIRST_TILE + s[c];
     for (int y = 0; y < 192; y++)
         for (int x = 0; x < 256; x++) {
-            if (y < 184) {
+            int b = x / 16;
+            if (touch && y < 16 && b < TOUCH_BTNS) {
+                put_rgb(f, pal[tile_px((GFX_HUD + touch_btn_icon[b]) * 4 + (y / 8) * 2 + (x / 8) % 2, x % 8, y % 8)]);
+            } else if (y < 184) {
                 uint8_t rgb[3];
                 rgb_at(x0 + x, y0 + y, rgb);
                 fwrite(rgb, 1, 3, f);
@@ -331,6 +328,8 @@ static void top_screen(int x0, int y0, const char *path) {
         }
     fclose(f);
 }
+
+static void top_screen(int x0, int y0, const char *path) { world_screen(x0, y0, path, 0); }
 
 /* The bottom screen during a game (like draw_sub_layer, draw_sub_sprites and
  * draw_game_text in main.c, layout in hud.h); the text goes to a side file,
@@ -350,6 +349,7 @@ static void bottom_screen(int cam_x, int cam_y, BlockId sel, int rotation, const
     ICON(HUD_MENU_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_MENU);
     ICON(HUD_PAUSE_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_PAUSE);
     ICON(HUD_TREE_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_TREE);
+    ICON(HUD_SWAP_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_SWAP);
     BORDER(0, HUD_WAVE_ROW, HUD_WAVE_W, HUD_WAVE_H);
     ICON(HUD_SKIP_COL, HUD_SKIP_ROW, GFX_HUD + HUD_ICON_PLAY);
     BORDER(HUD_PANEL_COL, HUD_INFO_ROW, HUD_PANEL_W, HUD_INFO_H);
@@ -1705,6 +1705,7 @@ int main(void) {
 
     render((cx - 12) * 16, (cy - 11) * 16, "preview.ppm");
     top_screen(64, 56, "preview_top.ppm");
+    world_screen(64, 56, "preview_touch.ppm", 1);
     title_screens(64, 56);
     w.unlocked[BLOCK_JUNCTION] = w.unlocked[BLOCK_ROUTER] = 1;
     bottom_screen((cx - 12) * 16 + 64, (cy - 11) * 16 + 56, BLOCK_CONVEYOR, 0, "preview_bottom.ppm", "preview_bottom.txt");

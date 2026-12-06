@@ -28,8 +28,10 @@
  *     slots of the interface set.
  * A gfx value can carry an extended palette number in bits 12..15 (drills:
  * the item they mine; toolbar icons: ICON_*). */
-#define STRIP_TILES (ITEM_COUNT + 10 + 3)
+#define STRIP_TILES (ITEM_COUNT + 10 + 3 + 9)
 #define STRIP_GFX   ((STRIP_TILES + 3) / 4)
+/* the HUD's buttons (GFX_HUD + n); swap: the game to the other screen */
+enum { HUD_ICON_MENU = 0, HUD_ICON_PAUSE, HUD_ICON_PLAY, HUD_ICON_TREE, HUD_ICON_SWAP, HUD_ICONS };
 #define GFX_ICON_SLOTS (ICON_SLOTS_HUD + 1)   /* the panel's blocks and the chosen one */
 #define ICON_SLOTS_HUD 20
 enum {
@@ -53,11 +55,11 @@ enum {
     GFX_RUBBLE3 = GFX_RUBBLE2 + 4,     /* 3x3 */
     GFX_STRIP = GFX_RUBBLE3 + 9,       /* 8x8 tiles on both screens, see STRIP_* */
 
-    GFX_BAR = GFX_STRIP + STRIP_GFX,   /* panel background */
+    GFX_HUD = GFX_STRIP + STRIP_GFX,   /* + HUD_ICON_*: the HUD's buttons, white on black (both screens) */
+    GFX_BAR = GFX_HUD + HUD_ICONS,     /* panel background */
     GFX_TAB,                           /* + category * 2 + selected: category button */
     GFX_ROTATE = GFX_TAB + CAT_COUNT * 2,   /* rotate button */
-    GFX_HUD,                           /* + HUD_ICON_*: the HUD's buttons, white on black */
-    GFX_MENU_ICON = GFX_HUD + 4,       /* + MENU_ICON_* * 2 + selected: title menu buttons */
+    GFX_MENU_ICON,                     /* + MENU_ICON_* * 2 + selected: title menu buttons */
     GFX_ICON_SLOT = GFX_MENU_ICON + 6 * 2,  /* + n: toolbar icons copied by main.c */
     GFX_SUB_END = GFX_ICON_SLOT + GFX_ICON_SLOTS,
 
@@ -118,7 +120,6 @@ enum { ICON_NORMAL = 0, ICON_LOCKED, ICON_SELECTED, ICON_STATES };
 /* gfx of a buildable block's toolbar icon in a state (ICON_*) (virtual:
  * copy it to a GFX_ICON_SLOT to show it) */
 int gfx_icon(BlockId b, int state);
-enum { HUD_ICON_MENU = 0, HUD_ICON_PAUSE, HUD_ICON_PLAY, HUD_ICON_TREE };
 enum { MENU_ICON_PLAY = 0, MENU_ICON_NEW, MENU_ICON_CAMPAIGN, MENU_ICON_SETTINGS, MENU_ICON_ABOUT, MENU_ICON_EXIT };
 
 /* 8x8 tiles inside GFX_STRIP: the resource strip of the top screen (item
@@ -135,7 +136,8 @@ enum {
     STRIP_VLINE = STRIP_DIGIT + 10,
     STRIP_HLINE,
     STRIP_BUTTON,          /* lighter panel colour, behind button labels */
-    STRIP_COUNT
+    STRIP_HEALTH,          /* + 0..8: 8 px of the ship's health bar, that many filled */
+    STRIP_COUNT = STRIP_HEALTH + 9
 };
 
 #define GFX_TILE_BYTES 64                 /* 8x8 at 8 bits per pixel */
@@ -156,6 +158,13 @@ uint8_t gfx_ext_index(int sub, int pal, uint8_t idx);
 
 /* Draw every background gfx into `out` (GFX_COUNT * GFX_BYTES bytes). */
 void gfx_build_tiles(uint8_t *out);
+/* The core's items strip under the world (STRIP_* tiles): the items and
+ * their amounts, then the player's ship's health bar at the right. */
+#define STRIP_HEALTH_COL 23
+#define STRIP_HEALTH_CELLS 8
+void gfx_fill_strip(const World *w, uint8_t out[32]);
+/* the ship's health as `cells` STRIP_HEALTH tiles (empty while it is dead) */
+void gfx_health_bar(const World *w, uint8_t *out, int cells);
 
 /* Animation: frame index for a tick, and the data to copy over the animated
  * slots. Both are contiguous, 4-byte aligned blocks. */
