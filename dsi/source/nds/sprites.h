@@ -261,7 +261,29 @@
 #define SPR_GEN_LANDING_PAD_VARIANTS 1
 #define SPR_GEN_INTERPLANETARY_ACCELERATOR 2016
 #define SPR_GEN_INTERPLANETARY_ACCELERATOR_VARIANTS 1
-#define SPR_GENERIC 2065
+#define SPR_GEN_MESSAGE 2065
+#define SPR_GEN_MESSAGE_VARIANTS 1
+#define SPR_GEN_SWITCH 2066
+#define SPR_GEN_SWITCH_VARIANTS 2
+#define SPR_GEN_MICRO_PROCESSOR 2068
+#define SPR_GEN_MICRO_PROCESSOR_VARIANTS 1
+#define SPR_GEN_LOGIC_PROCESSOR 2069
+#define SPR_GEN_LOGIC_PROCESSOR_VARIANTS 1
+#define SPR_GEN_HYPER_PROCESSOR 2073
+#define SPR_GEN_HYPER_PROCESSOR_VARIANTS 1
+#define SPR_GEN_MEMORY_CELL 2082
+#define SPR_GEN_MEMORY_CELL_VARIANTS 1
+#define SPR_GEN_MEMORY_BANK 2083
+#define SPR_GEN_MEMORY_BANK_VARIANTS 1
+#define SPR_GEN_LOGIC_DISPLAY 2087
+#define SPR_GEN_LOGIC_DISPLAY_VARIANTS 1
+#define SPR_GEN_LARGE_LOGIC_DISPLAY 2096
+#define SPR_GEN_LARGE_LOGIC_DISPLAY_VARIANTS 1
+#define SPR_GEN_TILE_LOGIC_DISPLAY 2132
+#define SPR_GEN_TILE_LOGIC_DISPLAY_VARIANTS 1
+#define SPR_GEN_ILLUMINATOR 2133
+#define SPR_GEN_ILLUMINATOR_VARIANTS 2
+#define SPR_GENERIC 2135
 /* spr_ui_icons: 16x16 masks (1 = icon) */
 #define SPR_UI_TURRET 0
 #define SPR_UI_PRODUCTION 1
@@ -283,6 +305,7 @@
 #define SPR_UI_LIQUID 17
 #define SPR_UI_UNITS 18
 #define SPR_UI_EFFECT 19
+#define SPR_UI_LOGIC 20
 
 extern const uint16_t spr_palette[256];
 extern const uint8_t spr_floor[3][3][7][256];
@@ -294,7 +317,7 @@ extern const uint8_t spr_ore_shadow[6][3][256];
 extern const uint8_t spr_boulder[4][2][1024];
 extern const uint8_t spr_conveyor[4][7][4][256];
 extern const uint8_t spr_ticonveyor[4][7][4][256];
-extern const uint8_t spr_generic[2065][256];
+extern const uint8_t spr_generic[2135][256];
 extern const uint8_t spr_router[256];
 extern const uint8_t spr_junction[256];
 extern const uint8_t spr_sorter[17][256];
@@ -334,7 +357,7 @@ extern const uint8_t spr_fx_hit[4][256];
 extern const uint8_t spr_rubble1[4][256];
 extern const uint8_t spr_rubble2[4][256];
 extern const uint8_t spr_rubble3[9][256];
-extern const uint8_t spr_ui_icons[20][256];
+extern const uint8_t spr_ui_icons[21][256];
 extern const uint8_t spr_logo[4][2048];
 extern const uint8_t spr_frames[4][576];
 extern const uint8_t spr_item_icons[16][256];

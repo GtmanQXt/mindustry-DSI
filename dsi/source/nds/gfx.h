@@ -185,6 +185,11 @@ int gfx_light_levels(World *w, int tx0, int ty0, int tw, int th, uint8_t *lvl);
  * key (GFX_BYTES) from the gfx in `tiles`. */
 uint32_t gfx_wall_shade(World *w, int x, int y);
 void gfx_wall_shade_tile(const uint8_t *tiles, uint32_t key, uint8_t *out);
+/* A tile of a logic display (part_x, part_y of the block, gfx `g`) with
+ * its picture (`px`: res x res RGB332, row 0 at the top) drawn inside its
+ * frame, `inset` px wide; into `out` (GFX_BYTES). */
+void gfx_display_tile(const uint8_t *tiles, int g, const uint8_t *px, int res, int inset,
+                      int part_x, int part_y, uint8_t *out);
 /* a gfx darkened to a light level (the GFX_PAL_SHADE* palettes) */
 int gfx_shade(int g, int level);
 

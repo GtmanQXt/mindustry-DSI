@@ -14,6 +14,7 @@
 #include "techtree.h"
 #include "trig.h"
 #include "sector.h"
+#include "logicview.h"
 
 static int failures = 0;
 #define CHECK(cond) do { \
@@ -2288,6 +2289,97 @@ static void instr(LogicProc *p, int op, int sub, const char *const *args) {
 }
 #define I(p, op, sub, ...) instr(p, op, sub, (const char *const[6]){ __VA_ARGS__ })
 
+/* the editor, driven like the DS does: touches on its text cells */
+static LogicView lv;
+static void lv_tap(int col, int row) { logicview_input(&lv, &w, LV_KEY_TOUCH, col, row); }
+static void lv_type(const char *s) {
+    static const char *const rows[4] = { "1234567890", "qwertyuiop", "asdfghjkl\"", "zxcvbnm.-@" };
+    for (; *s; s++)
+        for (int r = 0; r < 4; r++) {
+            const char *k = strchr(rows[r], *s);
+            if (k) { lv_tap(1 + (int)(k - rows[r]) * 3 + 1, 11 + r * 2); break; }
+        }
+}
+
+static void test_logicview(void) {
+    printf("editor de logica: instrucciones, teclado y saltos\n");
+    flat_world();
+    for (int i = 0; i < ITEM_COUNT; i++) w.core_items[i] = 5000;
+    CHECK(world_place(&w, BLOCK_MICRO_PROCESSOR, 30, 30, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_MESSAGE, 32, 30, 0) == BUILD_OK);
+    run(600);
+    CHECK(logicview_open(&lv, &w, 30, 30) && lv.mode == LV_LIST);
+    lv_tap(5, 1);                       /* "(nueva instruccion)" */
+    CHECK(lv.mode == LV_PICK_OP);
+    lv_tap(1 + (LOP_PRINT % 2) * 16, 2 + LOP_PRINT / 2);   /* print: 2 columns of 16 */
+    CHECK(lv.mode == LV_INSTR && lv.field == 2);
+    lv_tap(1, 4);                       /* its argument, already chosen */
+    CHECK(lv.mode == LV_KEYBOARD);
+    lv_type("\"hola\"");
+    logicview_input(&lv, &w, LV_KEY_START, 0, 0);
+    CHECK(lv.mode == LV_INSTR);
+    logicview_input(&lv, &w, LV_KEY_B, 0, 0);
+    logicview_input(&lv, &w, LV_KEY_X, 0, 0);   /* a new one after it */
+    CHECK(lv.mode == LV_PICK_OP && lv.sel == 1);
+    lv_tap(1 + (LOP_PRINTFLUSH % 2) * 16, 2 + LOP_PRINTFLUSH / 2);
+    logicview_input(&lv, &w, LV_KEY_A, 0, 0);
+    lv_type("message1");
+    logicview_input(&lv, &w, LV_KEY_START, 0, 0);
+    logicview_input(&lv, &w, LV_KEY_B, 0, 0);
+    /* a jump to 1, then a new instruction before it moves the target */
+    logicview_input(&lv, &w, LV_KEY_X, 0, 0);
+    lv_tap(1 + (LOP_JUMP % 2) * 16, 2 + LOP_JUMP / 2);
+    CHECK(lv.mode == LV_INSTR && lv.field == 1);
+    logicview_input(&lv, &w, LV_KEY_DOWN, 0, 0);
+    logicview_input(&lv, &w, LV_KEY_A, 0, 0);
+    lv_type("1");
+    logicview_input(&lv, &w, LV_KEY_START, 0, 0);
+    logicview_input(&lv, &w, LV_KEY_B, 0, 0);
+    LogicProc *p = world_logic_proc(&w, 30, 30, 0);
+    char text[48];
+    logic_instr_text(p, 2, text, sizeof(text));
+    CHECK(!strcmp(text, "jump 1 always"));
+    logicview_input(&lv, &w, LV_KEY_UP, 0, 0);
+    logicview_input(&lv, &w, LV_KEY_UP, 0, 0);
+    CHECK(lv.sel == 0);
+    logicview_input(&lv, &w, LV_KEY_X, 0, 0);   /* a noop at 1 */
+    logicview_input(&lv, &w, LV_KEY_B, 0, 0);
+    logicview_input(&lv, &w, LV_KEY_B, 0, 0);
+    CHECK(p->count == 4);
+    logic_instr_text(p, 3, text, sizeof(text));
+    CHECK(!strcmp(text, "jump 2 always"));
+    lv.sel = 1;
+    logicview_input(&lv, &w, LV_KEY_Y, 0, 0);   /* deleted again */
+    logic_instr_text(p, 2, text, sizeof(text));
+    CHECK(!strcmp(text, "jump 1 always"));
+    /* back to the start: the message keeps "hola" */
+    lv.sel = 2;
+    logicview_input(&lv, &w, LV_KEY_A, 0, 0);
+    logicview_input(&lv, &w, LV_KEY_DOWN, 0, 0);
+    logicview_input(&lv, &w, LV_KEY_DOWN, 0, 0);
+    logicview_input(&lv, &w, LV_KEY_A, 0, 0);
+    CHECK(lv.mode == LV_KEYBOARD && !strcmp(lv.text, "1"));
+    logicview_input(&lv, &w, LV_KEY_Y, 0, 0);
+    lv_type("0");
+    logicview_input(&lv, &w, LV_KEY_START, 0, 0);
+    logicview_input(&lv, &w, LV_KEY_B, 0, 0);
+    /* the screen */
+    char scr[24][32];
+    uint8_t col[24][32];
+    logicview_draw(&lv, &w, scr, col);
+    CHECK(!strncmp(scr[1] + 4, "print \"hola\"", 12) && !strncmp(scr[2] + 4, "printflush message1", 19));
+    CHECK(logicview_input(&lv, &w, LV_KEY_B, 0, 0) == 0 && !lv.open);
+    run(30);
+    char *m = world_message(&w, 32, 30, 0);
+    CHECK(m && !strcmp(m, "hola"));
+    /* a message's own text */
+    CHECK(logicview_open(&lv, &w, 32, 30) && lv.mode == LV_MESSAGE && !strcmp(lv.text, "hola"));
+    logicview_input(&lv, &w, LV_KEY_Y, 0, 0);
+    lv_type("9");
+    lv_tap(28, 19);                               /* OK */
+    CHECK(!lv.open && !strcmp(world_message(&w, 32, 30, 0), "hol9"));
+}
+
 static void test_logic(void) {
     printf("logica: procesador, memoria, mensaje, interruptor y pantalla\n");
     flat_world();
@@ -2756,6 +2848,7 @@ int main(void) {
     test_naval();
     test_payload_and_pads();
     test_logic();
+    test_logicview();
     test_save_load();
     if (failures) { printf("%d comprobaciones fallidas\n", failures); return 1; }
     printf("todas las pruebas pasaron\n");

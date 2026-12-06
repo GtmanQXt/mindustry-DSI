@@ -79,6 +79,9 @@ static const GenericBlock generic_blocks[] = {
     GEN(EXPONENTIAL_RECONSTRUCTOR), GEN(TETRATIVE_RECONSTRUCTOR), GEN(NAVAL_FACTORY),
     GEN(PAYLOAD_CONVEYOR), GEN(PAYLOAD_ROUTER), GEN(ADVANCED_LAUNCH_PAD), GEN(LANDING_PAD),
     GEN(INTERPLANETARY_ACCELERATOR),
+    GEN(MESSAGE), GEN(SWITCH), GEN(MICRO_PROCESSOR), GEN(LOGIC_PROCESSOR), GEN(HYPER_PROCESSOR),
+    GEN(MEMORY_CELL), GEN(MEMORY_BANK), GEN(LOGIC_DISPLAY), GEN(LARGE_LOGIC_DISPLAY), GEN(TILE_LOGIC_DISPLAY),
+    GEN(ILLUMINATOR),
 };
 #undef GEN
 
@@ -281,7 +284,7 @@ static void build_toolbar(uint8_t *out) {
     uint8_t gray = nearest(22, 22, 23), accent = nearest(31, 26, 15), black = gfx_black();
     static const uint8_t cat_icon[CAT_COUNT] = {
         SPR_UI_TURRET, SPR_UI_PRODUCTION, SPR_UI_DISTRIBUTION, SPR_UI_LIQUID, SPR_UI_POWER, SPR_UI_DEFENSE,
-        SPR_UI_CRAFTING, SPR_UI_UNITS, SPR_UI_EFFECT
+        SPR_UI_CRAFTING, SPR_UI_UNITS, SPR_UI_EFFECT, SPR_UI_LOGIC
     };
     for (int cat = 0; cat < CAT_COUNT; cat++)
         for (int sel = 0; sel < 2; sel++)
@@ -850,6 +853,9 @@ static void building_light(World *w, const Tile *o, int ox, int oy) {
             break;
         case BLOCK_THERMAL_GENERATOR:
             add_light(cx, cy, WU(40 * size), 102); break;
+        case BLOCK_ILLUMINATOR:   /* LightBlock: radius 140, its colour's alpha */
+            if (world_illuminator_lit(w, ox, oy)) add_light(cx, cy, WU(140), 204);
+            break;
         case BLOCK_THORIUM_REACTOR:
             if (o->progress > 0) add_light(cx, cy, WU(90), 154);
             break;
@@ -1067,6 +1073,8 @@ static int generic_variant(World *w, const Tile *t, int x, int y) {
             return o->rot & 3;
         /* the pod sits on the pad, except while it flies off */
         case BLOCK_ADVANCED_LAUNCH_PAD: return !o->slot_item[2];
+        case BLOCK_SWITCH: return o->aux != 0;
+        case BLOCK_ILLUMINATOR: return world_illuminator_lit(w, ox, oy);
         default: return 0;
     }
 }
@@ -1369,4 +1377,24 @@ void gfx_build_line(uint8_t out[GFX_TILE_BYTES], int gray, int lit) {
 void gfx_build_item_on_black(uint8_t out[GFX_TILE_BYTES], ItemId item) {
     const uint8_t *src = gfx_item_sprite(item);
     for (int p = 0; p < GFX_TILE_BYTES; p++) out[p] = src[p] ? src[p] : gfx_black();
+}
+
+void gfx_display_tile(const uint8_t *tiles, int g, const uint8_t *px, int res, int inset,
+                      int part_x, int part_y, uint8_t *out) {
+    static uint8_t lut[256];
+    static int lut_ready;
+    if (!lut_ready) {
+        for (int c = 0; c < 256; c++)
+            lut[c] = nearest((c >> 5) * 31 / 7, ((c >> 2) & 7) * 31 / 7, (c & 3) * 31 / 3);
+        lut_ready = 1;
+    }
+    memcpy(out, tiles + GFX_ID(g) * GFX_BYTES, GFX_BYTES);
+    int inner = res - 2 * inset;
+    if (inner <= 0) return;
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 16; x++) {
+            int X = part_x * 16 + x - inset, Y = part_y * 16 + y - inset;
+            if (X < 0 || Y < 0 || X >= inner || Y >= inner) continue;
+            *gfx_px(out, 0, x, y) = lut[px[(Y * res / inner) * res + X * res / inner]];
+        }
 }

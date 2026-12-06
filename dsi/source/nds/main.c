@@ -30,6 +30,7 @@
 #include "font.h"
 #include "techview.h"
 #include "hud.h"
+#include "logicview.h"
 
 #define SCREEN_W 256
 #define SCREEN_H 192
@@ -77,9 +78,15 @@ static u16 *map_sub, *map_over, *sub_tiles;
 /* node icons (4 tiles each): the first ones in the minimap's tiles (the
  * minimap is not drawn while the tree is open), the rest after the items */
 #define SUB_MINI_NODES   (MINI_CELLS * MINI_CELLS / 4)
+/* the next ones in the toolbar's icon slots (not drawn either while the
+ * tree is open: draw_game recopies them), the rest after the items */
+#define SUB_SLOT_NODES   GFX_ICON_SLOTS
+#define SUB_SLOT_TILE0   ((GFX_ICON_SLOT - GFX_STRIP) * 4)
 #define SUB_NODE_TILE1   (SUB_ITEM_TILE0 + ITEM_COUNT)
-#define SUB_NODE_TILE(i) ((i) < SUB_MINI_NODES ? SUB_MINI_TILE0 + (i) * 4 : SUB_NODE_TILE1 + ((i) - SUB_MINI_NODES) * 4)
-#define SUB_LINE_TILE0   (SUB_NODE_TILE1 + (TECH_NODE_COUNT - SUB_MINI_NODES) * 4)
+#define SUB_NODE_TILE(i) ((i) < SUB_MINI_NODES ? SUB_MINI_TILE0 + (i) * 4 \
+                          : (i) < SUB_MINI_NODES + SUB_SLOT_NODES ? SUB_SLOT_TILE0 + ((i) - SUB_MINI_NODES) * 4 \
+                          : SUB_NODE_TILE1 + ((i) - SUB_MINI_NODES - SUB_SLOT_NODES) * 4)
+#define SUB_LINE_TILE0   (SUB_NODE_TILE1 + (TECH_NODE_COUNT - SUB_MINI_NODES - SUB_SLOT_NODES) * 4)
 #define SUB_BLACK        SUB_FRAME(FRAME_GRAY, 4)       /* inside of a frame */
 #define SUB_LINE_TILES   64
 _Static_assert(SUB_LINE_TILE0 + SUB_LINE_TILES <= 1024, "bottom screen tiles do not fit");
@@ -125,7 +132,8 @@ static int storage_ok;            /* the SD/flashcard could be mounted */
 static int saved_wave = -1;       /* wave of the last autosave */
 
 /* What the bottom screen shows. */
-enum { SCREEN_GAME, SCREEN_TECH, SCREEN_PAUSE, SCREEN_TITLE, SCREEN_OPTIONS, SCREEN_ABOUT, SCREEN_SECTORS };
+enum { SCREEN_GAME, SCREEN_TECH, SCREEN_PAUSE, SCREEN_TITLE, SCREEN_OPTIONS, SCREEN_ABOUT, SCREEN_SECTORS, SCREEN_LOGIC };
+static LogicView logic_view;   /* the processor / message editor, open over the game */
 
 /* What the program is doing: the title menu (the original's MenuFragment)
  * and its dialogs, or playing. */
@@ -531,6 +539,33 @@ static int wall_gfx(u32 key, int g) {
     return (GFX_BLOCK_SLOT0 + s) | (g & 0xf000);
 }
 
+/* A tile of a logic display with its picture, made into a slot (key bits
+ * 31 and 30; the picture's version in the key, so an old one ages out);
+ * `g` (the bare block) when there is no picture or no free slot. */
+static int display_gfx(int tx, int ty, int g) {
+    const Tile *t = world_tile(&world, tx, ty);
+    if (!t || !block_is_display(t->block)) return g;
+    int ox, oy, res, version;
+    world_origin(&world, tx, ty, &ox, &oy);
+    const uint8_t *px = logic_display_pixels(&world, ox, oy, &res, &version);
+    if (!px) return g;
+    u32 key = 0xC0000000u | (u32)((oy * WORLD_W + ox) & 0xffff) << 14 | (u32)(t->part & 63) << 8 | (u32)(version & 255);
+    int s;
+    for (s = 0; s < GFX_BLOCK_SLOTS && slot_key[s] != key; s++) {}
+    if (s == GFX_BLOCK_SLOTS) {
+        if ((s = slot_take(key)) < 0) return g;
+        static u8 buf[GFX_BYTES] __attribute__((aligned(4)));
+        int size = block_defs[t->block].size;
+        /* LogicDisplay draws its buffer at Draw.scl: displaySize / 4 world
+         * units, the rest of the block a frame */
+        int inset = size * 8 - logic_display_size(t->block) / 4;
+        gfx_display_tile(tiles, g, px, res, inset, t->part % size, t->part / size, buf);
+        vram_copy(bg_tiles + (GFX_BLOCK_SLOT0 + s) * GFX_BYTES / 2, buf, GFX_BYTES);
+    }
+    slot_stamp[s] = frame + 1;
+    return (GFX_BLOCK_SLOT0 + s) | (g & 0xf000);
+}
+
 /* Floor edges (gfx_floor_edge): quarters of floor tiles with a neighbour's
  * border drawn in, made on demand into free tiles of the floor layer: the
  * 40 after the floor set and the 104 of the block set it reaches (gfx
@@ -627,7 +662,9 @@ static void draw_map(void) {
             put_floor(tx, ty, gfx_shade(gfx_floor_at(&world, tx, ty), light[i]));
             int g = gfx_shade(gfx_block_planned(&world, tx, ty, plans[i] - 1), light[i]);
             u32 wall = GFX_ID(g) >= GFX_ROCK && GFX_ID(g) < GFX_DARK ? gfx_wall_shade(&world, tx, ty) : 0;
-            put_gfx(map_block, tx, ty, wall ? wall_gfx(wall, g) : g);
+            if (wall) g = wall_gfx(wall, g);
+            else if (GFX_ID(g) >= GFX_VIRT) g = display_gfx(tx, ty, g);
+            put_gfx(map_block, tx, ty, g);
         }
     fx_draw_decals(cam_x, cam_y);
     bgSetScroll(bg_floor, cam_x, cam_y);
@@ -1041,7 +1078,7 @@ static void update_minimap(void) {
 /* Units and the camera's view over the minimap. */
 static void draw_sub_sprites(void) {
     oamClear(&oamSub, 0, 128);
-    if (paused || tech_open || app_state != ST_GAME) return;
+    if (paused || tech_open || logic_view.open || app_state != ST_GAME) return;
     int id = 0, ox = MINI_COL * 8, oy = MINI_ROW * 8;
     if (select_col >= 0)
         oamSet(&oamSub, id++, select_col * 8, select_row * 8, 0, 0, SpriteSize_16x16, SpriteColorFormat_256Color,
@@ -1181,6 +1218,33 @@ static void block_info(char lines[3][24]) {
         case BLOCK_LANDING_PAD:
             snprintf(lines[1], 24, "%s: %lu",
                      o->aux ? item_defs[o->aux].label : "sin item", o->aux ? (unsigned long)world.imports[o->aux] : 0ul);
+            break;
+        case BLOCK_SWITCH:
+            snprintf(lines[1], 24, "%s (A cambia)", o->aux ? "Encendido" : "Apagado");
+            break;
+        case BLOCK_MESSAGE: {
+            const char *m = world_message(&world, ox, oy, 0);
+            snprintf(lines[1], 24, "%.23s", m && m[0] ? m : "(A escribir)");
+            for (char *c = lines[1]; *c; c++) if (*c == '\n') *c = ' ';
+            break;
+        }
+        case BLOCK_MICRO_PROCESSOR: case BLOCK_LOGIC_PROCESSOR: case BLOCK_HYPER_PROCESSOR: {
+            const LogicProc *lp = world_logic_proc(&world, ox, oy, 0);
+            int32_t links[LOGIC_LINKS];
+            int nl = lp ? logic_links(&world, (LogicProc *)lp, links, LOGIC_LINKS) : 0;
+            if (!lp || !lp->count) snprintf(lines[1], 24, "Vacio (A editar)");
+            else snprintf(lines[1], 24, "%d instr. %d enlaces", lp->count, nl);
+            break;
+        }
+        case BLOCK_MEMORY_CELL: case BLOCK_MEMORY_BANK: {
+            int cap = 0;
+            double *mem = world_memory(&world, ox, oy, 0, &cap);
+            snprintf(lines[1], 24, "%d valores, #0=%g", t->block == BLOCK_MEMORY_BANK ? 512 : 64, mem ? mem[0] : 0.0);
+            (void)cap;
+            break;
+        }
+        case BLOCK_ILLUMINATOR:
+            snprintf(lines[1], 24, "%s", world_illuminator_lit(&world, ox, oy) ? "Encendido" : o->aux ? "Apagado" : "Sin energia");
             break;
         case BLOCK_INTERPLANETARY_ACCELERATOR:
             if (o->aux) snprintf(lines[1], 24, "Listo: sin planetas");
@@ -1508,7 +1572,7 @@ static void draw_game_text(void) {
 static void draw_ui(void) {
     int screen = app_state == ST_TITLE ? SCREEN_TITLE : app_state == ST_OPTIONS ? SCREEN_OPTIONS
                : app_state == ST_ABOUT ? SCREEN_ABOUT : app_state == ST_SECTORS ? SCREEN_SECTORS
-               : paused ? SCREEN_PAUSE : tech_open ? SCREEN_TECH : SCREEN_GAME;
+               : paused ? SCREEN_PAUSE : tech_open ? SCREEN_TECH : logic_view.open ? SCREEN_LOGIC : SCREEN_GAME;
     if (screen != shown_screen) {
         consoleClear();
         tx_reset_shown();
@@ -1522,6 +1586,10 @@ static void draw_ui(void) {
     else if (screen == SCREEN_SECTORS) draw_sectors();
     else if (screen == SCREEN_PAUSE) draw_pause();
     else if (screen == SCREEN_TECH) draw_tech();
+    else if (screen == SCREEN_LOGIC) {
+        logicview_draw(&logic_view, &world, tx_text, tx_color);
+        tx_flush();
+    }
     else draw_game_text();
     ui_dirty = 0;
 }
@@ -1546,6 +1614,19 @@ static void try_place(int x, int y, int dragging) {
         world_configure(&world, x, y, sorter_filter);
         message = b == BLOCK_UNLOADER ? "Descargador configurado"
                 : b == BLOCK_LANDING_PAD ? "Plataforma configurada" : "Clasificador configurado";
+        ui_dirty = 1;
+        return;
+    }
+    if (!dragging && t && t->block == BLOCK_SWITCH) {
+        /* A on a switch: flip it, like tapping it on PC */
+        message = world_switch_toggle(&world, x, y) ? "Interruptor encendido" : "Interruptor apagado";
+        ui_dirty = 1;
+        return;
+    }
+    if (!dragging && t && (t->block == BLOCK_MESSAGE || block_is_processor(t->block))) {
+        /* A on a processor or a message: its editor (the game waits) */
+        if (!logicview_open(&logic_view, &world, x, y))
+            message = t->block == BLOCK_MESSAGE ? "Sin sitio para mas mensajes" : "Sin sitio para mas procesadores";
         ui_dirty = 1;
         return;
     }
@@ -1690,7 +1771,7 @@ static void open_tech(void) {
         tech_scroll_y = tech_target_y = (gy - 16) * 8;
     }
     tech_open = 1;
-    memset(icon_shown, 0, sizeof(icon_shown));   /* the minimap's tiles hold other things */
+    memset(icon_shown, 0, sizeof(icon_shown));   /* the minimap's and icon slots' tiles hold other things */
     tech_touch = tech_drag = 0;
     tech_refresh();
     tech_clamp(&tech_target_x, &tech_target_y);
@@ -1846,6 +1927,7 @@ static void new_game(void) {
     seed = seed * 1664525u + 1013904223u;   /* a different map each time */
     world_generate(&world, seed);
     fx_clear();
+    logic_reset_runtime(&world);
     saved_wave = world.wave;   /* the old save stays until the first autosave */
     center_cursor();
     message = "Nueva partida";
@@ -1882,6 +1964,7 @@ static SaveResult load_game(void) {
     if (r == SAVE_OK) {
         campaign_apply(&campaign, &world);
         fx_clear();
+        logic_reset_runtime(&world);
         saved_wave = world.wave;
         center_cursor();
         /* belts and drills show their new frame at once */
@@ -1934,7 +2017,7 @@ static int save_settings(void) {
 /* The world goes on the touch screen only while playing with that
  * option on; menus always use the touch screen. */
 static int screens_swapped(void) {
-    return app_state == ST_GAME && opt.swap_screens && !paused && !tech_open;
+    return app_state == ST_GAME && opt.swap_screens && !paused && !tech_open && !logic_view.open;
 }
 
 static void apply_screens(void) {
@@ -2385,6 +2468,7 @@ static void play_sector(int s) {
         if (r != SAVE_OK || world.sector.id != s + 1 || world.game_over) {
             sector_start(&world, &campaign, (SectorId)s);
             fx_clear();
+            logic_reset_runtime(&world);
             saved_wave = world.wave;
             center_cursor();
             message = sector_defs[s].label;
@@ -2420,6 +2504,35 @@ static void sectors_input(u32 down, u32 rep) {
     fx_ui_sound(FX_SOUND_BUTTON);
     ui_dirty = 1;
     play_sector(choose);
+}
+
+/* The processor / message editor (logicview.c): the buttons, D-pad with
+ * repeat, and the touched text cell. The game waits while it is open. */
+static void logic_input(u32 down, u32 rep) {
+    int keys = 0;
+    if (down & KEY_A) keys |= LV_KEY_A;
+    if (down & KEY_B) keys |= LV_KEY_B;
+    if (down & KEY_X) keys |= LV_KEY_X;
+    if (rep & KEY_Y) keys |= LV_KEY_Y;
+    if (down & KEY_L) keys |= LV_KEY_L;
+    if (down & KEY_R) keys |= LV_KEY_R;
+    if (down & KEY_START) keys |= LV_KEY_START;
+    if (rep & KEY_UP) keys |= LV_KEY_UP;
+    if (rep & KEY_DOWN) keys |= LV_KEY_DOWN;
+    if (rep & KEY_LEFT) keys |= LV_KEY_LEFT;
+    if (rep & KEY_RIGHT) keys |= LV_KEY_RIGHT;
+    int col = 0, row = 0;
+    if (down & KEY_TOUCH) {
+        touchPosition touch;
+        touchRead(&touch);
+        keys |= LV_KEY_TOUCH;
+        col = touch.px / 8;
+        row = touch.py / 8;
+    }
+    if (!keys) return;
+    if (keys & ~(LV_KEY_UP | LV_KEY_DOWN | LV_KEY_LEFT | LV_KEY_RIGHT)) fx_ui_sound(FX_SOUND_BUTTON);
+    if (!logicview_input(&logic_view, &world, keys, col, row)) message = "Editor cerrado";
+    ui_dirty = 1;
 }
 
 /* returns 0 to quit */
@@ -2658,6 +2771,7 @@ static int handle_input(void) {
     }
     if (paused) return pause_input(down, rep);
     if (tech_open) { tech_input(down, held, rep); return 1; }
+    if (logic_view.open) { logic_input(down, rep); return 1; }
     if (down & KEY_START) {
         paused = 1;
         pause_sel = PAUSE_RESUME;
@@ -2672,6 +2786,7 @@ static int handle_input(void) {
             store_campaign();
             sector_start(&world, &campaign, (SectorId)s);
             fx_clear();
+            logic_reset_runtime(&world);
             saved_wave = world.wave;
             center_cursor();
             message = "Sector reiniciado";
@@ -2756,6 +2871,7 @@ int main(int argc, char *argv[]) {
     has_game = loaded == SAVE_OK;
     if (!has_game) {
         world_generate(&world, seed);
+        logic_reset_runtime(&world);
         saved_wave = world.wave;
         center_cursor();
     }
@@ -2792,7 +2908,7 @@ int main(int argc, char *argv[]) {
 
         if (!handle_input()) break;
         if (app_state == ST_SECTORS) planet_update(keysHeld(), keysDown());
-        if (app_state == ST_GAME && !paused && !sim_paused && !tech_open) {
+        if (app_state == ST_GAME && !paused && !sim_paused && !tech_open && !logic_view.open) {
             /* the ship follows the cursor and mines the ore under it; with
              * the game on the touch screen it goes where the stylus sends it */
             if (!screens_swapped() || ship_x < 0) { ship_x = cur_x; ship_y = cur_y; }

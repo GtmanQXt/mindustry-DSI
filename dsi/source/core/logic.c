@@ -282,18 +282,22 @@ const uint8_t *logic_display_pixels(const World *w, int x, int y, int *res, int 
     return d->px;
 }
 
-void logic_reset_runtime(void) {
+static uint8_t draw_count[LOGIC_PROCS];
+
+void logic_reset_runtime(World *w) {
     for (int i = 0; i < LOGIC_DISPLAYS; i++) {
         free(displays[i].px);
         displays[i].px = 0;
         displays[i].tile = -1;
     }
+    memset(draw_count, 0, sizeof(draw_count));
+    if (w)
+        for (int i = 0; i < LOGIC_PROCS; i++) w->logic.procs[i].links_gen = 0;   /* links found again */
 }
 
 /* draw commands waiting for drawflush, per processor slot */
 typedef struct { uint8_t type, color, stroke, pad; int16_t a[6]; } DrawCmd;
 static DrawCmd draw_queue[LOGIC_PROCS][LOGIC_DRAW];
-static uint8_t draw_count[LOGIC_PROCS];
 static uint8_t draw_color[LOGIC_PROCS] = { [0 ... LOGIC_PROCS - 1] = 0xff }, draw_stroke[LOGIC_PROCS];
 
 static uint8_t rgb332(int r, int g, int b) {
@@ -944,4 +948,6 @@ void logic_instr_text(const LogicProc *p, int i, char *out, int size) {
         const char *nm = in->a[a] ? p->names[in->a[a] - 1] : "_";
         if (len < size) len += snprintf(out + len, (size_t)(size - len), " %s", nm);
     }
+    if (in->op == LOP_JUMP && n == 1 && subs && in->sub < nsub && len < size)   /* jump 3 always */
+        snprintf(out + len, (size_t)(size - len), " %s", subs[in->sub]);
 }

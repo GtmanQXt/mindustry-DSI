@@ -36,6 +36,8 @@ original, que usamos como base y referencia.
 
 ![El nivel 5: el reconstructor tetrativo, un oct con su campo de fuerza, un reign, un corvus disparando su láser y un toxopid y un eclipse enemigos](docs/preview_tier5.png)
 
+![La lógica: un microprocesador dibuja un hexágono que gira en la pantalla lógica y un triángulo con un cuadrado en la grande; alrededor, el interruptor, el mensaje, la celda y el banco de memoria, el iluminador, el procesador lógico, el hiperprocesador y la pantalla de tile](docs/preview_logic.png)
+
 ![La campaña: el planeta Serpulo arriba, girado hacia Frozen Forest (anillo amarillo, con su icono y su nombre), y la lista de sectores abajo, con Ground Zero capturado; a la derecha, los cuatro mapas convertidos (Ground Zero, Frozen Forest, The Craters y Biomass Facility) como los muestra el minimapa](docs/preview_campaign.png)
 
 ![El planeta con tres zooms: de lejos, con las nubes y las luces rojas de las bases enemigas en el lado de noche; más cerca, girado hacia Biomass Facility; y de cerca, hacia The Craters, con los iconos de los sectores y el resto en sombra](docs/preview_planet.png)
@@ -173,7 +175,6 @@ Lo que ya funciona:
   - **Muros de chatarra** (1x1, 2x2, 3x3 y 4x4; 240 de vida por casilla, 6 de chatarra por casilla),
     con el dibujo elegido por posición entre las variantes del original; se construyen más deprisa
     que los demás muros (`buildCostMultiplier` 4).
-  - El **iluminador** todavía no está (el original solo lo deja construir donde hay oscuridad).
   - **Reconstructor exponencial** (7x7; fase 10): mejora unidades de nivel 3 al 4 en 90 s con
     silicio 850, titanio 750 y plastanio 650, 13 de energía por tick y 1 de criofluido por tick (sin
     criofluido se para). Zenith → antumbra, spiroct → arkyid, fortress → scepter, mega → quad y
@@ -228,7 +229,22 @@ Lo que ya funciona:
     - **Acelerador interplanetario** (7x7): recoge los materiales de un núcleo (cobre y plomo 8000,
       silicio 5000, torio 4000) y se carga con 10 de energía. Como este port solo tiene Serpulo,
       al terminar muestra «Listo: sin planetas».
-  - Falta (próxima fase): la lógica.
+  - **Lógica** (fase 14), como `LogicBlock`, `LExecutor`, `MemoryBlock`, `MessageBlock`, `SwitchBlock`,
+    `LogicDisplay` y `LightBlock`:
+    - **Microprocesador**, **procesador lógico** y **hiperprocesador** (2, 8 y 25 instrucciones por
+      tick; el hiper gasta criofluido). Ejecutan mlog con las instrucciones `set`, `op` (38
+      operaciones), `jump`, `end`, `stop`, `wait`, `read`, `write`, `print`, `printflush`, `draw`,
+      `drawflush`, `getlink`, `control` (enabled, config, color), `sensor` y `packcolor`, y las
+      variables `@counter`, `@time`, `@tick`, `@ipt`, `@links`, `@this`, `@thisx`, `@thisy`, `@pi`…
+    - **Celda de memoria** (64 valores) y **banco de memoria** (512), **mensaje**, **interruptor**
+      (A lo enciende o apaga), **pantalla lógica**, **pantalla lógica grande**, **pantalla de tile** y
+      **iluminador** (con 5 de energía da luz en la oscuridad).
+    - A sobre un procesador o un mensaje abre su **editor táctil** en la pantalla de abajo (el juego
+      espera): la lista de instrucciones (tocar una la elige, tocarla otra vez la edita; Nueva,
+      Borrar, Sube y Baja, o X, Y, L y R), la instrucción y su tipo se eligen de una lista y cada
+      argumento se escribe con el teclado en pantalla (o tocando una de las sugerencias: las
+      variables y enlaces del procesador). Los saltos siguen a su instrucción al insertar, borrar o
+      mover. START acepta, B vuelve.
 - Items: cobre, plomo, arena, carbón, grafito, silicio, titanio, torio, plastanio, tejido de fase,
   pirotita, metavidrio, chatarra (vetas nuevas), esporas, compuesto explosivo y aleación sobrecargada.
   Cadenas de producción: carbón → prensa → grafito, carbón + arena + energía → silicio,
@@ -443,6 +459,8 @@ Lo que ya funciona:
 | A sobre una puerta | Abrirla o cerrarla |
 | A sobre un impulsor de masa (con el impulsor elegido) | Elegirlo; A sobre otro los enlaza (sobre el mismo enlace, lo quita) |
 | A sobre una fábrica de unidades | Cambiar la unidad que fabrica (el panel muestra cuál y cuánto le falta) |
+| A sobre un interruptor | Encenderlo o apagarlo |
+| A sobre un procesador o un mensaje | Abrir el editor (tocar o cruceta + A; X nueva, Y borrar, L/R mover; en el teclado Y borra, X mayúsculas, START acepta; B vuelve) |
 | A (tras perder) | Nueva partida en otro mapa (en la campaña, reintentar el sector) |
 | Campaña (menú de inicio) | Cruceta + A, o tocar un sector: jugarlo o seguirlo; L/R giran el planeta; X/Y acercan y alejan; B vuelve |
 | START | Pausa: rama de tecnología, llamar la oleada ahora, guardar, cargar, opciones, salir al menú |
@@ -485,12 +503,14 @@ dsi/
     sector.[ch]         campaña: sectores, captura, investigación común <- SectorPresets, SerpuloTechTree
     sector_maps.c       GENERADO: los mapas y reglas de los sectores
     techtree.[ch]       posición de cada nodo del árbol  <- ResearchDialog.treeLayout, BranchTreeLayout
+    logic.[ch]          procesadores (mlog), memoria, mensajes y pantallas <- LExecutor, LogicBlock, LogicDisplay
     trig.[ch]           seno/coseno/atan2 con enteros (la DSi no tiene FPU)
   source/nds/           capa específica de la DS
     gfx.[ch]            organización de los tiles en VRAM, animaciones y qué sprite va en cada casilla
     sprites.[ch]        GENERADO: paleta y píxeles de los sprites originales convertidos
     font.[ch]           GENERADO: la tipografía del juego en celdas de 8x8
     techview.[ch]       pantalla de la rama de tecnología: líneas, nodos, cuadro de información
+    logicview.[ch]      editor táctil de procesadores y mensajes <- LogicDialog, MessageBlock
     planetview.[ch]     el planeta Serpulo de la pantalla de sectores <- PlanetDialog, PlanetRenderer
     planet_data.c       GENERADO: paleta, colores, relieve, luces, sectores, iconos y textura del planeta
     fx.[ch]             explosiones, chispas, destellos, escombros y sonidos a partir de los eventos del mundo
@@ -649,14 +669,21 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
   no retrocede al disparar, guarda en cola a 2 impulsores que esperan para dispararle (los demás
   esperan su turno) y, si el proyectil choca con una unidad, no hay explosión según su carga.
 - Los sprites se ven a la mitad de resolución (16 px por casilla) y con una paleta de 256 colores.
+- Lógica: los enlaces son automáticos (todos los bloques lógicos al alcance, el más cercano primero,
+  con los nombres `message1`, `display1`, `switch1`…), no se eligen tocando. Hasta 24 procesadores
+  por mapa con 64 instrucciones y 48 nombres (de 19 letras como mucho) cada uno, 16 mensajes y 32
+  celdas (un banco ocupa 8). No hay instrucciones de unidades ni de mundo (`ubind`, `ucontrol`,
+  `radar`, `lookup`…). Las pantallas se ven a 16 px por casilla en 256 colores, no se guardan
+  (como en el original) y se dibujan hasta 16 a la vez; la pantalla de tile no se une con sus
+  vecinas. El iluminador da luz blanca. El juego se para mientras el editor está abierto.
 
 ## Próximos pasos
 
 1. Probar la ROM en hardware real (DSi con TWiLight Menu++) y en melonDS.
 2. Probar en hardware las paletas extendidas de sprites (colores de equipo y parpadeo).
 3. Más sectores de la campaña (Ruinous Shores, Windswept Islands, Stained Mountains…).
-4. La lógica (procesadores, memoria, pantallas, mensaje, interruptor, iluminador).
-5. El resto de unidades navales (reconstructores).
+4. El resto de unidades navales (reconstructores).
+5. Instrucciones de unidades para los procesadores.
 6. Música.
 
 ## Licencia y créditos

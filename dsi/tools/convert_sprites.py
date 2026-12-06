@@ -184,6 +184,19 @@ GENERIC = [
     ("ADVANCED_LAUNCH_PAD", 4, [["advanced-launch-pad"], ["advanced-launch-pad", "advanced-launch-pad-pod"]]),
     ("LANDING_PAD", 4, [["landing-pad"]]),
     ("INTERPLANETARY_ACCELERATOR", 7, [["interplanetary-accelerator"]]),
+    # logic blocks: SwitchBlock (variant = on), the illuminator's top while
+    # lit (variant = lit; its colour is the light's), the rest one picture
+    ("MESSAGE", 1, [["message"]]),
+    ("SWITCH", 1, [["switch"], ["switch-on"]]),
+    ("MICRO_PROCESSOR", 1, [["micro-processor"]]),
+    ("LOGIC_PROCESSOR", 2, [["logic-processor"]]),
+    ("HYPER_PROCESSOR", 3, [["hyper-processor"]]),
+    ("MEMORY_CELL", 1, [["memory-cell"]]),
+    ("MEMORY_BANK", 2, [["memory-bank"]]),
+    ("LOGIC_DISPLAY", 3, [["logic-display"]]),
+    ("LARGE_LOGIC_DISPLAY", 6, [["large-logic-display"]]),
+    ("TILE_LOGIC_DISPLAY", 1, [["tile-logic-display"]]),
+    ("ILLUMINATOR", 1, [["illuminator"], ["illuminator", "illuminator-top"]]),
 ]
 DRIVER_ANGLES = 16
 # Drills (sprite, size, item region): the item region is drawn in the marker

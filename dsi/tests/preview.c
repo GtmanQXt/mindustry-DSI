@@ -18,6 +18,7 @@
 #include "sector.h"
 #include "planetview.h"
 #include "hud.h"
+#include "logicview.h"
 
 #define VIEW_W (24 * 16)
 #define VIEW_H (18 * 16)
@@ -183,9 +184,27 @@ static void render(int ox, int oy, const char *path) {
             if (!g) continue;
             g = gfx_shade(g, light[ty * (VIEW_W / 16) + tx]);
             uint32_t wkey = gfx_wall_shade(&w, ox / 16 + tx, oy / 16 + ty);
-            if (wkey) {
+            uint8_t pic[GFX_BYTES];
+            const uint8_t *dpx = 0;
+            int dres = 0;
+            Tile *dt = world_tile(&w, ox / 16 + tx, oy / 16 + ty);
+            if (!wkey && dt && block_is_display(dt->block)) {
+                int dx, dy;
+                world_origin(&w, ox / 16 + tx, oy / 16 + ty, &dx, &dy);
+                dpx = logic_display_pixels(&w, dx, dy, &dres, 0);
+            }
+            if (dpx) {
+                /* a logic display's picture, as main.c puts it in a slot */
+                int size = block_defs[dt->block].size;
+                gfx_display_tile(tiles, g, dpx, dres, size * 8 - logic_display_size(dt->block) / 4,
+                                 dt->part % size, dt->part / size, pic);
+                for (int y = 0; y < 16; y++)
+                    for (int x = 0; x < 16; x++) {
+                        uint8_t c = pic[((y / 8) * 2 + x / 8) * 64 + (y % 8) * 8 + x % 8];
+                        if (c) fb[ty * 16 + y][tx * 16 + x] = c;
+                    }
+            } else if (wkey) {
                 /* the smooth darkness of walls, as main.c puts it in a slot */
-                uint8_t pic[GFX_BYTES];
                 gfx_wall_shade_tile(tiles, wkey, pic);
                 for (int y = 0; y < 16; y++)
                     for (int x = 0; x < 16; x++) {
@@ -1185,6 +1204,91 @@ static void payload_scene(void) {
     render(0, 0, "preview_payload.ppm");
 }
 
+/* Logic (docs/preview_logic.png): a processor drawing on a display and a
+ * large display, with a switch, a message, memory and an illuminator; and
+ * the editor's screens as text (preview_logic_*.txt). */
+static void logic_line(LogicProc *p, int op, int sub, const char *a0, const char *a1, const char *a2,
+                       const char *a3, const char *a4) {
+    const char *a[6] = { a0, a1, a2, a3, a4, 0 };
+    LogicInstr *in = &p->code[p->count++];
+    in->op = (uint8_t)op;
+    in->sub = (uint8_t)sub;
+    for (int i = 0; i < 6; i++) in->a[i] = (uint8_t)(a[i] ? logic_name(p, a[i]) : 0);
+}
+
+static void logic_text(const char *path, LogicView *v) {
+    char text[24][32];
+    uint8_t color[24][32];
+    logicview_draw(v, &w, text, color);
+    FILE *f = fopen(path, "w");
+    if (!f) return;
+    for (int r = 0; r < 24; r++) fprintf(f, "%.32s\n", text[r]);
+    fclose(f);
+}
+
+static void logic_scene(void) {
+    memset(&w, 0, sizeof(w));
+    for (int y = 0; y < WORLD_H; y++)
+        for (int x = 0; x < WORLD_W; x++)
+            world_tile(&w, x, y)->floor = (uint8_t)((x * 5 + y * 3) % 13 == 0 ? FLOOR_DARKSAND : FLOOR_STONE);
+    w.core_x = 40; w.core_y = 40;
+    w.wave_timer = 1 << 30;
+    w.mine_x = w.mine_y = -1;
+    w.respawn_timer = 0xffff;
+    for (int i = 0; i < ITEM_COUNT; i++) w.core_items[i] = 30000;
+    logic_reset_runtime(&w);
+    world_place(&w, BLOCK_MICRO_PROCESSOR, 4, 5, 0);
+    world_place(&w, BLOCK_LOGIC_DISPLAY, 0, 4, 0);
+    world_place(&w, BLOCK_LARGE_LOGIC_DISPLAY, 8, 0, 0);
+    world_place(&w, BLOCK_SWITCH, 4, 3, 0);
+    world_place(&w, BLOCK_MESSAGE, 5, 5, 0);
+    world_place(&w, BLOCK_MEMORY_CELL, 4, 6, 0);
+    world_place(&w, BLOCK_MEMORY_BANK, 5, 6, 0);
+    world_place(&w, BLOCK_LOGIC_PROCESSOR, 0, 0, 0);
+    world_place(&w, BLOCK_HYPER_PROCESSOR, 3, 0, 0);
+    world_place(&w, BLOCK_TILE_LOGIC_DISPLAY, 13, 9, 0);
+    world_place(&w, BLOCK_ILLUMINATOR, 6, 5, 0);
+    for (int i = 0; i < 400; i++) world_update(&w);   /* built */
+    world_switch_toggle(&w, 4, 3);
+    LogicProc *p = world_logic_proc(&w, 4, 5, 1);
+    logic_line(p, LOP_DRAW, LDRAW_CLEAR, "20", "30", "60", 0, 0);
+    logic_line(p, LOP_DRAW, LDRAW_COLOR, "255", "200", "0", "255", 0);
+    logic_line(p, LOP_DRAW, LDRAW_POLY, "40", "40", "6", "28", "@time");
+    logic_line(p, LOP_DRAW, LDRAW_COLOR, "0", "220", "255", "255", 0);
+    logic_line(p, LOP_DRAW, LDRAW_LINE_RECT, "6", "6", "68", "68", 0);
+    logic_line(p, LOP_DRAWFLUSH, 0, "display1", 0, 0, 0, 0);
+    logic_line(p, LOP_DRAW, LDRAW_CLEAR, "0", "0", "0", 0, 0);
+    logic_line(p, LOP_DRAW, LDRAW_COLOR, "255", "60", "60", "255", 0);
+    logic_line(p, LOP_DRAW, LDRAW_TRIANGLE, "20", "20", "156", "20", "88");
+    p->code[p->count - 1].a[5] = (uint8_t)logic_name(p, "150");
+    logic_line(p, LOP_DRAW, LDRAW_COLOR, "80", "255", "120", "255", 0);
+    logic_line(p, LOP_DRAW, LDRAW_RECT, "70", "40", "36", "36", 0);
+    logic_line(p, LOP_DRAWFLUSH, 0, "display2", 0, 0, 0, 0);
+    logic_line(p, LOP_PRINT, 0, "\"Hola DSi\"", 0, 0, 0, 0);
+    logic_line(p, LOP_PRINTFLUSH, 0, "message1", 0, 0, 0, 0);
+    logic_line(p, LOP_SENSOR, 0, "on", "switch1", "@enabled", 0, 0);
+    logic_line(p, LOP_JUMP, LCOND_EQUAL, "0", "on", "false", 0, 0);
+    logic_line(p, LOP_END, 0, 0, 0, 0, 0, 0);
+    logic_code_changed(&w, p);
+    for (int i = 0; i < 120; i++) world_update(&w);
+    memset(pbeam, 0, sizeof(pbeam));
+    memset(pfx, 0, sizeof(pfx));
+    nrubble = 0;
+    render(0, 0, "preview_logic.ppm");
+    LogicView v;
+    logicview_open(&v, &w, 4, 5);
+    v.sel = 2;
+    logic_text("preview_logic_list.txt", &v);
+    logicview_input(&v, &w, LV_KEY_A, 0, 0);
+    logic_text("preview_logic_instr.txt", &v);
+    logicview_input(&v, &w, LV_KEY_A, 0, 0);
+    logic_text("preview_logic_pick.txt", &v);
+    logicview_input(&v, &w, LV_KEY_B, 0, 0);
+    for (int k = 0; k < 6; k++) logicview_input(&v, &w, LV_KEY_DOWN, 0, 0);
+    logicview_input(&v, &w, LV_KEY_A, 0, 0);
+    logic_text("preview_logic_keyboard.txt", &v);
+}
+
 /* The 4x4 turrets (docs/preview_turrets4.png): Spectre, Meltdown (cooled
  * with water) and Foreshadow on a field of generators, against a wave of
  * big units; drawn just after the Foreshadow fires. */
@@ -1927,6 +2031,7 @@ int main(int argc, char **argv) {
     liquids_scene();
     units_scene();
     payload_scene();
+    logic_scene();
     turrets4_scene();
     serpulo2_scene();
     construct_scene();

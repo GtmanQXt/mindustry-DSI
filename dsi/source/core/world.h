@@ -557,8 +557,9 @@ int logic_links(World *w, LogicProc *p, int32_t *tiles, int max);
 /* a display's picture (res x res, RGB332, rows down) and a number that
  * changes with each drawflush; NULL before the first one */
 const uint8_t *logic_display_pixels(const World *w, int x, int y, int *res, int *version);
-/* forget the pictures (a new map) */
-void logic_reset_runtime(void);
+/* forget the pictures and the processors' drawing and links: after
+ * loading or making a map (w may be NULL) */
+void logic_reset_runtime(World *w);
 
 /* Player: fly the ship towards a tile; it mines that tile when it is copper
  * or lead ore with nothing built on it (like tapping ore on mobile). It

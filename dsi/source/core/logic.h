@@ -14,7 +14,7 @@
 #define LOGIC_PROCS 24        /* processors on a map */
 #define LOGIC_CODE 64         /* instructions of a processor */
 #define LOGIC_NAMES 48        /* names (variables, numbers, links...) of a processor */
-#define LOGIC_NAME_LEN 12     /* with the final zero */
+#define LOGIC_NAME_LEN 20     /* with the final zero (strings too) */
 #define LOGIC_PRINT 120       /* text of print before printflush */
 #define LOGIC_MEM_SLOTS 32    /* memory: a cell takes a slot, a bank 8 */
 #define LOGIC_MEM_SLOT 64
