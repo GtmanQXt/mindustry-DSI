@@ -356,9 +356,10 @@ static void video_init(void) {
     bgSetPriority(bg_block, 1);
     bgSetPriority(bg_decal, 2);
     bgSetPriority(bg_floor, 3);
-    /* decals are half see-through over the floor, like the fading rubble */
-    REG_BLDCNT = BLEND_ALPHA | BLEND_SRC_BG2 | BLEND_DST_BG1;
-    REG_BLDALPHA = 9 | (7 << 8);
+    /* the shadows of flying units: semi-transparent black sprites over
+     * the world layers, which keep GFX_SHADOW_KEEP / 16 of their light */
+    REG_BLDCNT = BLEND_ALPHA | BLEND_DST_BG0 | BLEND_DST_BG1 | BLEND_DST_BG2;
+    REG_BLDALPHA = 0 | (GFX_SHADOW_KEEP << 8);
     map_block = bgGetMapPtr(bg_block);
     map_floor = bgGetMapPtr(bg_floor);
 
@@ -791,6 +792,17 @@ static void draw_sprites(void) {
             if (px == 128) put_big(u->type, u->x / 16, u->y / 16, u->angle, 1, pal);
             else put_rotated_pal(vram_unit[u->type], px, u->x / 16, u->y / 16, u->angle, 1, pal);
         }
+    /* under them all, the flying units' shadows */
+    int first_shadow = sprite_id;
+    for (int i = 0; i < MAX_UNITS; i++) {
+        Unit *u = &world.units[i];
+        if (!u->alive || !unit_defs[u->type].flying) continue;
+        int px, x = u->x / 16 + GFX_SHADOW_DX, y = u->y / 16 + GFX_SHADOW_DY;
+        gfx_unit_sprite(u->type, &px);
+        if (px == 128) put_big(u->type, x, y, u->angle, 1, GFX_SPR_PAL_SHADOW);
+        else put_rotated_pal(vram_unit[u->type], px, x, y, u->angle, 1, GFX_SPR_PAL_SHADOW);
+    }
+    for (int k = first_shadow; k < sprite_id; k++) oamMain.oamMemory[k].blendMode = OBJMODE_BLENDED;
     int tx0 = cam_x / TILE_PX, ty0 = cam_y / TILE_PX;
     /* turret heads, from the origin tile (2x2 turrets start off screen) */
     for (int ty = ty0 - 2; ty < ty0 + VIEW_TH; ty++)

@@ -261,7 +261,16 @@ const uint8_t *gfx_liquid_small(int liquid);
  * square for bullets. */
 const uint8_t *gfx_unit_sprite(int unit_type, int *size_px);
 /* extended sprite palettes: normal, crux units, the white hit flash */
-enum { GFX_SPR_PAL_NORMAL = 0, GFX_SPR_PAL_CRUX, GFX_SPR_PAL_WHITE, GFX_SPR_PALS };
+enum { GFX_SPR_PAL_NORMAL = 0, GFX_SPR_PAL_CRUX, GFX_SPR_PAL_WHITE, GFX_SPR_PAL_SHADOW, GFX_SPR_PALS };
+/* UnitType.drawShadow: a flying unit's shadow at (shadowTX, shadowTY) =
+ * (-12, -13) world units, in Pal.shadow (black at 0.22): drawn in black
+ * (GFX_SPR_PAL_SHADOW) as semi-transparent sprites, the floor keeping
+ * GFX_SHADOW_KEEP / 16 of its light */
+#define GFX_SHADOW_DX (-24)
+#define GFX_SHADOW_DY 26
+#define GFX_SHADOW_KEEP 12
+/* a palette colour as it looks under a shadow */
+uint8_t gfx_shadow_index(uint8_t c);
 void gfx_sprite_ext_palette(uint16_t *pal, int slot);
 /* a pixel of a unit sprite as a team shows it (for drawing without the
  * extended palettes) */

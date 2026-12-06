@@ -266,7 +266,7 @@ Lo que ya funciona:
   - **Efectos**: explosiones animadas (`Fx.explosion`) al morir unidades, explotar crawlers o caer
     edificios (el núcleo encadena varias), chispas en cada impacto de bala, la unidad dañada parpadea en
     blanco, y los edificios destruidos dejan escombros (`rubble`) en el suelo durante un minuto, en una
-    capa de fondo semitransparente.
+    capa de fondo entre el suelo y los bloques.
   - **Sonido** con maxmod, usando los sonidos originales del juego: disparos de la Duo, de los enemigos y
     de la alpha, explosiones de unidades, crawlers, muros, edificios y núcleo, aviso de oleada, y los
     sonidos de colocar, quitar y pulsar botones. Suenan más bajo lejos de la cámara y a la izquierda o
@@ -524,6 +524,9 @@ iluminada (elegido) según su paleta.
   con un degradado suave por pixel (la oscuridad de cada casilla, mezclada entre las esquinas, con
   tramado), como la oscuridad difuminada de las paredes del original. Esas rocas se dibujan al vuelo en
   los huecos de VRAM de los bloques; si se acaban, se ven oscurecidas por casilla.
+- **Sombras**: las unidades voladoras (como la nave) proyectan su sombra abajo a la izquierda
+  (`UnitType.drawShadow`), como sprites semitransparentes que dejan un 75 % de luz (el original, 78 %).
+  Como la DS tiene una sola mezcla de transparencia, los escombros pasan a ser opacos.
 - **Minerales**: llevan la sombra que el original les añade al cargar (`OreBlock.createIcons`) y se
   dibujan sobre el suelo del mapa (nieve, hielo, musgo...) como en el original: sobre piedra y arena
   van ya pintados en el suelo; sobre los demás se componen al vuelo en la misma caché que los bordes.

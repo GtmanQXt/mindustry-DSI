@@ -884,7 +884,7 @@ static int rock_gfx(World *w, const Tile *t, int x, int y) {
  * corners, darkened through a table of palette colours (with an ordered
  * dither between steps). */
 static int wall_dark(int x, int y) {
-    static const uint8_t by_depth[ROCK_DEPTH_DARK + 1] = { 0, 0, 4, 8, 12, 16 };
+    static const uint8_t by_depth[ROCK_DEPTH_DARK + 1] = { 0, 3, 7, 12, 16, 16 };
     if (x < 0 || y < 0 || x >= WORLD_W || y >= WORLD_H) return 16;
     return by_depth[rock_depth[y * WORLD_W + x]];
 }
@@ -1170,7 +1170,11 @@ void gfx_sprite_ext_palette(uint16_t *pal, int slot) {
         for (int i = 0; i < 4; i++) pal[SPR_PAL_TEAM + i] = crux[i];
     if (slot == GFX_SPR_PAL_WHITE)
         for (int i = 1; i < 256; i++) pal[i] = 0x7fff;
+    if (slot == GFX_SPR_PAL_SHADOW)
+        for (int i = 1; i < 256; i++) pal[i] = 0;
 }
+
+uint8_t gfx_shadow_index(uint8_t c) { return dark_lut((16 - GFX_SHADOW_KEEP) * DARK_STEPS / 16)[c]; }
 
 uint8_t gfx_team_index(uint8_t c, int team) {
     static const uint16_t crux[4] = SPR_TEAM_CRUX_COLORS;

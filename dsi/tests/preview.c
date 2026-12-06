@@ -25,7 +25,7 @@ static World w;
 static uint8_t tiles[GFX_COUNT * GFX_BYTES];
 static uint16_t pal[256];
 static uint8_t fb[VIEW_H][VIEW_W]; /* palette indices */
-static uint8_t dfb[VIEW_H][VIEW_W]; /* decal layer (BG2), blended over the floor */
+static uint8_t dfb[VIEW_H][VIEW_W]; /* decal layer (BG2), over the floor and under the blocks */
 
 /* effects, as fx.c keeps them on the DS */
 typedef struct { int x, y, big, age; } PFx;
@@ -94,7 +94,8 @@ static void blit_affine_team(const uint8_t *data, int n, int angle, int cx, int 
             if (u < 0 || v < 0 || u >= n || v >= n) continue;
             uint8_t c = data[((v / 8) * tiles + u / 8) * 64 + (v % 8) * 8 + u % 8];
             int sx = cx - n / 2 + x, sy = cy - n / 2 + y;
-            if (c && sx >= 0 && sy >= 0 && sx < VIEW_W && sy < VIEW_H) fb[sy][sx] = gfx_team_index(c, team);
+            if (c && sx >= 0 && sy >= 0 && sx < VIEW_W && sy < VIEW_H)
+                fb[sy][sx] = team < 0 ? gfx_shadow_index(fb[sy][sx]) : gfx_team_index(c, team);
         }
 }
 
@@ -114,7 +115,8 @@ static void blit_big_team(const uint8_t *data, int angle, int cx, int cy, int te
                 if (u < 0 || v < 0 || u >= 64 || v >= 64) continue;
                 uint8_t c = quarter[((v / 8) * 8 + u / 8) * 64 + (v % 8) * 8 + u % 8];
                 int sx = cx + dx - 64 + x, sy = cy + dy - 64 + y;
-                if (c && sx >= 0 && sy >= 0 && sx < VIEW_W && sy < VIEW_H) fb[sy][sx] = gfx_team_index(c, team);
+                if (c && sx >= 0 && sy >= 0 && sx < VIEW_W && sy < VIEW_H)
+                fb[sy][sx] = team < 0 ? gfx_shadow_index(fb[sy][sx]) : gfx_team_index(c, team);
             }
     }
 }
@@ -234,6 +236,11 @@ static void render(int ox, int oy, const char *path) {
             }
         }
 
+    /* the decal layer (BG2: rubble, opaque) between the floor and the blocks */
+    for (int y = 0; y < VIEW_H; y++)
+        for (int x = 0; x < VIEW_W; x++)
+            if (dfb[y][x]) fb[y][x] = dfb[y][x];
+
     /* turret heads, units, bullets (sub units -> 16 px per tile) */
     for (int ty = -2; ty < VIEW_H / 16; ty++)
         for (int tx = -2; tx < VIEW_W / 16; tx++) {
@@ -243,6 +250,16 @@ static void render(int ox, int oy, const char *path) {
             int half = block_defs[t->block].size * 8;
             blit_affine(gfx_turret_head_sprite(t->block, 0), n, t->rot, tx * 16 + half, ty * 16 + half);
         }
+    /* the flying units' shadows, under every unit */
+    for (int i = 0; i < MAX_UNITS; i++) {
+        Unit *u = &w.units[i];
+        if (!u->alive || !unit_defs[u->type].flying) continue;
+        int n;
+        const uint8_t *spr = gfx_unit_sprite(u->type, &n);
+        int cx = u->x / 16 - ox + GFX_SHADOW_DX, cy = u->y / 16 - oy + GFX_SHADOW_DY;
+        if (n == 128) blit_big_team(spr, u->angle, cx, cy, -1);
+        else blit_affine_team(spr, n, u->angle, cx, cy, -1);
+    }
     for (int air = 0; air <= 1; air++)
         for (int i = MAX_UNITS - 1; i >= 0; i--) {
             Unit *u = &w.units[i];
@@ -294,12 +311,6 @@ static void render(int ox, int oy, const char *path) {
         for (int x = 0; x < VIEW_W; x++) {
             uint16_t c = pal[fb[y][x]];
             int r = (c & 31), g = (c >> 5) & 31, b = (c >> 10) & 31;
-            if (dfb[y][x]) {   /* REG_BLDALPHA: 9/16 decal + 7/16 floor */
-                uint16_t d = pal[dfb[y][x]];
-                r = (r * 7 + (d & 31) * 9) / 16;
-                g = (g * 7 + ((d >> 5) & 31) * 9) / 16;
-                b = (b * 7 + ((d >> 10) & 31) * 9) / 16;
-            }
             uint8_t rgb[3] = { (uint8_t)(r << 3), (uint8_t)(g << 3), (uint8_t)(b << 3) };
             fwrite(rgb, 1, 3, f);
         }
@@ -309,12 +320,6 @@ static void render(int ox, int oy, const char *path) {
 static void rgb_at(int x, int y, uint8_t rgb[3]) {
     uint16_t c = pal[fb[y][x]];
     int r = (c & 31), g = (c >> 5) & 31, b = (c >> 10) & 31;
-    if (dfb[y][x]) {
-        uint16_t d = pal[dfb[y][x]];
-        r = (r * 7 + (d & 31) * 9) / 16;
-        g = (g * 7 + ((d >> 5) & 31) * 9) / 16;
-        b = (b * 7 + ((d >> 10) & 31) * 9) / 16;
-    }
     rgb[0] = (uint8_t)(r << 3); rgb[1] = (uint8_t)(g << 3); rgb[2] = (uint8_t)(b << 3);
 }
 
