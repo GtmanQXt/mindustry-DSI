@@ -114,6 +114,12 @@ static inline uint16_t gfx_main_entry(int g, int k) {
     if (id >= GFX_FLOOR_SET) id -= GFX_FLOOR_SET;   /* floor set; virtual gfx: main.c maps them */
     return (uint16_t)((id * 4 + k) | (g & 0xf000));
 }
+/* a map entry of the block layer (BG0): its own tile set, so gfx ids
+ * (fixed ones and the slots of virtual gfx) are tile numbers / 4 as they
+ * are. gfx_main_entry is for the layers on the floor set. */
+static inline uint16_t gfx_block_entry(int g, int k) {
+    return (uint16_t)((GFX_ID(g) * 4 + k) | (g & 0xf000));
+}
 /* slots of the block set for virtual gfx */
 /* the block set from gfx 128 on; gfx GFX_FLOOR_SET..127 of it are tile
  * numbers 512.. of the floor layer, where main.c keeps floor edges */

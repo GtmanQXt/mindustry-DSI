@@ -614,13 +614,16 @@ static void put_floor(int tx, int ty, int gfx) {
     }
 }
 
-static void put_gfx(u16 *map, int tx, int ty, int gfx) {
-    if (map == map_block) gfx = block_gfx(gfx);
+/* a block (or rock) on BG0: virtual gfx into a slot first. Slot gfx
+ * (GFX_BLOCK_SLOT0..255) are tiles of the block set: gfx_main_entry would
+ * take them for floor set gfx and point at the wrong tiles. */
+static void put_block(int tx, int ty, int gfx) {
+    gfx = block_gfx(gfx);
     int hx = tx * 2, hy = ty * 2;
-    map[map_index(hx, hy)]         = gfx_main_entry(gfx, 0);
-    map[map_index(hx + 1, hy)]     = gfx_main_entry(gfx, 1);
-    map[map_index(hx, hy + 1)]     = gfx_main_entry(gfx, 2);
-    map[map_index(hx + 1, hy + 1)] = gfx_main_entry(gfx, 3);
+    map_block[map_index(hx, hy)]         = gfx_block_entry(gfx, 0);
+    map_block[map_index(hx + 1, hy)]     = gfx_block_entry(gfx, 1);
+    map_block[map_index(hx, hy + 1)]     = gfx_block_entry(gfx, 2);
+    map_block[map_index(hx + 1, hy + 1)] = gfx_block_entry(gfx, 3);
 }
 
 /* Swap the animated tiles (conveyor belts, drill rotators) when their
@@ -664,7 +667,7 @@ static void draw_map(void) {
             u32 wall = GFX_ID(g) >= GFX_ROCK && GFX_ID(g) < GFX_DARK ? gfx_wall_shade(&world, tx, ty) : 0;
             if (wall) g = wall_gfx(wall, g);
             else if (GFX_ID(g) >= GFX_VIRT) g = display_gfx(tx, ty, g);
-            put_gfx(map_block, tx, ty, g);
+            put_block(tx, ty, g);
         }
     fx_draw_decals(cam_x, cam_y);
     bgSetScroll(bg_floor, cam_x, cam_y);
