@@ -309,7 +309,12 @@ Lo que ya funciona:
   - **Sonido** con maxmod, usando los sonidos originales del juego: disparos de la Duo, de los enemigos y
     de la alpha, explosiones de unidades, crawlers, muros, edificios y núcleo, aviso de oleada, y los
     sonidos de colocar, quitar y pulsar botones. Suenan más bajo lejos de la cámara y a la izquierda o
-    derecha según su posición.
+    derecha según su posición. Cada uno está subido hasta casi el máximo (los originales son bajos).
+  - **Música** del original (`core/assets/music`): la del menú en el inicio, las opciones y la campaña, y
+    en la partida, de vez en cuando, una de las nueve del juego al azar con silencios de medio minuto a un
+    minuto entre ellas, como `SoundControl`. Va en la NitroFS de la ROM, en IMA ADPCM mono de 16 kHz
+    (`tools/convert_music.py`, unos 11 MB), y `source/nds/music.c` la decodifica mientras suena. Su volumen
+    es una opción aparte («Volumen musica»). Si el cargador no deja leer la NitroFS, el juego sigue sin música.
   - La **Duo** usa los valores del original: alcance 160, recarga 20, dos cañones alternos, 2 disparos
     por cobre (daño 9) o 4 por grafito (daño 18, más alcance). Gira la cabeza hacia el objetivo.
   - **Scatter**: alcance 220, recarga 18, ráfagas de 2 disparos (5 ticks entre ellos), imprecisión 17°,
@@ -384,7 +389,7 @@ Lo que ya funciona:
       original. El planeta gira hasta poner en el centro el sector elegido, y L/R lo giran a mano.
     - `tools/convert_planet.py` lo genera a partir del código del original, con una paleta propia de
       256 colores. La DS lo dibuja por software, porque no hay sitio para mallas 3D ni sombreadores.
-- **Opciones** (se guardan en `mindustry-dsi.cfg` en la tarjeta): volumen de los efectos, autoguardado,
+- **Opciones** (se guardan en `mindustry-dsi.cfg` en la tarjeta): volumen de los efectos y de la música, autoguardado,
   jugar con el juego en la pantalla táctil (activado de serie; también con un botón del HUD), mostrar los FPS y la
   velocidad del cursor. Se abren desde el inicio o la pausa.
 - **Pantalla superior**: el juego, con scroll suave, y abajo una franja con los materiales que tiene el
@@ -537,6 +542,7 @@ dsi/
     planetview.[ch]     el planeta Serpulo de la pantalla de sectores <- PlanetDialog, PlanetRenderer
     planet_data.c       GENERADO: paleta, colores, relieve, luces, sectores, iconos y textura del planeta
     fx.[ch]             explosiones, chispas, destellos, escombros y sonidos a partir de los eventos del mundo
+    music.[ch]          la música: la lee de la NitroFS, la decodifica (IMA ADPCM) y la pasa a maxmod
     hud.h               posiciones del HUD de la pantalla inferior (las comparte la vista previa)
     main.c              vídeo de las dos pantallas, entrada, cámara, minimapa, panel y rama de tecnología
   tools/
@@ -544,11 +550,13 @@ dsi/
     convert_sounds.sh   convierte core/assets/sounds a WAV mono de 16 kHz en audio/ (con ffmpeg)
     convert_font.py     convierte core/assets/fonts/font.woff a la fuente de 8x8 de font.c
     convert_descriptions.py  saca las descripciones de bundle_es.properties a descriptions.c
+    convert_music.py    convierte la música (core/assets/music) a IMA ADPCM en nitrofiles/music
     compose_preview.py  junta las dos pantallas de la vista previa en docs/preview_screens.png
     convert_maps.py     reduce los mapas de sector (core/assets/maps/serpulo/*.msav) a sector_maps.c
     msav.py             lee el formato .msav del original (regiones, suelos, bloques, edificios)
     convert_planet.py   genera el planeta (PlanetGrid, Simplex de Arc, SerpuloPlanetGenerator)
   audio/                sonidos convertidos; mmutil los empaqueta en el soundbank al compilar
+  nitrofiles/music/     la música convertida, en la NitroFS de la ROM
   tests/                pruebas y vista previa que se compilan en PC
 ```
 
@@ -682,7 +690,8 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
   partida. La cinta, el taladro y la Duo empiezan investigados.
 - «Continuar» en el menú de inicio, al encender, sigue la partida libre; los sectores se siguen desde
   la lista de la campaña.
-- Los sonidos son mono a 16 kHz para que quepan en la memoria (unos 370 KB en total). No hay música.
+- Los sonidos son mono a 16 kHz para que quepan en la memoria (unos 370 KB en total). La música es mono a
+  16 kHz y comprimida (IMA ADPCM), así que suena algo peor que la original; no hay la de los jefes ni la del lanzamiento.
 - Los efectos son solo explosión, chispa de impacto y escombros; no hay humo, fuego ni partículas
   de disparo.
 - El taladro explosivo no se
@@ -708,7 +717,7 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
 3. Más sectores de la campaña (Ruinous Shores, Windswept Islands, Stained Mountains…).
 4. El resto de unidades navales (reconstructores).
 5. Instrucciones de unidades para los procesadores.
-6. Música.
+6. La música de los jefes y del lanzamiento.
 
 ## Licencia y créditos
 
@@ -725,4 +734,6 @@ rasterizada a 8x8 píxeles con suavizado y la sombra oscura del original por `to
 usa en todo el texto de la pantalla inferior y en los números de la franja de materiales.
 
 Los sonidos (`audio/`) son los efectos de sonido originales de Mindustry (`core/assets/sounds`),
-convertidos por `tools/convert_sounds.sh`, y se redistribuyen igualmente bajo la GPLv3.
+convertidos por `tools/convert_sounds.sh`, y se redistribuyen igualmente bajo la GPLv3. La música
+(`nitrofiles/music`) es la banda sonora original de Mindustry (`core/assets/music`), convertida por
+`tools/convert_music.py`, bajo la misma licencia.

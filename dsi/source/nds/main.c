@@ -32,6 +32,7 @@
 #include "hud.h"
 #include "logicview.h"
 #include "infoview.h"
+#include "music.h"
 
 #define SCREEN_W 256
 #define SCREEN_H 192
@@ -161,9 +162,10 @@ typedef struct {
     int swap_screens;             /* the game on the touch screen */
     int show_fps;
     int cursor_speed;             /* key repeat: 0 slow, 1 normal, 2 fast */
+    int music_volume;             /* percent, steps of 10 */
 } Options;
-static const Options default_options = { 100, 1, 1, 0, 1 };
-static Options opt = { 100, 1, 1, 0, 1 };
+static const Options default_options = { 100, 1, 1, 0, 1, 70 };
+static Options opt = { 100, 1, 1, 0, 1, 70 };
 static int fps = 60;
 
 static u16 *spr_arrow[2][2];       /* the place arrow: [vertical][valid] */
@@ -2280,6 +2282,7 @@ static const char *const speed_labels[3] = { "Lenta", "Normal", "Rapida" };
 
 static void apply_settings(void) {
     fx_set_volume(opt.sfx_volume);
+    music_set_volume(opt.music_volume);
     static const u8 delay[3] = { 20, 15, 10 }, repeat[3] = { 8, 5, 3 };
     keysSetRepeat(delay[opt.cursor_speed], repeat[opt.cursor_speed]);
 }
@@ -2292,6 +2295,7 @@ static void load_settings(void) {
     int value;
     while (fscanf(f, " %31[^=]=%d", key, &value) == 2) {
         if (!strcmp(key, "sfx") && value >= 0 && value <= 100) opt.sfx_volume = value / 10 * 10;
+        else if (!strcmp(key, "music") && value >= 0 && value <= 100) opt.music_volume = value / 10 * 10;
         else if (!strcmp(key, "autosave")) opt.autosave = value != 0;
         else if (!strcmp(key, "swap")) opt.swap_screens = value != 0;
         else if (!strcmp(key, "fps")) opt.show_fps = value != 0;
@@ -2304,8 +2308,8 @@ static int save_settings(void) {
     if (!storage_ok) return 0;
     FILE *f = fopen(SETTINGS_PATH, "w");
     if (!f) return 0;
-    fprintf(f, "sfx=%d\nautosave=%d\nswap=%d\nfps=%d\ncursor=%d\n", opt.sfx_volume, opt.autosave,
-            opt.swap_screens, opt.show_fps, opt.cursor_speed);
+    fprintf(f, "sfx=%d\nmusic=%d\nautosave=%d\nswap=%d\nfps=%d\ncursor=%d\n", opt.sfx_volume, opt.music_volume,
+            opt.autosave, opt.swap_screens, opt.show_fps, opt.cursor_speed);
     return fclose(f) == 0;
 }
 
@@ -2337,7 +2341,7 @@ static const char *const title_items[TITLE_COUNT] = {
 #define TITLE_W   22
 static int title_sel;
 
-enum { OPT_SFX, OPT_AUTOSAVE, OPT_SWAP, OPT_FPS, OPT_CURSOR, OPT_RESET, OPT_BACK, OPT_COUNT };
+enum { OPT_SFX, OPT_MUSIC, OPT_AUTOSAVE, OPT_SWAP, OPT_FPS, OPT_CURSOR, OPT_RESET, OPT_BACK, OPT_COUNT };
 #define OPT_ROW 3
 static int opt_sel, options_from_pause;
 static const char *options_message = "";
@@ -2372,6 +2376,7 @@ static void draw_title(void) {
 static void opt_value(int i, char *buf, int n) {
     switch (i) {
         case OPT_SFX:      snprintf(buf, (size_t)n, "%d%%", opt.sfx_volume); break;
+        case OPT_MUSIC:    snprintf(buf, (size_t)n, "%d%%", opt.music_volume); break;
         case OPT_AUTOSAVE: snprintf(buf, (size_t)n, "%s", opt.autosave ? "Si" : "No"); break;
         case OPT_SWAP:     snprintf(buf, (size_t)n, "%s", opt.swap_screens ? "Si" : "No"); break;
         case OPT_FPS:      snprintf(buf, (size_t)n, "%s", opt.show_fps ? "Si" : "No"); break;
@@ -2390,7 +2395,7 @@ static void draw_options_layer(void) {
 
 static void draw_options(void) {
     static const char *const names[OPT_COUNT] = {
-        "Volumen efectos", "Autoguardado", "Juego en tactil", "Mostrar FPS", "Velocidad cursor",
+        "Volumen efectos", "Volumen musica", "Autoguardado", "Juego en tactil", "Mostrar FPS", "Velocidad cursor",
         "Restablecer", "Volver"
     };
     char buf[40], value[16];
@@ -2462,6 +2467,10 @@ static void change_option(int i, int step) {
         case OPT_SFX:
             opt.sfx_volume += step * 10;
             opt.sfx_volume = opt.sfx_volume < 0 ? 0 : opt.sfx_volume > 100 ? 100 : opt.sfx_volume;
+            break;
+        case OPT_MUSIC:
+            opt.music_volume += step * 10;
+            opt.music_volume = opt.music_volume < 0 ? 0 : opt.music_volume > 100 ? 100 : opt.music_volume;
             break;
         case OPT_AUTOSAVE: opt.autosave ^= 1; break;
         case OPT_SWAP:     opt.swap_screens ^= 1; break;
@@ -3172,6 +3181,7 @@ int main(int argc, char *argv[]) {
     }
     select_category(CAT_DISTRIBUTION);   /* start with the conveyor */
     storage_ok = fatInitDefault();
+    music_init();   /* after maxmod (fx_init) and the SD card; without NitroFS, no music */
     load_settings();
     apply_settings();
     if (!storage_ok || campaign_read(&campaign, CAMPAIGN_PATH) != SAVE_OK) campaign_init(&campaign);
@@ -3253,6 +3263,7 @@ int main(int argc, char *argv[]) {
          * and then no slot was ever free) */
         frame++;
         if (ui_dirty || frame % 15 == 0) draw_ui();
+        music_update(app_state == ST_GAME ? MUSIC_GAME : MUSIC_MENU);
 
         fps_frames++;
         fps_ticks += timerElapsed(2);

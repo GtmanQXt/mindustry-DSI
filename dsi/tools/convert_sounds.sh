@@ -11,10 +11,15 @@ out="$here/../audio"
 mkdir -p "$out"
 
 # name in the soundbank   original file                       max seconds
+# each one is brought up to -1 dB at its loudest: the originals are quiet
+# (the game turns them up), and the DS's speakers are small
 while read name file secs; do
+    fade="afade=t=out:st=$(echo "$secs" | awk '{print $1 * 0.8}'):d=$(echo "$secs" | awk '{print $1 * 0.2}')"
+    peak=$(ffmpeg -nostdin -i "$src/$file" -t "$secs" -ac 1 -ar 16000 -af "$fade,volumedetect" -f null - 2>&1 |
+           sed -n 's/.*max_volume: \(-*[0-9.]*\) dB.*/\1/p')
+    gain=$(echo "$peak" | awk '{print -1 - $1}')
     ffmpeg -nostdin -loglevel error -y -i "$src/$file" -t "$secs" -ac 1 -ar 16000 \
-        -af "afade=t=out:st=$(echo "$secs" | awk '{print $1 * 0.8}'):d=$(echo "$secs" | awk '{print $1 * 0.2}')" \
-        -acodec pcm_s16le "$out/$name.wav"
+        -af "$fade,volume=${gain}dB" -acodec pcm_s16le "$out/$name.wav"
 done <<LIST
 shoot_duo       shoot/shootDuo.ogg               0.4
 shoot           shoot/shoot.ogg                  0.4

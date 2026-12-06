@@ -121,7 +121,7 @@ void fx_ui_sound(int which) {
     static const int ids[] = { SFX_PLACE, SFX_REMOVE, SFX_BUTTON };
     if (frames - last_played[ids[which]] < 3) return;
     last_played[ids[which]] = frames;
-    mm_sound_effect e = { .id = (mm_word)ids[which], .rate = 1024, .handle = 0, .volume = (mm_byte)(160 * master_volume / 100), .panning = 128 };
+    mm_sound_effect e = { .id = (mm_word)ids[which], .rate = 1024, .handle = 0, .volume = (mm_byte)(255 * master_volume / 100), .panning = 128 };
     mmEffectEx(&e);
 }
 
@@ -147,7 +147,7 @@ void fx_event(const WorldEvent *e, int cam_x, int cam_y) {
     switch (e->type) {
         case EV_SHOOT: {
             int sfx = e->arg == UNIT_TYPE_COUNT ? SFX_SHOOT_DUO : (e->arg == UNIT_ALPHA || e->arg == UNIT_BETA || e->arg == UNIT_GAMMA) ? SFX_SHOOT_ALPHA : SFX_SHOOT;
-            play(sfx, px, py, cam_x, cam_y, 90);
+            play(sfx, px, py, cam_x, cam_y, 150);
             break;
         }
         case EV_HIT:
@@ -158,16 +158,16 @@ void fx_event(const WorldEvent *e, int cam_x, int cam_y) {
             break;
         case EV_UNIT_DIED:
             spawn(FX_EXPLOSION, px, py, 0);
-            play(SFX_UNIT_EXPLODE, px, py, cam_x, cam_y, 200);
+            play(SFX_UNIT_EXPLODE, px, py, cam_x, cam_y, 255);
             break;
         case EV_EXPLOSION:
             spawn(FX_EXPLOSION, px, py, 0);
-            play(SFX_CRAWLER_EXPLODE, px, py, cam_x, cam_y, 230);
+            play(SFX_CRAWLER_EXPLODE, px, py, cam_x, cam_y, 255);
             break;
         case EV_BLOCK_DESTROYED:
             spawn(FX_EXPLOSION, px, py, 0);
             add_rubble(px, py, e->arg);
-            play(block_is_wall(e->arg2) ? SFX_WALL_EXPLODE : SFX_BLOCK_EXPLODE, px, py, cam_x, cam_y, 200);
+            play(block_is_wall(e->arg2) ? SFX_WALL_EXPLODE : SFX_BLOCK_EXPLODE, px, py, cam_x, cam_y, 255);
             break;
         case EV_CORE_DESTROYED:
             for (int i = 0; i < 5; i++) spawn(FX_EXPLOSION, px + (i % 3 - 1) * 14, py + (i / 2 - 1) * 12, i * 8);
@@ -186,7 +186,7 @@ void fx_event(const WorldEvent *e, int cam_x, int cam_y) {
             break;
         }
         case EV_BUILT:   /* ConstructBlock: Sounds.place / breakSound when it is done */
-            play(e->arg2 ? SFX_REMOVE : SFX_PLACE, px, py, cam_x, cam_y, 160);
+            play(e->arg2 ? SFX_REMOVE : SFX_PLACE, px, py, cam_x, cam_y, 220);
             break;
         case EV_UNIT_CREATED:   /* a unit leaves its factory */
             spawn(FX_HIT, px, py, 0);
@@ -196,7 +196,7 @@ void fx_event(const WorldEvent *e, int cam_x, int cam_y) {
             spawn(FX_HIT, px, py, 0);
             break;
         case EV_WAVE: {
-            mm_sound_effect s = { .id = SFX_WAVE, .rate = 1024, .handle = 0, .volume = (mm_byte)(200 * master_volume / 100), .panning = 128 };
+            mm_sound_effect s = { .id = SFX_WAVE, .rate = 1024, .handle = 0, .volume = (mm_byte)(255 * master_volume / 100), .panning = 128 };
             mmEffectEx(&s);
             break;
         }

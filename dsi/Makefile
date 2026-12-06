@@ -39,8 +39,8 @@ AUDIO    := audio
 ICON     :=
 
 # specify a directory which contains the nitro filesystem
-# this is relative to the Makefile
-NITRO    :=
+# this is relative to the Makefile: the music (tools/convert_music.py)
+NITRO    := nitrofiles
 
 #---------------------------------------------------------------------------------
 # options for code generation
@@ -106,15 +106,10 @@ endif
 ifneq ($(strip $(AUDIO)),)
   export MODFILES	:=	$(foreach dir,$(notdir $(wildcard $(AUDIO)/*.*)),$(CURDIR)/$(AUDIO)/$(dir))
 
-  # place the soundbank file in NitroFS if using it
-  ifneq ($(strip $(NITRO)),)
-    export SOUNDBANK := $(NITRO_FILES)/soundbank.bin
-
-  # otherwise, needs to be loaded from memory
-  else
-    export SOUNDBANK := soundbank.bin
-    BINFILES += $(SOUNDBANK)
-  endif
+  # the sound effects stay in memory: the game plays without NitroFS
+  # (only the music needs it)
+  export SOUNDBANK := soundbank.bin
+  BINFILES += $(SOUNDBANK)
 endif
 
 #---------------------------------------------------------------------------------
