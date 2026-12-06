@@ -691,46 +691,62 @@ static int edge_reaches(int dx, int dy, int q) {
     return reach[dy + 1][dx + 1][q];
 }
 
+/* the key of a floor quarter: bits 0..6 its picture (from GFX_FLOOR_SET),
+ * 7..8 the quarter, 9..20 the three neighbours' floors spilling in (+1),
+ * 21..23 an ore over it, 24..25 that floor's variant, 26..28 the blocks
+ * on the three neighbours that shade it */
+#define EK_Q 7
+#define EK_EDGE 9
+#define EK_ORE 21
+#define EK_VAR 24
+#define EK_SHADOW 26
+_Static_assert(GFX_BAR - GFX_FLOOR_SET <= 128, "floor pictures in 7 bits of the key");
+
 uint32_t gfx_floor_edge(World *w, int x, int y, int base, int q) {
     const Tile *t = world_tile(w, x, y);
-    if (!t) return 0;
+    if (!t || t->block == BLOCK_ROCK) return 0;   /* hidden under the rock */
     int f = t->floor, sx = (q & 1) ? 1 : -1, sy = (q & 2) ? 1 : -1;
     static const int8_t dirs[3][2] = { { 1, 0 }, { 0, 1 }, { 1, 1 } };
     uint32_t key = 0;
     for (int i = 0; i < 3; i++) {
         int dx = dirs[i][0] * sx, dy = dirs[i][1] * sy;
         const Tile *n = world_tile(w, x + dx, y + dy);
+        /* BlockRenderer's shadows: every block darkens the floor around it
+         * (the map's edge too, all rock) */
+        if ((!n || n->block != BLOCK_AIR) && t->block == BLOCK_AIR) key |= 1u << (EK_SHADOW + i);
         if (!n || n->block == BLOCK_ROCK) continue;
         int nf = n->floor;
         if (floor_layer[nf] != floor_layer[f] || floor_rank[nf] <= floor_rank[f] || !edge_reaches(dx, dy, q)) continue;
-        key |= (uint32_t)(nf + 1) << (14 + 4 * i);
+        key |= (uint32_t)(nf + 1) << (EK_EDGE + 4 * i);
     }
     /* an ore over a floor without baked ores: drawn over it, with the
-     * floor's variant (bits 26..28 ore, 29..30 variant) */
+     * floor's variant */
     int id = GFX_ID(base);
+    if (id < GFX_FLOOR_SET || id >= GFX_BAR) return 0;
     if (t->ore && f >= FLOOR_BASALT && id >= GFX_FLOOR_HOT && id < GFX_FLOOR_HOT + SPR_HOT_FLOORS * SPR_FLOOR_VARIANTS)
-        key |= (uint32_t)t->ore << 26 | (uint32_t)((id - GFX_FLOOR_HOT) % SPR_FLOOR_VARIANTS) << 29;
-    return key ? key | (uint32_t)q << 12 | (uint32_t)id : 0;
+        key |= (uint32_t)t->ore << EK_ORE | (uint32_t)((id - GFX_FLOOR_HOT) % SPR_FLOOR_VARIANTS) << EK_VAR;
+    return key ? key | (uint32_t)q << EK_Q | (uint32_t)(id - GFX_FLOOR_SET) : 0;
 }
 
 void gfx_floor_edge_tile(const uint8_t *tiles, uint32_t key, uint8_t *out) {
-    int q = (int)(key >> 12) & 3, base = (int)(key & 0xfff);
+    int q = (int)(key >> EK_Q) & 3, base = GFX_FLOOR_SET + (int)(key & 0x7f);
     int sx = (q & 1) ? 1 : -1, sy = (q & 2) ? 1 : -1;
     static const int8_t dirs[3][2] = { { 1, 0 }, { 0, 1 }, { 1, 1 } };
     memcpy(out, tiles + base * GFX_BYTES + q * 64, 64);
     /* the neighbours from the lowest blend id up: the higher ones on top */
     int order[3], n = 0;
+#define EDGE_FLOOR(i) ((int)(key >> (EK_EDGE + 4 * (i)) & 15))
     for (int i = 0; i < 3; i++)
-        if (key >> (14 + 4 * i) & 15) order[n++] = i;
+        if (EDGE_FLOOR(i)) order[n++] = i;
     for (int a = 1; a < n; a++)
         for (int b = a; b > 0; b--) {
-            int fa = (int)(key >> (14 + 4 * order[b]) & 15) - 1, fb = (int)(key >> (14 + 4 * order[b - 1]) & 15) - 1;
+            int fa = EDGE_FLOOR(order[b]) - 1, fb = EDGE_FLOOR(order[b - 1]) - 1;
             if (floor_rank[fa] >= floor_rank[fb]) break;
             int tmp = order[b]; order[b] = order[b - 1]; order[b - 1] = tmp;
         }
     for (int k = 0; k < n; k++) {
         int i = order[k], dx = dirs[i][0] * sx, dy = dirs[i][1] * sy;
-        int src = edge_source((int)(key >> (14 + 4 * i) & 15) - 1);
+        int src = edge_source(EDGE_FLOOR(i) - 1);
         for (int p = 0; p < 64; p++) {
             int X = (q & 1) * 8 + p % 8, Y = (q >> 1) * 8 + p / 8;
             if (!stencil_at(16 - dx * 16 + X, 16 - dy * 16 + Y)) continue;
@@ -738,14 +754,34 @@ void gfx_floor_edge_tile(const uint8_t *tiles, uint32_t key, uint8_t *out) {
             if (c) out[p] = c;
         }
     }
+#undef EDGE_FLOOR
     /* the ore on top (OreBlock: an overlay), its shadow darkening the floor */
-    int ore = (int)(key >> 26 & 7), v = (int)(key >> 29 & 3);
+    int ore = (int)(key >> EK_ORE & 7), v = (int)(key >> EK_VAR & 3);
     if (ore) {
         const uint8_t *chunk = spr_ore[ore - 1][v] + q * 64, *shadow = spr_ore_shadow[ore - 1][v] + q * 64;
-        const uint8_t *dark = dark_lut(2);   /* black at 0.3 */
+        const uint8_t *dark = dark_lut(5);   /* black at 0.3 */
         for (int p = 0; p < 64; p++)
             if (chunk[p]) out[p] = chunk[p];
             else if (shadow[p]) out[p] = dark[out[p]];
+    }
+    /* the blocks' shadows: a texture of one texel per tile (black at 0.71
+     * under each block) stretched over the world with linear filtering, so
+     * the floor darkens towards a block over the half tile next to it */
+    int sh = (int)(key >> EK_SHADOW & 7);
+    if (sh) {
+        uint8_t (*lut)[256] = dark_luts();
+        static const uint8_t bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+        int h = sh & 1, vt = sh >> 1 & 1, d = sh >> 2 & 1;
+        for (int p = 0; p < 64; p++) {
+            int X = (q & 1) * 8 + p % 8, Y = (q >> 1) * 8 + p / 8;
+            /* how far towards the neighbours, in 32nds of a tile (0..16) */
+            int u = sx > 0 ? 2 * X + 1 - 16 : 16 - 2 * X - 1, t = sy > 0 ? 2 * Y + 1 - 16 : 16 - 2 * Y - 1;
+            int wsum = h * u * (32 - t) + vt * (32 - u) * t + d * u * t;   /* x 1024 */
+            /* 0.71 of it, in DARK_STEPS steps x 16, dithered */
+            int s = (wsum * 727 / 1024 * DARK_STEPS / 64 + bayer[Y & 3][X & 3]) / 16;
+            if (s > DARK_STEPS) s = DARK_STEPS;
+            if (s) out[p] = lut[s][out[p]];
+        }
     }
 }
 

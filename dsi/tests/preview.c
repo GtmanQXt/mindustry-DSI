@@ -135,11 +135,14 @@ static void blit_item(int item, int px, int py) {
 }
 
 /* Draw the view with its top-left corner at (ox, oy) pixels into a PPM. */
+static int edge_keys;
 static void render(int ox, int oy, const char *path) {
     memset(fb, 0, sizeof(fb));
     memset(dfb, 0, sizeof(dfb));
     /* lighting, and the floor with its edges, quarter by quarter as main.c */
     static uint8_t light[(VIEW_H / 16) * (VIEW_W / 16)];
+    static uint32_t keys[(VIEW_H / 16) * (VIEW_W / 16) * 4];
+    edge_keys = 0;
     gfx_light_levels(&w, ox / 16, oy / 16, VIEW_W / 16, VIEW_H / 16, light);
     for (int ty = 0; ty < VIEW_H / 16; ty++)
         for (int tx = 0; tx < VIEW_W / 16; tx++) {
@@ -148,6 +151,11 @@ static void render(int ox, int oy, const char *path) {
             for (int q = 0; q < 4; q++) {
                 uint32_t key = gfx_floor_edge(&w, ox / 16 + tx, oy / 16 + ty, fg, q);
                 if (!key) continue;
+                /* the distinct quarters main.c would cache (the DS sees
+                 * 17x13 tiles of these 24x18) */
+                int seen = 0;
+                for (int k = 0; k < edge_keys && !seen; k++) seen = keys[k] == key;
+                if (!seen) keys[edge_keys++] = key;
                 uint8_t quarter[64];
                 gfx_floor_edge_tile(tiles, key, quarter);
                 for (int p = 0; p < 64; p++) {
@@ -1749,6 +1757,7 @@ int main(int argc, char **argv) {
         w.units[0].x = x * SUB_PER_TILE + SUB_PER_TILE / 2;
         w.units[0].y = y * SUB_PER_TILE + SUB_PER_TILE / 2;
         render(x * 16 + 8 - VIEW_W / 2, y * 16 + 8 - VIEW_H / 2, "preview_spot.ppm");
+        printf("cuartos de suelo compuestos distintos: %d\n", edge_keys);
         return 0;
     }
 

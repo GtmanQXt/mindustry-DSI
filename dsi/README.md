@@ -530,6 +530,10 @@ iluminada (elegido) según su paleta.
 - **Sombras**: las unidades voladoras (como la nave) proyectan su sombra abajo a la izquierda
   (`UnitType.drawShadow`), como sprites semitransparentes que dejan un 75 % de luz (el original, 78 %).
   Como la DS tiene una sola mezcla de transparencia, los escombros pasan a ser opacos.
+- **Sombra de los bloques en el suelo** (`BlockRenderer.drawShadows`): las paredes y los edificios
+  oscurecen el suelo de al lado, negro al 71 % que se difumina en media casilla, lo que da la sensación
+  de profundidad del original. En la DS se hace en los cuartos de casilla de suelo compuestos al vuelo
+  (la misma caché que los bordes entre suelos); si se llena, esos cuartos se ven sin sombra.
 - **Rocas sueltas** (`boulder`, `snow-boulder`, `sand-boulder`, `basalt-boulder`): el original las
   reparte al cargar el mapa con sus filtros (`genfilters`, un 1,5 % de las casillas libres de cada
   suelo) al azar en cada partida; aquí se reparten una vez en `convert_maps.py`, con una semilla por
