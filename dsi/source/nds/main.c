@@ -57,6 +57,17 @@ static World *world_mem;
  * the world's sprites priority 1, so it covers them. */
 static int bg_floor, bg_block, bg_decal, bg_ui;
 static u16 *map_floor, *map_block, *map_ui;
+/* BG3's tiles: the block set ends at 112 KB (gfx 255), so BG3 starts at
+ * 64 KB and uses tiles 768.. (112..128 KB): the items strip, the HUD's
+ * buttons and the description box (gfx_desc_layout) */
+#define UI_TILE0       768
+#define UI_STRIP(s)    ((u16)(UI_TILE0 + (s)))
+#define UI_HUD(icon, k) ((u16)(UI_TILE0 + (GFX_HUD - GFX_STRIP) * 4 + (icon) * 4 + (k)))
+#define UI_DESC0       (UI_TILE0 + (GFX_HUD + HUD_ICONS - GFX_STRIP) * 4)
+#define UI_BLANK       ((u16)(UI_DESC0 + DESC_TILES))   /* clear: the world shows through */
+_Static_assert(UI_BLANK + 1 <= 1024, "the top screen's interface tiles do not fit");
+#define DESC_SHOW_FRAMES 300   /* a chosen block's description: 5 s */
+static uint32_t desc_until;    /* frame until which it shows */
 
 /* Bottom screen (sub engine): BG0 = text console (4bpp), BG1 = panel,
  * icons and minimap (8bpp, with the sprites' palette as an extended
@@ -368,10 +379,10 @@ static void video_init(void) {
     bg_block = bgInit(0, BgType_Text8bpp, BgSize_T_512x256, 0, 3);
     bg_floor = bgInit(1, BgType_Text8bpp, BgSize_T_512x256, 2, 1);
     bg_decal = bgInit(2, BgType_Text8bpp, BgSize_T_512x256, 4, 1);
-    bg_ui = bgInit(3, BgType_Text8bpp, BgSize_T_256x256, 6, 1);
+    bg_ui = bgInit(3, BgType_Text8bpp, BgSize_T_256x256, 6, 4);
     bgSetPriority(bg_ui, 0);
     map_ui = bgGetMapPtr(bg_ui);
-    dmaFillHalfWords(0, map_ui, 32 * 32 * 2);
+    dmaFillHalfWords(UI_BLANK, map_ui, 32 * 32 * 2);
     bgSetPriority(bg_block, 1);
     bgSetPriority(bg_decal, 2);
     bgSetPriority(bg_floor, 3);
@@ -400,7 +411,11 @@ static void video_init(void) {
             gfx_ext_palette_main(ext, i);
             dma_copy_ram(ext, VRAM_E_EXT_PALETTE[slot][i], sizeof(ext));
         }
-    dma_copy_ram(pal, VRAM_E_EXT_PALETTE[3][0], sizeof(pal));
+    /* BG3: the shared palette, and the description's name in Pal.accent */
+    for (int i = 0; i < 2; i++) {
+        gfx_desc_ext_palette(ext, i);
+        dma_copy_ram(ext, VRAM_E_EXT_PALETTE[3][i], sizeof(ext));
+    }
     vramSetBankE(VRAM_E_BG_EXT_PALETTE);
     bgExtPaletteEnable();
 
@@ -409,6 +424,14 @@ static void video_init(void) {
     vram_copy(bg_tiles, tiles, GFX_FLOOR_SET * GFX_BYTES);
     floor_tiles = bgGetGfxPtr(bg_floor);
     vram_copy(floor_tiles, tiles + GFX_FLOOR_SET * GFX_BYTES, (GFX_BAR - GFX_FLOOR_SET) * GFX_BYTES);
+    u16 *ui_tiles = (u16 *)bgGetGfxPtr(bg_ui) + UI_TILE0 * 32;
+    vram_copy(ui_tiles, tiles + GFX_STRIP * GFX_BYTES, (GFX_HUD + HUD_ICONS - GFX_STRIP) * GFX_BYTES);
+    {
+        static u8 desc_tiles[DESC_TILES * GFX_TILE_BYTES];
+        gfx_build_desc_tiles(desc_tiles);
+        vram_copy(ui_tiles + (UI_DESC0 - UI_TILE0) * 32, desc_tiles, sizeof(desc_tiles));
+        dmaFillHalfWords(0, ui_tiles + (UI_BLANK - UI_TILE0) * 32, GFX_TILE_BYTES);
+    }
 
     /* extended sprite palettes (VRAM F): the normal one, crux units (team
      * colours swapped) and white for the hit flash; every sprite picks one */
@@ -706,26 +729,65 @@ static void draw_map(void) {
 }
 
 
-/* The core's items along the bottom of the top screen: icon and up to 4
- * digits for each item. */
+/* The description over the top of the top screen (the original's
+ * `*.description`): the tech tree's chosen node, or for a few seconds the
+ * block chosen to build. With the game on the touch screen the HUD is on
+ * top, so the box goes over the HUD (draw_sub_description). */
+static int desc_content(void) {
+    static int last_selected = -1;
+    if (selected != last_selected) {
+        last_selected = selected;
+        desc_until = frame + DESC_SHOW_FRAMES;
+    }
+    if (app_state != ST_GAME || paused || logic_view.open) return -1;
+    if (tech_open) return tech_sel >= 0 ? (int)tech_view.nodes[tech_sel].content : -1;
+    return frame < desc_until ? (int)build_menu[selected] : -1;
+}
+
+static int desc_shown = -1;   /* content in the box, -1 none; -2 draw it again */
+
+static void draw_description(void) {
+    static uint16_t cells[DESC_MAX_ROWS][DESC_COLS];
+    static int rows;
+    int c = screens_swapped() ? -1 : desc_content();
+    if (c == desc_shown) return;
+    for (int r = 0; r < rows; r++)
+        for (int k = 0; k < DESC_COLS; k++) map_ui[r * 32 + k] = UI_BLANK;
+    desc_shown = c;
+    rows = c >= 0 ? gfx_desc_layout((TechContent)c, cells) : 0;
+    for (int r = 0; r < rows; r++)
+        for (int k = 0; k < DESC_COLS; k++)
+            map_ui[r * 32 + k] = (u16)((UI_DESC0 + (cells[r][k] & ~DESC_ACCENT)) | (cells[r][k] & DESC_ACCENT ? 1 << 12 : 0));
+}
+
+/* The core's items along the bottom of the top screen (icon and up to 4
+ * digits for each item), the touch screen's buttons and the description. */
 static void draw_strip(void) {
     u16 *row = map_ui + STRIP_ROW * 32;
+    /* the game on the touch screen: its buttons over the world */
+    static int buttons_shown;
+    int swapped = app_state == ST_GAME && screens_swapped();
+    draw_description();
+    if (swapped || buttons_shown) {
+        buttons_shown = swapped;
+        for (int b = 0; b < TOUCH_BTNS; b++)
+            for (int k = 0; k < 4; k++) {
+                int icon = touch_btn_icon[b] == HUD_ICON_PAUSE && sim_paused ? HUD_ICON_PLAY : touch_btn_icon[b];
+                map_ui[(TOUCH_BTN_ROW + k / 2) * 32 + b * 2 + k % 2] = swapped ? UI_HUD(icon, k) : UI_BLANK;
+            }
+        if (!swapped) {   /* the buttons were over its rows */
+            desc_shown = -2;
+            draw_description();
+        }
+    }
     if (app_state != ST_GAME) {   /* the title shows the whole world */
-        for (int c = 0; c < 32; c++) row[c] = 0;
-        for (int i = 0; i < 2 * 32; i++) map_ui[TOUCH_BTN_ROW * 32 + i] = 0;
+        for (int c = 0; c < 32; c++) row[c] = UI_BLANK;
         return;
     }
     /* the core's items, and the ship's health bar at the right */
     uint8_t strip[32];
     gfx_fill_strip(&world, strip);
-    for (int c = 0; c < 32; c++) row[c] = STRIP_MAIN(strip[c]);
-    /* the game on the touch screen: its buttons over the world */
-    int swapped = screens_swapped();
-    for (int b = 0; b < TOUCH_BTNS; b++)
-        for (int k = 0; k < 4; k++) {
-            int icon = touch_btn_icon[b] == HUD_ICON_PAUSE && sim_paused ? HUD_ICON_PLAY : touch_btn_icon[b];
-            map_ui[(TOUCH_BTN_ROW + k / 2) * 32 + b * 2 + k % 2] = swapped ? gfx_main_entry(GFX_HUD + icon, k) : 0;
-        }
+    for (int c = 0; c < 32; c++) row[c] = UI_STRIP(strip[c]);
 }
 
 /* The 32 hardware rotation matrices share memory with the sprite
@@ -1123,18 +1185,19 @@ static void update_minimap(void) {
 static void draw_sub_sprites(void) {
     oamClear(&oamSub, 0, 128);
     if (paused || tech_open || logic_view.open || app_state != ST_GAME) return;
+    /* priority 2: over the panels (BG1), under a description box (BG2) */
     int id = 0, ox = MINI_COL * 8, oy = MINI_ROW * 8;
     if (select_col >= 0)
-        oamSet(&oamSub, id++, select_col * 8, select_row * 8, 0, 0, SpriteSize_16x16, SpriteColorFormat_256Color,
+        oamSet(&oamSub, id++, select_col * 8, select_row * 8, 2, 0, SpriteSize_16x16, SpriteColorFormat_256Color,
                sub_select, -1, false, false, false, false, false);
-    oamSet(&oamSub, id++, ox + cam_x / (TILE_PX * MINI_SCALE), oy + cam_y / (TILE_PX * MINI_SCALE), 0, 0,
+    oamSet(&oamSub, id++, ox + cam_x / (TILE_PX * MINI_SCALE), oy + cam_y / (TILE_PX * MINI_SCALE), 2, 0,
            SpriteSize_8x8, SpriteColorFormat_256Color, sub_frame, -1, false, false, false, false, false);
     for (int i = 0; i < MAX_UNITS && id < 128; i++) {
         Unit *u = &world.units[i];
         if (!u->alive) continue;
         int kind = i == PLAYER_UNIT ? 2 : u->team == TEAM_SHARDED ? 0 : 1;
         oamSet(&oamSub, id++, ox + u->x / (SUB_PER_TILE * MINI_SCALE) - 1, oy + u->y / (SUB_PER_TILE * MINI_SCALE) - 1,
-               0, 0, SpriteSize_8x8,
+               2, 0, SpriteSize_8x8,
                SpriteColorFormat_256Color, sub_dot[kind], -1, false, false, false, false, false);
     }
 }
@@ -1549,6 +1612,34 @@ static void tx_wrapped(int row, int col, int width, int color, const char *text)
     tx_putn(row + 1, col, width, color, text + cut + (text[cut] == ' '));
 }
 
+/* The description box (gfx_desc_layout) over the HUD when it is the top
+ * screen: frame and black on BG2, over the panels and the minimap's sprites
+ * (priority 2), and the text in the console's rows. */
+static void draw_sub_description(void) {
+    static uint16_t cells[DESC_MAX_ROWS][DESC_COLS];
+    static int rows;
+    int c = screens_swapped() ? desc_content() : -1;
+    int n = c >= 0 ? gfx_desc_layout((TechContent)c, cells) : 0;
+    if (n < rows) {   /* uncover the HUD: draw_game_text puts the health bars back */
+        for (int r = n; r < rows; r++)
+            for (int k = 0; k < 32; k++) map_over[r * 32 + k] = SUB_CLEAR_TILE;
+        ui_dirty = 1;
+    }
+    rows = n;
+    for (int r = 0; r < rows; r++)
+        for (int k = 0; k < DESC_COLS; k++) {
+            int code = cells[r][k] & ~DESC_ACCENT;
+            tx_text[r][k] = ' ';
+            if (code < DESC_GLYPH) {
+                map_over[r * 32 + k] = SUB_FRAME(FRAME_GRAY, code - DESC_FRAME);
+                continue;
+            }
+            map_over[r * 32 + k] = SUB_BLACK;
+            tx_text[r][k] = (char)(code - DESC_GLYPH + 32);
+            tx_color[r][k] = cells[r][k] & DESC_ACCENT ? TEXT_ACCENT : TEXT_LIGHT;
+        }
+}
+
 /* The HUD's text (the icons and frames are on BG1/BG2: draw_sub_layer). */
 static void draw_game_text(void) {
     char buf[64], info[3][24];
@@ -1634,6 +1725,7 @@ static void draw_game_text(void) {
     else if (world_player(&world)) snprintf(buf, sizeof(buf), "Nave %d", world_player(&world)->health);
     else snprintf(buf, sizeof(buf), "Nave en %d s", world.respawn_timer / 60 + 1);
     if (HUD_MSG_ROW + msg_lines <= HUD_HELP_ROW) tx_putn(HUD_HELP_ROW, HUD_PANEL_COL, HUD_PANEL_W, TEXT_GRAY, buf);
+    draw_sub_description();
     tx_flush();
 }
 
@@ -2830,6 +2922,10 @@ static void handle_touch(u32 down, u32 held) {
     }
     if (row >= HUD_ROTATE_ROW && row < HUD_ROTATE_ROW + 2 && col >= HUD_ROTATE_COL && col < HUD_ROTATE_COL + 2) {
         if (block_defs[build_menu[selected]].rotatable) hud_button(HUD_ICON_ROTATE);
+        return;
+    }
+    if (row >= HUD_INFO_ROW && row < HUD_INFO_ROW + HUD_INFO_H && col >= HUD_PANEL_COL) {
+        desc_until = frame + DESC_SHOW_FRAMES;   /* the chosen block's description again */
         return;
     }
     if (row >= HUD_SKIP_ROW && row < HUD_SKIP_ROW + 2 && col >= HUD_SKIP_COL && col < HUD_SKIP_COL + 2) {

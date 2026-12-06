@@ -7,6 +7,7 @@
 #include "gfx.h"
 #include "trig.h"
 #include "font.h"
+#include "descriptions.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1441,4 +1442,84 @@ void gfx_display_tile(const uint8_t *tiles, int g, const uint8_t *px, int res, i
             if (X < 0 || Y < 0 || X >= inner || Y >= inner) continue;
             *gfx_px(out, 0, x, y) = lut[px[(Y * res / inner) * res + X * res / inner]];
         }
+}
+
+/* ------------------------------------------------------------------ */
+/* Descriptions                                                       */
+/* ------------------------------------------------------------------ */
+
+/* the font's grays (1 shadow .. 15 white) times Color.lightGray, as
+ * palette entries; the accent palette turns them Pal.accent */
+static uint8_t desc_gray(int v) {
+    uint16_t c = font_palette[v];
+    return nearest((c & 31) * 24 / 31, ((c >> 5) & 31) * 24 / 31, ((c >> 10) & 31) * 24 / 31);
+}
+
+void gfx_build_desc_tiles(uint8_t out[DESC_TILES * GFX_TILE_BYTES]) {
+    memcpy(out + DESC_FRAME * GFX_TILE_BYTES, spr_frames[FRAME_GRAY], 9 * GFX_TILE_BYTES);
+    uint8_t lut[16];
+    lut[0] = gfx_black();
+    for (int v = 1; v < 16; v++) lut[v] = desc_gray(v);
+    for (int ch = 0; ch < 96; ch++) {
+        uint8_t *t = out + (DESC_GLYPH + ch) * GFX_TILE_BYTES;
+        for (int i = 0; i < 64; i++) {
+            uint8_t b = font_tiles[ch][i / 2];
+            t[i] = lut[i & 1 ? b >> 4 : b & 15];
+        }
+    }
+}
+
+void gfx_desc_ext_palette(uint16_t out[256], int accent) {
+    memcpy(out, spr_palette, 256 * sizeof(uint16_t));
+    if (!accent) return;
+    for (int v = 1; v < 16; v++) {   /* Pal.accent ffd37f */
+        uint16_t c = font_palette[v];
+        int l = c & 31;
+        out[desc_gray(v)] = (uint16_t)(l | ((l * 26 / 31) << 5) | ((l * 15 / 31) << 10));
+    }
+}
+
+const char *gfx_description(TechContent c) {
+    if (TECH_IS_LIQUID(c)) return c - TECH_LIQUID < LIQUID_COUNT ? liquid_descriptions[c - TECH_LIQUID] : NULL;
+    if (TECH_IS_ITEM(c)) return c - TECH_ITEM < ITEM_COUNT ? item_descriptions[c - TECH_ITEM] : NULL;
+    return c < BLOCK_COUNT ? block_descriptions[c] : NULL;
+}
+
+int gfx_desc_layout(TechContent c, uint16_t cells[DESC_MAX_ROWS][DESC_COLS]) {
+    const char *text = gfx_description(c);
+    if (!text || !*text) return 0;
+    for (int r = 0; r < DESC_MAX_ROWS; r++)
+        for (int k = 0; k < DESC_COLS; k++) cells[r][k] = DESC_NONE;
+    /* the name, then the text: whole words to a line, a word longer than
+     * a line cut */
+    const char *name = c == BLOCK_CORE ? "Nucleo: Shard" : tech_label(c);
+    for (int k = 0; name[k] && k < DESC_TEXT_W; k++)
+        cells[1][1 + k] = (uint16_t)((DESC_GLYPH + ((unsigned char)name[k] & 127) - 32) | DESC_ACCENT);
+    int lines = 0;
+    const char *p = text;
+    while (*p && lines < DESC_MAX_LINES) {
+        while (*p == ' ') p++;
+        if (!*p) break;
+        int len = 0, fit = 0;
+        while (p[len] && len < DESC_TEXT_W) {
+            if (p[len] == ' ') fit = len;
+            len++;
+        }
+        if (!p[len] || p[len] == ' ') fit = len;   /* to the end of a word */
+        else if (!fit) fit = DESC_TEXT_W;           /* one long word */
+        for (int k = 0; k < fit; k++) {
+            int ch = (unsigned char)p[k];
+            cells[2 + lines][1 + k] = (uint16_t)(DESC_GLYPH + (ch >= 32 && ch < 128 ? ch - 32 : 0));
+        }
+        p += fit;
+        lines++;
+    }
+    int rows = lines + 3;
+    for (int r = 0; r < rows; r++)
+        for (int k = 0; k < DESC_COLS; k++) {
+            if (cells[r][k] != DESC_NONE) continue;
+            int kx = k == 0 ? 0 : k == DESC_COLS - 1 ? 2 : 1, ky = r == 0 ? 0 : r == rows - 1 ? 2 : 1;
+            cells[r][k] = (uint16_t)(DESC_FRAME + ky * 3 + kx);
+        }
+    return rows;
 }

@@ -393,10 +393,18 @@ static uint8_t tile_px(int cell, int x, int y) {
  * (x0, y0) and the core's items strip below, with the ship's health (as
  * draw_strip in main.c); `touch`: the game on the touch screen, with its
  * buttons over the corner. */
+static int screen_desc = -1;   /* the description box over the top (draw_description), -1 none */
+
 static void world_screen(int x0, int y0, const char *path, int touch) {
     FILE *f = fopen(path, "wb");
     if (!f) return;
     fprintf(f, "P6\n256 192\n255\n");
+    static uint16_t cells[DESC_MAX_ROWS][DESC_COLS], desc_pal[2][256];
+    static uint8_t desc_tiles[DESC_TILES * GFX_TILE_BYTES];
+    gfx_build_desc_tiles(desc_tiles);
+    gfx_desc_ext_palette(desc_pal[0], 0);
+    gfx_desc_ext_palette(desc_pal[1], 1);
+    int desc_rows = screen_desc >= 0 && !touch ? gfx_desc_layout((TechContent)screen_desc, cells) : 0;
     uint8_t s[32];
     int strip[32];
     gfx_fill_strip(&w, s);
@@ -404,7 +412,11 @@ static void world_screen(int x0, int y0, const char *path, int touch) {
     for (int y = 0; y < 192; y++)
         for (int x = 0; x < 256; x++) {
             int b = x / 16;
-            if (touch && y < 16 && b < TOUCH_BTNS) {
+            if (y / 8 < desc_rows) {
+                uint16_t cell = cells[y / 8][x / 8];
+                put_rgb(f, desc_pal[cell & DESC_ACCENT ? 1 : 0]
+                               [desc_tiles[(cell & ~DESC_ACCENT) * GFX_TILE_BYTES + (y % 8) * 8 + x % 8]]);
+            } else if (touch && y < 16 && b < TOUCH_BTNS) {
                 put_rgb(f, pal[tile_px((GFX_HUD + touch_btn_icon[b]) * 4 + (y / 8) * 2 + (x / 8) % 2, x % 8, y % 8)]);
             } else if (y < 184) {
                 uint8_t rgb[3];
@@ -418,6 +430,56 @@ static void world_screen(int x0, int y0, const char *path, int touch) {
 }
 
 static void top_screen(int x0, int y0, const char *path) { world_screen(x0, y0, path, 0); }
+
+/* The description box over a HUD picture and its text file, as
+ * draw_sub_description in main.c draws it with the HUD on the top screen:
+ * the frame and black over the rows it covers, their text replaced. */
+static void hud_description(TechContent c, const char *path, const char *text_path) {
+    static uint16_t cells[DESC_MAX_ROWS][DESC_COLS];
+    static uint8_t desc_tiles[DESC_TILES * GFX_TILE_BYTES], img[192][256][3];
+    static char lines[256][80];
+    gfx_build_desc_tiles(desc_tiles);
+    int rows = gfx_desc_layout(c, cells), n = 0;
+    FILE *f = fopen(path, "rb");
+    if (!f || fscanf(f, "P6 256 192 255") < 0 || fgetc(f) == EOF || fread(img, 1, sizeof(img), f) != sizeof(img)) {
+        if (f) fclose(f);
+        return;
+    }
+    fclose(f);
+    for (int y = 0; y < rows * 8; y++)
+        for (int x = 0; x < 256; x++) {
+            int code = cells[y / 8][x / 8] & ~DESC_ACCENT;
+            if (code >= DESC_GLYPH) code = DESC_GLYPH;   /* black: the console draws the letters */
+            uint16_t col = pal[desc_tiles[code * GFX_TILE_BYTES + (y % 8) * 8 + x % 8]];
+            img[y][x][0] = (uint8_t)((col & 31) << 3);
+            img[y][x][1] = (uint8_t)(((col >> 5) & 31) << 3);
+            img[y][x][2] = (uint8_t)(((col >> 10) & 31) << 3);
+        }
+    if (!(f = fopen(path, "wb"))) return;
+    fprintf(f, "P6\n256 192\n255\n");
+    fwrite(img, 1, sizeof(img), f);
+    fclose(f);
+    if (!(f = fopen(text_path, "r"))) return;
+    while (n < 256 && fgets(lines[n], sizeof(lines[n]), f))
+        if (atoi(lines[n]) >= rows) n++;   /* the HUD's text outside the box */
+    fclose(f);
+    if (!(f = fopen(text_path, "w"))) return;
+    for (int i = 0; i < n; i++) fputs(lines[i], f);
+    for (int r = 0; r < rows; r++) {
+        char text[DESC_COLS + 1];
+        int len = 0, accent = 0;
+        for (int k = 1; k < DESC_COLS - 1; k++) {
+            int code = cells[r][k] & ~DESC_ACCENT;
+            if (code < DESC_GLYPH) continue;
+            accent = cells[r][k] & DESC_ACCENT;
+            text[len++] = (char)(code - DESC_GLYPH + 32);
+        }
+        while (len && text[len - 1] == ' ') len--;
+        text[len] = 0;
+        if (len) fprintf(f, "%d 1 {%d}%s\n", r, accent ? TEXT_ACCENT : TEXT_LIGHT, text);
+    }
+    fclose(f);
+}
 
 /* The bottom screen during a game (like draw_sub_layer, draw_sub_sprites and
  * draw_game_text in main.c, layout in hud.h); the text goes to a side file,
@@ -1983,12 +2045,21 @@ int main(int argc, char **argv) {
 
     render((cx - 12) * 16, (cy - 11) * 16, "preview.ppm");
     top_screen(64, 56, "preview_top.ppm");
+    screen_desc = BLOCK_DRILL;   /* a block just chosen: its description over the world */
+    top_screen(64, 56, "preview_desc.ppm");
+    screen_desc = TECH_ITEM + ITEM_SILICON;
+    top_screen(64, 56, "preview_desc_item.ppm");
+    screen_desc = -1;
     world_screen(64, 56, "preview_touch.ppm", 1);
     title_screens(64, 56);
     w.unlocked[BLOCK_JUNCTION] = w.unlocked[BLOCK_ROUTER] = 1;
     /* the ship hit: its health bars a little down */
     if (w.units[0].alive) w.units[0].health = (int16_t)(unit_defs[w.units[0].type].health * 3 / 5);
     bottom_screen((cx - 12) * 16 + 64, (cy - 11) * 16 + 56, BLOCK_CONVEYOR, 0, "preview_bottom.ppm", "preview_bottom.txt");
+    /* the game on the touch screen: the HUD on top, with a block's description */
+    bottom_screen((cx - 12) * 16 + 64, (cy - 11) * 16 + 56, BLOCK_DRILL, 0, "preview_hud_desc.ppm",
+                  "preview_hud_desc.txt");
+    hud_description(BLOCK_DRILL, "preview_hud_desc.ppm", "preview_hud_desc.txt");
     {
         /* the tech tree: the sorter half paid, chosen */
         uint32_t keep[ITEM_COUNT];

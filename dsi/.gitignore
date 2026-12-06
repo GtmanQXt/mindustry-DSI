@@ -16,3 +16,4 @@ tests/preview_options_*
 tests/preview_tech_*
 tests/preview_sectors_*
 tests/preview_logic_*.txt
+tests/preview_hud_desc.txt

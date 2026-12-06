@@ -389,6 +389,12 @@ Lo que ya funciona:
   velocidad del cursor. Se abren desde el inicio o la pausa.
 - **Pantalla superior**: el juego, con scroll suave, y abajo una franja con los materiales que tiene el
   núcleo (los que caben).
+- **Descripciones** (las `*.description` del original en español, sin tildes porque la fuente solo tiene
+  ASCII; `tools/convert_descriptions.py`): al elegir un bloque para construir, su descripción sale
+  5 segundos en un recuadro arriba de la **pantalla de arriba**, con el nombre en amarillo (tocar el
+  recuadro del bloque elegido la vuelve a mostrar). En la rama de tecnología se ve la del nodo elegido
+  (bloques, materiales y líquidos). Con el juego en la pantalla táctil, el recuadro sale sobre el HUD,
+  que es entonces el de arriba.
 - **Juego en la pantalla táctil** (de serie; se cambia con el botón del HUD o la opción): el juego baja a la pantalla táctil y el HUD
   sube. El lápiz **solo mueve la nave**: va adonde se toca o se arrastra, y mina el mineral que haya ahí.
   La cruceta mueve el cursor de construcción y A/B ponen o quitan bloques, como siempre. Encima del
@@ -516,6 +522,7 @@ dsi/
     gfx.[ch]            organización de los tiles en VRAM, animaciones y qué sprite va en cada casilla
     sprites.[ch]        GENERADO: paleta y píxeles de los sprites originales convertidos
     font.[ch]           GENERADO: la tipografía del juego en celdas de 8x8
+    descriptions.[ch]   GENERADO: las descripciones del original (bloques, materiales, líquidos)
     techview.[ch]       pantalla de la rama de tecnología: líneas, nodos, cuadro de información
     logicview.[ch]      editor táctil de procesadores y mensajes <- LogicDialog, MessageBlock
     planetview.[ch]     el planeta Serpulo de la pantalla de sectores <- PlanetDialog, PlanetRenderer
@@ -527,6 +534,7 @@ dsi/
     convert_sprites.py  convierte core/assets-raw/sprites a sprites.c
     convert_sounds.sh   convierte core/assets/sounds a WAV mono de 16 kHz en audio/ (con ffmpeg)
     convert_font.py     convierte core/assets/fonts/font.woff a la fuente de 8x8 de font.c
+    convert_descriptions.py  saca las descripciones de bundle_es.properties a descriptions.c
     compose_preview.py  junta las dos pantallas de la vista previa en docs/preview_screens.png
     convert_maps.py     reduce los mapas de sector (core/assets/maps/serpulo/*.msav) a sector_maps.c
     msav.py             lee el formato .msav del original (regiones, suelos, bloques, edificios)

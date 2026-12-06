@@ -351,4 +351,25 @@ void gfx_build_arrow(uint8_t *out, int vertical, int valid);
 #define GFX_PREVIEW_PLAN 254
 void gfx_set_preview(int block, int x, int y, int rot, int valid);
 
+/* The description of a block, item or liquid (the original's
+ * `*.description`, descriptions.c) in a box across the top of the top
+ * screen: a frame, the name in Pal.accent and the text in light gray,
+ * wrapped at DESC_TEXT_W characters. gfx_desc_layout() fills a cell grid
+ * with DESC_* codes and returns its rows (0: nothing to show); the codes
+ * are the tiles of gfx_build_desc_tiles(), with DESC_ACCENT for the second
+ * palette of gfx_desc_ext_palette(). */
+#define DESC_COLS       32
+#define DESC_TEXT_W     (DESC_COLS - 2)
+#define DESC_MAX_LINES  12
+#define DESC_MAX_ROWS   (DESC_MAX_LINES + 3)
+#define DESC_FRAME      0         /* + 0..8: the frame's parts */
+#define DESC_GLYPH      9         /* + character - 32 */
+#define DESC_TILES      (DESC_GLYPH + 96)
+#define DESC_ACCENT     0x8000
+#define DESC_NONE       0xffff
+void gfx_build_desc_tiles(uint8_t out[DESC_TILES * GFX_TILE_BYTES]);
+void gfx_desc_ext_palette(uint16_t out[256], int accent);
+int gfx_desc_layout(TechContent c, uint16_t cells[DESC_MAX_ROWS][DESC_COLS]);
+const char *gfx_description(TechContent c);
+
 #endif
