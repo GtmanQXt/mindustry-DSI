@@ -949,6 +949,10 @@ uint32_t gfx_wall_shade(World *w, int x, int y) {
         int cx = x + (k & 1), cy = y + (k >> 1);   /* the corner between cx-1..cx, cy-1..cy */
         c[k] = (uint32_t)(wall_dark(cx - 1, cy - 1) + wall_dark(cx, cy - 1) +
                           wall_dark(cx - 1, cy) + wall_dark(cx, cy) + 2) / 4;
+        /* in steps of 4 (5 levels): fewer kinds of shaded rock, so a busy
+         * screen fits in the 128 block slots (up to 110 kinds per screen
+         * otherwise, 77 like this) */
+        c[k] = (c[k] + 2) / 4 * 4;
     }
     if (!(c[0] | c[1] | c[2] | c[3])) return 0;
     int g = GFX_ROCK + (t->aux < ROCK_STYLES ? t->aux : 0) * 2 + (int)(tile_hash(x, y) & 1);
