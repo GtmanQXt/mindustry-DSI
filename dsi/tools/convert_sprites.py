@@ -369,6 +369,19 @@ def over(base, top):
     return out
 
 
+def ore_shadow(img):
+    """OreBlock.createIcons(): under each chunk of ore, a shadow (black at
+    0.3) where the chunk is width / 8 - 1 pixels higher up"""
+    out = img.copy()
+    off = img.size[0] // 8 - 1
+    src, dst = img.load(), out.load()
+    for y in range(off, img.size[1]):
+        for x in range(img.size[0]):
+            if src[x, y][3] == 0 and src[x, y - off][3] != 0:
+                dst[x, y] = (0, 0, 0, 77)
+    return out
+
+
 def half(img):
     """32 px per tile -> 16 px per tile."""
     return img.resize((img.size[0] // 2, img.size[1] // 2), Image.BOX)
@@ -532,7 +545,7 @@ def build_images():
             base = load(find(f"{f}{v}"))
             per_ore = []
             for o in ORES:
-                img = base if o is None else over(base, load(find(f"{o}{v}")))
+                img = base if o is None else over(base, ore_shadow(load(find(f"{o}{v}"))))
                 per_ore.append(half(img))
             per_variant.append(per_ore)
         floors.append(per_variant)
@@ -829,9 +842,10 @@ def build_palette(images):
     else:
         strip = Image.new("RGB", (len(colors), 1))
         strip.putdata(colors)
-        q = strip.quantize(colors=MAX_COLORS, method=Image.Quantize.MEDIANCUT)
-        raw = q.getpalette()[:MAX_COLORS * 3]
-        pal = sorted(set(tuple(raw[i:i + 3]) for i in range(0, len(raw), 3)))
+        q = strip.quantize(colors=MAX_COLORS - 1, method=Image.Quantize.MEDIANCUT)
+        raw = q.getpalette()[:(MAX_COLORS - 1) * 3]
+        # and pure black, for the darkness of walls and of the night
+        pal = sorted(set(tuple(raw[i:i + 3]) for i in range(0, len(raw), 3)) | {(0, 0, 0)})
     return RESERVED + pal, len(unique)
 
 

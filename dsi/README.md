@@ -520,8 +520,11 @@ iluminada (elegido) según su paleta.
   día del planeta: 24 minutos, empezando por la mañana, y de noche quedan a un 20 % de luz. Dan luz el
   núcleo, las unidades, los generadores y fundidoras mientras trabajan, los proyectores y la roca
   caliente o de magma. La luz va por casilla y en 4 niveles (paletas oscurecidas), sin color.
-- **Paredes de roca**: el dibujo de pared sigue hasta 4 casillas dentro de la roca, cada vez más oscuro,
-  y más adentro solo oscuridad, como la oscuridad de las paredes del original.
+- **Paredes de roca**: el dibujo de pared sigue hasta 4 casillas dentro de la roca y se funde en negro
+  con un degradado suave por pixel (la oscuridad de cada casilla, mezclada entre las esquinas, con
+  tramado), como la oscuridad difuminada de las paredes del original. Esas rocas se dibujan al vuelo en
+  los huecos de VRAM de los bloques; si se acaban, se ven oscurecidas por casilla.
+- **Minerales**: llevan la sombra que el original les añade al cargar (`OreBlock.createIcons`).
 - **Bordes entre suelos** (`Floor.drawEdges`): el suelo de mayor prioridad se mete en el vecino con el
   borde irregular de `edge-stencil.png` (reducido a 16 px por casilla); solo se mezclan suelos de la
   misma capa (agua con agua, tierra con tierra). Los cuartos de casilla con borde se crean al vuelo

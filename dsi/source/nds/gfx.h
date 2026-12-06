@@ -176,6 +176,12 @@ extern const uint8_t edge_stencil[48][6];
  * generators and smelters and hot rocks. Returns 0 when nothing is dark. */
 int gfx_ambient_dark(const World *w);
 int gfx_light_levels(World *w, int tx0, int ty0, int tw, int th, uint8_t *lvl);
+/* The smooth darkness over rock walls: the key of the darkened picture of
+ * the rock at (x, y) (bit 31 set), 0 when it has none (lit, or all dark:
+ * gfx_block_at gives GFX_DARK); gfx_wall_shade_tile() draws the gfx of a
+ * key (GFX_BYTES) from the gfx in `tiles`. */
+uint32_t gfx_wall_shade(World *w, int x, int y);
+void gfx_wall_shade_tile(const uint8_t *tiles, uint32_t key, uint8_t *out);
 /* a gfx darkened to a light level (the GFX_PAL_SHADE* palettes) */
 int gfx_shade(int g, int level);
 

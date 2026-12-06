@@ -171,7 +171,19 @@ static void render(int ox, int oy, const char *path) {
             int g = gfx_block_planned(&w, ox / 16 + tx, oy / 16 + ty, plans[ty * (VIEW_W / 16) + tx] - 1);
             if (!g) continue;
             g = gfx_shade(g, light[ty * (VIEW_W / 16) + tx]);
-            blit_gfx(g, tx * 16, ty * 16);
+            uint32_t wkey = gfx_wall_shade(&w, ox / 16 + tx, oy / 16 + ty);
+            if (wkey) {
+                /* the smooth darkness of walls, as main.c puts it in a slot */
+                uint8_t pic[GFX_BYTES];
+                gfx_wall_shade_tile(tiles, wkey, pic);
+                for (int y = 0; y < 16; y++)
+                    for (int x = 0; x < 16; x++) {
+                        uint8_t c = pic[((y / 8) * 2 + x / 8) * 64 + (y % 8) * 8 + x % 8];
+                        if (c && GFX_PAL_OF(g)) c = gfx_ext_index(0, GFX_PAL_OF(g), c);
+                        if (c) fb[ty * 16 + y][tx * 16 + x] = c;
+                    }
+            } else
+                blit_gfx(g, tx * 16, ty * 16);
             for (int y = 0; y < 16; y++)   /* blocks hide the decals under them */
                 for (int x = 0; x < 16; x++) {
                     int t = (y / 8) * 2 + x / 8;

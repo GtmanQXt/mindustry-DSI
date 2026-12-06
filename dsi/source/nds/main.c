@@ -477,25 +477,49 @@ static inline int map_index(int hx, int hy) {
  * the block set, the least recently drawn one is reused. draw_map draws
  * the whole view every frame, so a slot not stamped this frame is free. */
 static u8 virt_slot[GFX_COUNT - GFX_VIRT];      /* slot + 1, 0 = not in VRAM */
-static u16 slot_gfx[GFX_BLOCK_SLOTS];           /* gfx in each slot, 0 = none */
+static u32 slot_key[GFX_BLOCK_SLOTS];           /* a virtual gfx, or a wall's darkness key (bit 31); 0 = none */
 static u32 slot_stamp[GFX_BLOCK_SLOTS];
+static u8 wall_hash[256];                       /* darkness key hash -> slot + 1, a hint */
 _Static_assert(GFX_BLOCK_SLOTS < 256, "slot numbers are bytes");
+
+/* the least recently drawn slot for `key`, its old content forgotten; -1
+ * when every slot is in use this frame */
+static int slot_take(u32 key) {
+    int best = 0;
+    for (int i = 1; i < GFX_BLOCK_SLOTS; i++)
+        if (slot_stamp[i] < slot_stamp[best]) best = i;
+    if (slot_key[best] && slot_stamp[best] == frame + 1) return -1;   /* too many kinds on screen */
+    if (slot_key[best] && !(slot_key[best] & 0x80000000u)) virt_slot[slot_key[best] - GFX_VIRT] = 0;
+    slot_key[best] = key;
+    return best;
+}
 
 static int block_gfx(int g) {
     int id = GFX_ID(g);
     if (id < GFX_VIRT) return g;
     int s = virt_slot[id - GFX_VIRT] - 1;
     if (s < 0) {
-        /* the oldest slot, if it was not drawn this frame */
-        int best = 0;
-        for (int i = 1; i < GFX_BLOCK_SLOTS; i++)
-            if (slot_stamp[i] < slot_stamp[best]) best = i;
-        if (slot_gfx[best] && slot_stamp[best] == frame + 1) return GFX_EMPTY;   /* too many kinds on screen */
-        if (slot_gfx[best]) virt_slot[slot_gfx[best] - GFX_VIRT] = 0;
-        s = best;
-        slot_gfx[s] = (u16)id;
+        if ((s = slot_take((u32)id)) < 0) return GFX_EMPTY;
         virt_slot[id - GFX_VIRT] = (u8)(s + 1);
         vram_copy(bg_tiles + (GFX_BLOCK_SLOT0 + s) * GFX_BYTES / 2, tiles + id * GFX_BYTES, GFX_BYTES);
+    }
+    slot_stamp[s] = frame + 1;
+    return (GFX_BLOCK_SLOT0 + s) | (g & 0xf000);
+}
+
+/* a rock with the smooth darkness of walls (gfx_wall_shade), made into a
+ * slot; `g` (the rock shaded by steps) when no slot is free */
+static int wall_gfx(u32 key, int g) {
+    int h = (int)((key * 2654435761u) >> 24), s = wall_hash[h] - 1;
+    if (s < 0 || slot_key[s] != key) {
+        for (s = 0; s < GFX_BLOCK_SLOTS && slot_key[s] != key; s++) {}
+        if (s == GFX_BLOCK_SLOTS) {
+            if ((s = slot_take(key)) < 0) return g;
+            static u8 buf[GFX_BYTES] __attribute__((aligned(4)));
+            gfx_wall_shade_tile(tiles, key, buf);
+            vram_copy(bg_tiles + (GFX_BLOCK_SLOT0 + s) * GFX_BYTES / 2, buf, GFX_BYTES);
+        }
+        wall_hash[h] = (u8)(s + 1);
     }
     slot_stamp[s] = frame + 1;
     return (GFX_BLOCK_SLOT0 + s) | (g & 0xf000);
@@ -595,7 +619,9 @@ static void draw_map(void) {
         for (int tx = tx0; tx < tx0 + VIEW_TW; tx++) {
             int i = (ty - ty0) * VIEW_TW + tx - tx0;
             put_floor(tx, ty, gfx_shade(gfx_floor_at(&world, tx, ty), light[i]));
-            put_gfx(map_block, tx, ty, gfx_shade(gfx_block_planned(&world, tx, ty, plans[i] - 1), light[i]));
+            int g = gfx_shade(gfx_block_planned(&world, tx, ty, plans[i] - 1), light[i]);
+            u32 wall = GFX_ID(g) >= GFX_ROCK && GFX_ID(g) < GFX_DARK ? gfx_wall_shade(&world, tx, ty) : 0;
+            put_gfx(map_block, tx, ty, wall ? wall_gfx(wall, g) : g);
         }
     fx_draw_decals(cam_x, cam_y);
     bgSetScroll(bg_floor, cam_x, cam_y);
@@ -2105,7 +2131,8 @@ static void planet_leave(void) {
     set_ext_palette(PLANET_PAL, ext);
     /* the virtual gfx in their slots are gone; the animations go in again */
     memset(virt_slot, 0, sizeof(virt_slot));
-    memset(slot_gfx, 0, sizeof(slot_gfx));
+    memset(slot_key, 0, sizeof(slot_key));
+    memset(wall_hash, 0, sizeof(wall_hash));
     memset(slot_stamp, 0, sizeof(slot_stamp));
     edges_forget();
     conveyor_frame = ticonveyor_frame = drill_frame = -1;

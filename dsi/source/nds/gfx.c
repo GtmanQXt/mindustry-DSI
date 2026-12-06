@@ -479,14 +479,8 @@ void gfx_build_tiles(uint8_t *out) {
         put(out, GFX_ROCK + r * 2 + 1, spr_rock[r][1]);
     }
 
-    /* darkness inside rock masses: the darkest colour of the palette */
-    uint8_t dark = SPR_PAL_WHITE;
-    int best = 3 * 31 + 1;
-    for (int i = SPR_PAL_WHITE + 1; i < 256; i++) {
-        uint16_t c = spr_palette[i];
-        int lum = (c & 31) + ((c >> 5) & 31) + ((c >> 10) & 31);
-        if (lum < best) { best = lum; dark = (uint8_t)i; }
-    }
+    /* darkness inside rock masses: black, like the original */
+    uint8_t dark = nearest(0, 0, 0);
     memset(out + GFX_DARK * GFX_BYTES, dark, GFX_BYTES);
     memset(out + GFX_FLOOR_DARK * GFX_BYTES, dark, GFX_BYTES);
 
@@ -849,6 +843,63 @@ static int rock_gfx(World *w, const Tile *t, int x, int y) {
     if (depth >= ROCK_DEPTH_DARK) return GFX_DARK;
     int g = GFX_ROCK + (t->aux < ROCK_STYLES ? t->aux : 0) * 2 + (int)(tile_hash(x, y) & 1);
     return g | GFX_PAL(shade[depth]);
+}
+
+/* Smooth darkness over walls, as the original blurs its darkness texture:
+ * each rock tile has a darkness of 0..16 by its depth, the corners of a
+ * tile average the four tiles around them and each pixel mixes its tile's
+ * corners, darkened through a table of palette colours (with an ordered
+ * dither between steps). */
+static int wall_dark(int x, int y) {
+    static const uint8_t by_depth[ROCK_DEPTH_DARK + 1] = { 0, 0, 4, 8, 12, 16 };
+    if (x < 0 || y < 0 || x >= WORLD_W || y >= WORLD_H) return 16;
+    return by_depth[rock_depth[y * WORLD_W + x]];
+}
+
+uint32_t gfx_wall_shade(World *w, int x, int y) {
+    const Tile *t = world_tile(w, x, y);
+    if (!t || t->block != BLOCK_ROCK) return 0;
+    rock_depth_refresh(w);
+    if (!rock_depth || rock_depth[y * WORLD_W + x] >= ROCK_DEPTH_DARK) return 0;
+    uint32_t c[4];
+    for (int k = 0; k < 4; k++) {
+        int cx = x + (k & 1), cy = y + (k >> 1);   /* the corner between cx-1..cx, cy-1..cy */
+        c[k] = (uint32_t)(wall_dark(cx - 1, cy - 1) + wall_dark(cx, cy - 1) +
+                          wall_dark(cx - 1, cy) + wall_dark(cx, cy) + 2) / 4;
+    }
+    if (!(c[0] | c[1] | c[2] | c[3])) return 0;
+    int g = GFX_ROCK + (t->aux < ROCK_STYLES ? t->aux : 0) * 2 + (int)(tile_hash(x, y) & 1);
+    return 0x80000000u | (uint32_t)(g - GFX_ROCK) << 20 | c[0] | c[1] << 5 | c[2] << 10 | c[3] << 15;
+}
+
+#define DARK_STEPS 8
+void gfx_wall_shade_tile(const uint8_t *tiles, uint32_t key, uint8_t *out) {
+    static uint8_t lut[DARK_STEPS + 1][256];
+    static int ready;
+    if (!ready) {
+        for (int k = 0; k <= DARK_STEPS; k++)
+            for (int i = 0; i < 256; i++) {
+                uint16_t v = spr_palette[i];
+                int m = DARK_STEPS - k;
+                lut[k][i] = !i ? 0 : k == 0 ? (uint8_t)i
+                          : nearest((v & 31) * m / DARK_STEPS, ((v >> 5) & 31) * m / DARK_STEPS, ((v >> 10) & 31) * m / DARK_STEPS);
+            }
+        ready = 1;
+    }
+    static const uint8_t bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+    const uint8_t *src = tiles + (GFX_ROCK + (int)(key >> 20 & 0x7ff)) * GFX_BYTES;
+    int c0 = (int)(key & 31), c1 = (int)(key >> 5 & 31), c2 = (int)(key >> 10 & 31), c3 = (int)(key >> 15 & 31);
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 16; x++) {
+            int fx = 2 * x + 1, fy = 2 * y + 1;   /* /32 */
+            int top = c0 * (32 - fx) + c1 * fx, bot = c2 * (32 - fx) + c3 * fx;
+            int d = top * (32 - fy) + bot * fy;   /* darkness x 16 x 1024 */
+            /* steps of 16384 * 16 / DARK_STEPS, dithered */
+            int s = (d * DARK_STEPS / 1024 + bayer[y & 3][x & 3]) / 16;
+            if (s > DARK_STEPS) s = DARK_STEPS;
+            int i = ((y / 8) * 2 + x / 8) * 64 + (y % 8) * 8 + x % 8;
+            out[i] = lut[s][src[i]];
+        }
 }
 
 int gfx_floor_at(World *w, int x, int y) {
