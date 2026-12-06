@@ -204,7 +204,9 @@ static void render(int ox, int oy, const char *path) {
                         if (c) fb[ty * 16 + y][tx * 16 + x] = c;
                     }
             } else if (wkey) {
-                /* the smooth darkness of walls, as main.c puts it in a slot */
+                /* the smooth darkness of walls, as main.c puts it in a slot
+                 * (with only the light's shade on top) */
+                g = gfx_shade(GFX_ID(g), light[ty * (VIEW_W / 16) + tx]);
                 gfx_wall_shade_tile(tiles, wkey, pic);
                 for (int y = 0; y < 16; y++)
                     for (int x = 0; x < 16; x++) {

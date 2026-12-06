@@ -234,6 +234,15 @@ static void vram_copy(u16 *dst, const u8 *src, int bytes) {
     for (int i = 0; i < bytes / 2; i++) dst[i] = (u16)(src[2 * i] | (src[2 * i + 1] << 8));
 }
 
+/* DMA from a buffer the CPU just wrote: the data cache holds the new
+ * bytes until flushed, and DMA reads main RAM, so without the flush the
+ * DSi gets the old contents (palettes with stray colours; emulators
+ * have no cache and show it right) */
+static void dma_copy_ram(const void *src, void *dst, u32 bytes) {
+    DC_FlushRange(src, bytes);
+    dmaCopy(src, dst, bytes);
+}
+
 static u8 tiles[GFX_COUNT * GFX_BYTES];
 static u16 pal[256];
 
@@ -307,14 +316,14 @@ static void video_init_sub(void) {
     static u16 ext[256];
     for (int st = 0; st < ICON_STATES; st++) {
         gfx_ext_palette_sub(ext, st);
-        dmaCopy(ext, VRAM_H_EXT_PALETTE[1][st], sizeof(ext));
-        dmaCopy(ext, VRAM_H_EXT_PALETTE[2][st], sizeof(ext));
+        dma_copy_ram(ext, VRAM_H_EXT_PALETTE[1][st], sizeof(ext));
+        dma_copy_ram(ext, VRAM_H_EXT_PALETTE[2][st], sizeof(ext));
     }
     vramSetBankH(VRAM_H_SUB_BG_EXT_PALETTE);
     bgExtPaletteEnableSub();
 
     oamInit(&oamSub, SpriteMapping_1D_32, false);
-    dmaCopy(pal, SPRITE_PALETTE_SUB, sizeof(pal));
+    dma_copy_ram(pal, SPRITE_PALETTE_SUB, sizeof(pal));
     static u8 buf[32 * 32];
     u8 colour[3] = { gfx_team_color(TEAM_SHARDED), gfx_team_color(TEAM_CRUX), SPR_PAL_WHITE };
     for (int i = 0; i < 3; i++) {
@@ -373,8 +382,8 @@ static void video_init(void) {
     map_floor = bgGetMapPtr(bg_floor);
 
     gfx_palette(pal);
-    dmaCopy(pal, BG_PALETTE, sizeof(pal));
-    dmaCopy(pal, SPRITE_PALETTE, sizeof(pal));
+    dma_copy_ram(pal, BG_PALETTE, sizeof(pal));
+    dma_copy_ram(pal, SPRITE_PALETTE, sizeof(pal));
     /* extended palettes (VRAM E): BG0 (blocks) has one per item, for the
      * item region of drills, and the construction sites' one; the other
      * layers use the shared palette */
@@ -382,15 +391,15 @@ static void video_init(void) {
     static u16 ext[256];
     for (int i = 0; i < GFX_EXT_PALS; i++) {
         gfx_ext_palette_main(ext, i);
-        dmaCopy(ext, VRAM_E_EXT_PALETTE[0][i], sizeof(ext));
+        dma_copy_ram(ext, VRAM_E_EXT_PALETTE[0][i], sizeof(ext));
     }
     /* the floor and decal layers: the shades of the lighting (gfx_shade) */
     for (int slot = 1; slot < 3; slot++)
         for (int i = 0; i < GFX_EXT_PALS; i++) {
             gfx_ext_palette_main(ext, i);
-            dmaCopy(ext, VRAM_E_EXT_PALETTE[slot][i], sizeof(ext));
+            dma_copy_ram(ext, VRAM_E_EXT_PALETTE[slot][i], sizeof(ext));
         }
-    dmaCopy(pal, VRAM_E_EXT_PALETTE[3][0], sizeof(pal));
+    dma_copy_ram(pal, VRAM_E_EXT_PALETTE[3][0], sizeof(pal));
     vramSetBankE(VRAM_E_BG_EXT_PALETTE);
     bgExtPaletteEnable();
 
@@ -405,7 +414,7 @@ static void video_init(void) {
     vramSetBankF(VRAM_F_LCD);
     for (int slot = 0; slot < GFX_SPR_PALS; slot++) {
         gfx_sprite_ext_palette(ext, slot);
-        dmaCopy(ext, VRAM_F_EXT_SPR_PALETTE[slot], sizeof(ext));
+        dma_copy_ram(ext, VRAM_F_EXT_SPR_PALETTE[slot], sizeof(ext));
     }
     vramSetBankF(VRAM_F_SPRITE_EXT_PALETTE);
 
@@ -665,7 +674,9 @@ static void draw_map(void) {
             put_floor(tx, ty, gfx_shade(gfx_floor_at(&world, tx, ty), light[i]));
             int g = gfx_shade(gfx_block_planned(&world, tx, ty, plans[i] - 1), light[i]);
             u32 wall = GFX_ID(g) >= GFX_ROCK && GFX_ID(g) < GFX_DARK ? gfx_wall_shade(&world, tx, ty) : 0;
-            if (wall) g = wall_gfx(wall, g);
+            /* the smooth darkness is in the slot's picture: only the
+             * light's shade on top, not the steps of rock_gfx as well */
+            if (wall) g = wall_gfx(wall, gfx_shade(GFX_ID(g), light[i]));
             else if (GFX_ID(g) >= GFX_VIRT) g = display_gfx(tx, ty, g);
             put_block(tx, ty, g);
         }
@@ -2262,7 +2273,7 @@ static void planet_aim(void) {
 /* one of BG0's extended palettes (VRAM E is the CPU's while it is written) */
 static void set_ext_palette(int n, const u16 *p) {
     vramSetBankE(VRAM_E_LCD);
-    dmaCopy(p, VRAM_E_EXT_PALETTE[0][n], 256 * 2);
+    dma_copy_ram(p, VRAM_E_EXT_PALETTE[0][n], 256 * 2);
     vramSetBankE(VRAM_E_BG_EXT_PALETTE);
 }
 
