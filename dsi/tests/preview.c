@@ -454,7 +454,7 @@ static void bottom_screen(int cam_x, int cam_y, BlockId sel, int rotation, const
     BORDER(HUD_PANEL_COL, HUD_GRID_ROW, HUD_PANEL_W, HUD_GRID_H);
     int cat = block_category[sel];
     for (int c = 0; c < CAT_COUNT; c++) ICON(HUD_CAT_COL + (c % 2) * 2, HUD_CAT_ROW + (c / 2) * 2, GFX_TAB + c * 2 + (c == cat));
-    ICON(HUD_ROTATE_COL, HUD_ROTATE_ROW, GFX_ROTATE);
+    if (block_defs[sel].rotatable) ICON(HUD_ROTATE_COL, HUD_ROTATE_ROW, GFX_ROTATE);
     int sl = 0, sel_col = -1, sel_row = 0;
     for (int i = 0; i < (int)(sizeof(build_menu) / sizeof(build_menu[0])) && sl < ICON_SLOTS; i++) {
         BlockId b = build_menu[i];
@@ -469,10 +469,10 @@ static void bottom_screen(int cam_x, int cam_y, BlockId sel, int rotation, const
     int k = 0;
     for (int i = ITEM_COPPER; i < ITEM_COUNT && k < 4; i++)
         if (block_defs[sel].cost[i]) {
-            int row = HUD_INFO_ROW + 3 + k / 2, col = HUD_TEXT_COL + (k % 2) * 7;
+            int row = HUD_INFO_ROW + 3 + k / 2, col = HUD_TEXT_COL + (k % 2) * HUD_COST_PITCH, c = block_defs[sel].cost[i];
             over[row][col] = 1000 + i;
-            fprintf(f, "%d %d {%d}%d\n", row, col + 1, w.core_items[i] >= block_defs[sel].cost[i] ? TEXT_LIGHT : TEXT_RED,
-                    block_defs[sel].cost[i]);
+            fprintf(f, c >= 10000 ? "%d %d {%d}%dk\n" : "%d %d {%d}%d\n", row, col + 1,
+                    w.core_items[i] >= (uint32_t)c ? TEXT_LIGHT : TEXT_RED, c >= 10000 ? c / 1000 : c);
             k++;
         }
     #undef ICON

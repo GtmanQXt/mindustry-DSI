@@ -397,8 +397,8 @@ Lo que ya funciona:
 - **Pantalla inferior (táctil)**, ordenada como el HUD del original en el móvil (`HudFragment` y
   `PlacementFragment`), sobre fondo negro con los marcos del juego:
   - **Botones arriba a la izquierda** con los iconos del original: menú (abre la pausa), pausa/continuar
-    (detiene la partida sin abrir el menú), la **rama de tecnología** y, tras el de rotar, el de pasar
-    el juego a la pantalla táctil.
+    (detiene la partida sin abrir el menú), la **rama de tecnología**, el de pasar el juego a la pantalla
+    táctil, deshacer el último plan y cancelar todos los planes.
   - **Recuadro de oleada** debajo, como el del original: a la izquierda el **icono de tu nave** entre
     dos **barras laterales de vida** en `Pal.health` (las `SideBar` de `HudFragment`, que se vacían de
     arriba abajo), y al lado «Oleada N», el tiempo hasta la próxima (o «En pausa»), los enemigos
@@ -408,9 +408,10 @@ Lo que ya funciona:
     la cámara ahí.
   - **Panel de bloques** (derecha), como el menú de construcción del original: arriba el bloque elegido
     (icono, nombre, costo con los iconos de los materiales, en rojo si el núcleo no tiene bastante, y
-    la rotación o «Bloqueado»); debajo los bloques de la categoría en filas de 4 (los bloqueados,
+    la rotación o «Bloqueado», con el **botón de rotar** abajo a la derecha, bajo los materiales, si el
+    bloque se puede rotar; los costos de 10000 o más se escriben «16k»); debajo los bloques de la categoría en filas de 4 (los bloqueados,
     oscuros) y, a su derecha, las 9 categorías del original en dos columnas (líquidos y unidades
-    aún vacías). El botón de rotar está junto a los de arriba a la izquierda.
+    aún vacías).
   - Debajo del panel, lo que hay bajo el cursor (contenido, vida, energía), los mensajes y la nave (o lo
     que lleva, o los FPS).
 - **Rama de tecnología** (`SerpuloTechTree` del original, con los bloques de este port), dibujada como el

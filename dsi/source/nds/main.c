@@ -1084,16 +1084,16 @@ static void draw_sub_layer(int screen) {
     int k = 0;
     for (int i = ITEM_COPPER; i < ITEM_COUNT && k < 4; i++)
         if (block_defs[sel].cost[i]) {
-            map_sub[(HUD_INFO_ROW + 3 + k / 2) * 32 + HUD_TEXT_COL + (k % 2) * 7] = (u16)(SUB_ITEM_TILE0 + i);
+            map_sub[(HUD_INFO_ROW + 3 + k / 2) * 32 + HUD_TEXT_COL + (k % 2) * HUD_COST_PITCH] = (u16)(SUB_ITEM_TILE0 + i);
             k++;
         }
+    if (block_defs[sel].rotatable) sub_icon(HUD_ROTATE_COL, HUD_ROTATE_ROW, GFX_ROTATE);
 
     /* the blocks of the category in rows of 4, the categories at their right */
     over_border(HUD_PANEL_COL, HUD_GRID_ROW, HUD_PANEL_W, HUD_GRID_H, FRAME_GRAY);
     int cat = current_category();
     for (int c = 0; c < CAT_COUNT; c++)
         sub_icon(HUD_CAT_COL + (c % 2) * 2, HUD_CAT_ROW + (c / 2) * 2, GFX_TAB + c * 2 + (c == cat));
-    sub_icon(HUD_ROTATE_COL, HUD_ROTATE_ROW, GFX_ROTATE);
     select_col = -1;
     for (int s = 0; s < ICON_SLOTS; s++) {
         int i = category_block(cat, s);
@@ -1580,8 +1580,9 @@ static void draw_game_text(void) {
     int k = 0;
     for (int i = ITEM_COPPER; i < ITEM_COUNT && k < 4; i++)
         if (block_defs[sel].cost[i]) {
-            snprintf(buf, sizeof(buf), "%d", block_defs[sel].cost[i]);
-            tx_putn(HUD_INFO_ROW + 3 + k / 2, HUD_TEXT_COL + (k % 2) * 7 + 1, 5,
+            int c = block_defs[sel].cost[i];   /* 4 digits: 16000 is "16k" */
+            snprintf(buf, sizeof(buf), c >= 10000 ? "%dk" : "%d", c >= 10000 ? c / 1000 : c);
+            tx_putn(HUD_INFO_ROW + 3 + k / 2, HUD_TEXT_COL + (k % 2) * HUD_COST_PITCH + 1, HUD_COST_PITCH - 1,
                     world.core_items[i] >= block_defs[sel].cost[i] ? TEXT_LIGHT : TEXT_RED, buf);
             k++;
         }
@@ -1590,7 +1591,7 @@ static void draw_game_text(void) {
         if (block_is_sorter(sel) || sel == BLOCK_UNLOADER || sel == BLOCK_LANDING_PAD)
             snprintf(buf, sizeof(buf), "Filtro %s", item_defs[sorter_filter].label);
         else snprintf(buf, sizeof(buf), "Rotar %s", rot_text[rotation]);
-        tx_putn(HUD_INFO_ROW + 5, HUD_TEXT_COL, HUD_TEXT_W, TEXT_GRAY, buf);
+        tx_putn(HUD_INFO_ROW + 5, HUD_TEXT_COL, HUD_STATE_W, TEXT_GRAY, buf);
     }
 
     /* under the panel: the block under the cursor, messages, help */
@@ -2801,8 +2802,11 @@ static void handle_touch(u32 down, u32 held) {
     /* the top-left buttons and the skip-wave button */
     if (row >= HUD_BAR_ROW && row < HUD_BAR_ROW + 2 && col < HUD_BAR_COLS) {
         hud_button(col < HUD_PAUSE_COL ? HUD_ICON_MENU : col < HUD_TREE_COL ? HUD_ICON_PAUSE
-                   : col < HUD_ROTATE_COL ? HUD_ICON_TREE : col < HUD_SWAP_COL ? HUD_ICON_ROTATE
-                   : col < HUD_UNDO_COL ? HUD_ICON_SWAP : col < HUD_CANCEL_COL ? HUD_ICON_UNDO : HUD_ICON_CANCEL);
+                   : col < HUD_SWAP_COL ? HUD_ICON_TREE : col < HUD_UNDO_COL ? HUD_ICON_SWAP : col < HUD_CANCEL_COL ? HUD_ICON_UNDO : HUD_ICON_CANCEL);
+        return;
+    }
+    if (row >= HUD_ROTATE_ROW && row < HUD_ROTATE_ROW + 2 && col >= HUD_ROTATE_COL && col < HUD_ROTATE_COL + 2) {
+        if (block_defs[build_menu[selected]].rotatable) hud_button(HUD_ICON_ROTATE);
         return;
     }
     if (row >= HUD_SKIP_ROW && row < HUD_SKIP_ROW + 2 && col >= HUD_SKIP_COL && col < HUD_SKIP_COL + 2) {

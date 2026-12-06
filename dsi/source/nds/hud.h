@@ -22,12 +22,10 @@
 #define HUD_MENU_COL   0
 #define HUD_PAUSE_COL  2
 #define HUD_TREE_COL   4
-#define HUD_ROTATE_COL 6
-#define HUD_ROTATE_ROW HUD_BAR_ROW
-#define HUD_SWAP_COL   8      /* the game to the touch screen and back */
-#define HUD_UNDO_COL   10     /* the last plan out of the queue */
-#define HUD_CANCEL_COL 12     /* every plan out */
-#define HUD_BAR_COLS   14
+#define HUD_SWAP_COL   6      /* the game to the touch screen and back */
+#define HUD_UNDO_COL   8      /* the last plan out of the queue */
+#define HUD_CANCEL_COL 10     /* every plan out */
+#define HUD_BAR_COLS   12
 
 /* with the game on the touch screen: buttons over the world's top-left
  * corner (2x2 cells each): the menu, pause, rotate, undo, cancel the plans
@@ -61,6 +59,10 @@ static const int touch_btn_icon[TOUCH_BTNS] = { 0 /* MENU */, 1 /* PAUSE */, 5 /
 #define HUD_PANEL_W    15
 #define HUD_INFO_ROW   0      /* frame of the chosen block: rows 0..6 */
 #define HUD_INFO_H     7
+#define HUD_COST_PITCH 5      /* the cost: 2 per row, an item icon and 4 digits */
+#define HUD_ROTATE_COL 29     /* rotate button: under the cost, at the frame's right */
+#define HUD_ROTATE_ROW (HUD_INFO_ROW + 4)
+#define HUD_STATE_W    11     /* the line under the cost, left of the button */
 #define HUD_GRID_ROW   7      /* frame of the blocks and categories: rows 7..18 */
 #define HUD_GRID_H     12
 #define ICON_COL       18     /* the blocks: 4 per row, 2 cells apart */
