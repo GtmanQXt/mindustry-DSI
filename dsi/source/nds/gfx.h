@@ -32,7 +32,7 @@
 #define STRIP_GFX   ((STRIP_TILES + 3) / 4)
 /* the HUD's buttons (GFX_HUD + n); swap: the game to the other screen */
 enum { HUD_ICON_MENU = 0, HUD_ICON_PAUSE, HUD_ICON_PLAY, HUD_ICON_TREE, HUD_ICON_SWAP, HUD_ICON_ROTATE,
-       HUD_ICON_UNDO, HUD_ICON_CANCEL, HUD_ICONS };
+       HUD_ICON_UNDO, HUD_ICON_CANCEL, HUD_ICON_INFO, HUD_ICONS };
 #define GFX_ICON_SLOTS (ICON_SLOTS_HUD + 1)   /* the panel's blocks and the chosen one */
 #define ICON_SLOTS_HUD 20
 enum {

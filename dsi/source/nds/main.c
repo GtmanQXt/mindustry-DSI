@@ -31,6 +31,7 @@
 #include "techview.h"
 #include "hud.h"
 #include "logicview.h"
+#include "infoview.h"
 
 #define SCREEN_W 256
 #define SCREEN_H 192
@@ -143,7 +144,8 @@ static int storage_ok;            /* the SD/flashcard could be mounted */
 static int saved_wave = -1;       /* wave of the last autosave */
 
 /* What the bottom screen shows. */
-enum { SCREEN_GAME, SCREEN_TECH, SCREEN_PAUSE, SCREEN_TITLE, SCREEN_OPTIONS, SCREEN_ABOUT, SCREEN_SECTORS, SCREEN_LOGIC };
+enum { SCREEN_GAME, SCREEN_TECH, SCREEN_PAUSE, SCREEN_TITLE, SCREEN_OPTIONS, SCREEN_ABOUT, SCREEN_SECTORS, SCREEN_LOGIC,
+       SCREEN_INFO };
 static LogicView logic_view;   /* the processor / message editor, open over the game */
 
 /* What the program is doing: the title menu (the original's MenuFragment)
@@ -195,6 +197,13 @@ static const char *pause_items[PAUSE_COUNT] = {
 /* Tech tree screen (the original's ResearchDialog). The game waits while
  * it is open. */
 static int tech_open;
+/* the chosen block's information (infoview.h), over the bottom screen */
+static int info_open;
+static InfoText info_text;
+static int info_scroll;                  /* first line shown */
+static int info_drag_y, info_drag_scroll, info_dragging;
+#define INFO_TOP   4                     /* rows of the lines: INFO_TOP.. */
+#define INFO_ROWS  (TECH_BACK_ROW - INFO_TOP)
 static TechView tech_view;
 static int tech_sel = -1;                 /* node with the info box, -1 none */
 static int tech_scroll_x, tech_scroll_y;  /* BG1 scroll over the tree's plane, px */
@@ -699,7 +708,7 @@ static void draw_map(void) {
     /* the chosen block under the cursor, like a plan (red if it cannot go
      * there); not over buildings, which it would hide */
     BlockId sel = build_menu[selected];
-    int show = app_state == ST_GAME && !paused && !tech_open && !logic_view.open && !world.game_over &&
+    int show = app_state == ST_GAME && !paused && !tech_open && !logic_view.open && !info_open && !world.game_over &&
                !(keysHeld() & KEY_B);
     for (int dy = 0; show && dy < block_defs[sel].size; dy++)
         for (int dx = 0; dx < block_defs[sel].size; dx++) {
@@ -739,7 +748,7 @@ static int desc_content(void) {
         last_selected = selected;
         desc_until = frame + DESC_SHOW_FRAMES;
     }
-    if (app_state != ST_GAME || paused || logic_view.open) return -1;
+    if (app_state != ST_GAME || paused || logic_view.open || info_open) return -1;
     if (tech_open) return tech_sel >= 0 ? (int)tech_view.nodes[tech_sel].content : -1;
     return frame < desc_until ? (int)build_menu[selected] : -1;
 }
@@ -1092,6 +1101,7 @@ static int icon_state(BlockId b, int is_selected) {
 
 /* The panel layer (BG1) of a screen. */
 static void draw_tech_plane(void);
+static void draw_info_layer(void);
 static void draw_tech_layer(void);
 
 static void over_frame(int col, int row, int w, int h, int kind);
@@ -1121,6 +1131,7 @@ static void draw_sub_layer(int screen) {
     if (screen == SCREEN_TITLE) draw_title_layer();
     if (screen == SCREEN_OPTIONS) draw_options_layer();
     if (screen == SCREEN_SECTORS) draw_sectors_layer();
+    if (screen == SCREEN_INFO) { draw_info_layer(); return; }
     if (screen >= SCREEN_PAUSE) return;
     /* the game: black panels with the button frame, like the original's HUD */
     for (int i = 0; i < 32 * 32; i++) map_sub[i] = SUB_BLACK;
@@ -1130,6 +1141,7 @@ static void draw_sub_layer(int screen) {
     sub_icon(HUD_SWAP_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_SWAP);
     sub_icon(HUD_UNDO_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_UNDO);
     sub_icon(HUD_CANCEL_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_CANCEL);
+    sub_icon(HUD_INFO_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_INFO);
     over_border(0, HUD_WAVE_ROW, HUD_WAVE_W, HUD_WAVE_H, FRAME_GRAY);
     sub_icon(HUD_SHIP_COL, HUD_SHIP_ROW + 1, GFX_SHIP);
     ship_icon_shown = -1;
@@ -1184,7 +1196,7 @@ static void update_minimap(void) {
 /* Units and the camera's view over the minimap. */
 static void draw_sub_sprites(void) {
     oamClear(&oamSub, 0, 128);
-    if (paused || tech_open || logic_view.open || app_state != ST_GAME) return;
+    if (paused || tech_open || logic_view.open || info_open || app_state != ST_GAME) return;
     /* priority 2: over the panels (BG1), under a description box (BG2) */
     int id = 0, ox = MINI_COL * 8, oy = MINI_ROW * 8;
     if (select_col >= 0)
@@ -1594,6 +1606,92 @@ static void draw_tech(void) {
     tx_flush();
 }
 
+/* ------------------------------------------------------------------ */
+/* The information of a block (the original's ContentInfoDialog)      */
+/* ------------------------------------------------------------------ */
+
+/* the chosen block's icon and name at the top, its lines (infoview.c)
+ * scrolling below, the back button at the bottom */
+static void draw_info_layer(void) {
+    for (int i = 0; i < 32 * 32; i++) map_sub[i] = SUB_BLACK;
+    BlockId b = build_menu[selected];
+    sub_icon_slot(1, 1, gfx_icon(b, world_unlocked(&world, b) ? ICON_NORMAL : ICON_LOCKED), 0);
+    for (int r = 0; r < INFO_ROWS && info_scroll + r < info_text.count; r++) {
+        const InfoLine *l = &info_text.lines[info_scroll + r];
+        if (l->item) map_sub[(INFO_TOP + r) * 32 + 1 + l->indent] = (u16)(SUB_ITEM_TILE0 + l->item);
+    }
+    over_frame(TECH_BACK_COL, TECH_BACK_ROW, TECH_BACK_W, 3, FRAME_GRAY);
+}
+
+static void draw_info(void) {
+    memset(tx_text, ' ', sizeof(tx_text));
+    memset(tx_color, TEXT_WHITE, sizeof(tx_color));
+    BlockId b = build_menu[selected];
+    tx_put(0, (32 - 11) / 2, TEXT_ACCENT, "Informacion");
+    tx_put(1, 4, TEXT_WHITE, b == BLOCK_CORE ? "Nucleo: Shard" : block_defs[b].label);
+    tx_put(2, 4, TEXT_GRAY, category_labels[block_category[b]]);
+    for (int r = 0; r < INFO_ROWS && info_scroll + r < info_text.count; r++) {
+        const InfoLine *l = &info_text.lines[info_scroll + r];
+        int col = 1 + l->indent + (l->item ? 2 : 0);
+        tx_put(INFO_TOP + r, col, l->color, l->label);
+        tx_put(INFO_TOP + r, col + (int)strlen(l->label), TEXT_WHITE, l->value);
+    }
+    /* more above or below */
+    if (info_scroll > 0) tx_put(INFO_TOP, 31, TEXT_ACCENT, "^");
+    if (info_scroll + INFO_ROWS < info_text.count) tx_put(INFO_TOP + INFO_ROWS - 1, 31, TEXT_ACCENT, "v");
+    tx_put(TECH_BACK_ROW + 1, TECH_BACK_COL + (TECH_BACK_W - (int)strlen(TECH_BACK_LABEL)) / 2, TEXT_WHITE,
+           TECH_BACK_LABEL);
+    tx_flush();
+}
+
+static void open_info(BlockId b) {
+    infoview_build(b, &info_text);
+    info_open = 1;
+    info_scroll = 0;
+    info_dragging = 0;
+    ui_dirty = 1;
+}
+
+static void close_info(void) {
+    info_open = 0;
+    fx_ui_sound(FX_SOUND_BUTTON);
+    ui_dirty = 1;
+}
+
+static void info_scroll_to(int line) {
+    int max = info_text.count - INFO_ROWS;
+    if (line > max) line = max;
+    if (line < 0) line = 0;
+    if (line != info_scroll) {
+        info_scroll = line;
+        ui_dirty = 1;
+    }
+}
+
+/* the cross or L/R scroll it, the stylus drags it; B, START or "Atras" close it */
+static void info_input(u32 down, u32 held, u32 rep) {
+    if (down & (KEY_B | KEY_START)) { close_info(); return; }
+    if (rep & KEY_UP) info_scroll_to(info_scroll - 1);
+    if (rep & KEY_DOWN) info_scroll_to(info_scroll + 1);
+    if (rep & KEY_L) info_scroll_to(info_scroll - INFO_ROWS);
+    if (rep & KEY_R) info_scroll_to(info_scroll + INFO_ROWS);
+    if (!(held & KEY_TOUCH)) { info_dragging = 0; return; }
+    touchPosition touch;
+    touchRead(&touch);
+    int col = touch.px / 8, row = touch.py / 8;
+    if (down & KEY_TOUCH) {
+        if (row >= TECH_BACK_ROW && col >= TECH_BACK_COL && col < TECH_BACK_COL + TECH_BACK_W) {
+            close_info();
+            return;
+        }
+        info_dragging = 1;
+        info_drag_y = touch.py;
+        info_drag_scroll = info_scroll;
+        return;
+    }
+    if (info_dragging) info_scroll_to(info_drag_scroll - (touch.py - info_drag_y) / 8);
+}
+
 /* text cut to `width` columns */
 static void tx_putn(int row, int col, int width, int color, const char *text) {
     char buf[33];
@@ -1732,7 +1830,8 @@ static void draw_game_text(void) {
 static void draw_ui(void) {
     int screen = app_state == ST_TITLE ? SCREEN_TITLE : app_state == ST_OPTIONS ? SCREEN_OPTIONS
                : app_state == ST_ABOUT ? SCREEN_ABOUT : app_state == ST_SECTORS ? SCREEN_SECTORS
-               : paused ? SCREEN_PAUSE : tech_open ? SCREEN_TECH : logic_view.open ? SCREEN_LOGIC : SCREEN_GAME;
+               : paused ? SCREEN_PAUSE : tech_open ? SCREEN_TECH : logic_view.open ? SCREEN_LOGIC
+               : info_open ? SCREEN_INFO : SCREEN_GAME;
     if (screen != shown_screen) {
         consoleClear();
         tx_reset_shown();
@@ -1746,6 +1845,7 @@ static void draw_ui(void) {
     else if (screen == SCREEN_SECTORS) draw_sectors();
     else if (screen == SCREEN_PAUSE) draw_pause();
     else if (screen == SCREEN_TECH) draw_tech();
+    else if (screen == SCREEN_INFO) draw_info();
     else if (screen == SCREEN_LOGIC) {
         logicview_draw(&logic_view, &world, tx_text, tx_color);
         tx_flush();
@@ -2212,7 +2312,7 @@ static int save_settings(void) {
 /* The world goes on the touch screen only while playing with that
  * option on; menus always use the touch screen. */
 static int screens_swapped(void) {
-    return app_state == ST_GAME && opt.swap_screens && !paused && !tech_open && !logic_view.open;
+    return app_state == ST_GAME && opt.swap_screens && !paused && !tech_open && !logic_view.open && !info_open;
 }
 
 static void apply_screens(void) {
@@ -2402,7 +2502,7 @@ static void options_input(u32 down, u32 rep) {
 static void enter_game(void) {
     app_state = ST_GAME;
     has_game = 1;
-    paused = tech_open = 0;
+    paused = tech_open = info_open = 0;
     ui_dirty = 1;
 }
 
@@ -2778,7 +2878,7 @@ static void quit_to_title(void) {
         return;
     }
     if (world.game_over) has_game = 0;
-    paused = tech_open = 0;
+    paused = tech_open = info_open = 0;
     app_state = ST_TITLE;
     title_sel = has_game ? TITLE_CONTINUE : TITLE_NEW;
     message = storage_ok && has_game ? "Partida guardada" : "";
@@ -2866,6 +2966,9 @@ static void hud_button(int icon) {
         case HUD_ICON_CANCEL:
             cancel_plans();
             break;
+        case HUD_ICON_INFO:
+            open_info(build_menu[selected]);
+            break;
     }
     fx_ui_sound(FX_SOUND_BUTTON);
     ui_dirty = 1;
@@ -2917,7 +3020,8 @@ static void handle_touch(u32 down, u32 held) {
     /* the top-left buttons and the skip-wave button */
     if (row >= HUD_BAR_ROW && row < HUD_BAR_ROW + 2 && col < HUD_BAR_COLS) {
         hud_button(col < HUD_PAUSE_COL ? HUD_ICON_MENU : col < HUD_TREE_COL ? HUD_ICON_PAUSE
-                   : col < HUD_SWAP_COL ? HUD_ICON_TREE : col < HUD_UNDO_COL ? HUD_ICON_SWAP : col < HUD_CANCEL_COL ? HUD_ICON_UNDO : HUD_ICON_CANCEL);
+                   : col < HUD_SWAP_COL ? HUD_ICON_TREE : col < HUD_UNDO_COL ? HUD_ICON_SWAP : col < HUD_CANCEL_COL ? HUD_ICON_UNDO
+                   : col < HUD_INFO_COL ? HUD_ICON_CANCEL : HUD_ICON_INFO);
         return;
     }
     if (row >= HUD_ROTATE_ROW && row < HUD_ROTATE_ROW + 2 && col >= HUD_ROTATE_COL && col < HUD_ROTATE_COL + 2) {
@@ -2977,6 +3081,7 @@ static int handle_input(void) {
     if (paused) return pause_input(down, rep);
     if (tech_open) { tech_input(down, held, rep); return 1; }
     if (logic_view.open) { logic_input(down, rep); return 1; }
+    if (info_open) { info_input(down, held, rep); return 1; }
     if (down & KEY_START) {
         paused = 1;
         pause_sel = PAUSE_RESUME;
@@ -3113,7 +3218,7 @@ int main(int argc, char *argv[]) {
 
         if (!handle_input()) break;
         if (app_state == ST_SECTORS) planet_update(keysHeld(), keysDown());
-        if (app_state == ST_GAME && !paused && !sim_paused && !tech_open && !logic_view.open) {
+        if (app_state == ST_GAME && !paused && !sim_paused && !tech_open && !logic_view.open && !info_open) {
             /* the ship follows the cursor and mines the ore under it; with
              * the game on the touch screen it goes where the stylus sends it */
             if (!screens_swapped() || ship_x < 0) { ship_x = cur_x; ship_y = cur_y; }

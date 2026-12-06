@@ -389,6 +389,13 @@ Lo que ya funciona:
   velocidad del cursor. Se abren desde el inicio o la pausa.
 - **Pantalla superior**: el juego, con scroll suave, y abajo una franja con los materiales que tiene el
   núcleo (los que caben).
+- **Información** de un bloque (`ContentInfoDialog` del original, `source/nds/infoview.c`), con el botón «i»
+  del HUD (o el de encima del mapa con el juego en la táctil): en la pantalla táctil, su icono y nombre,
+  **Objetivo** (la descripción), **General** (vida, tamaño, tiempo de construcción y coste con los iconos de
+  los materiales), objetos, líquidos y energía que guarda o usa, y **Función**: velocidad y minerales de los
+  taladros, entrada, salida y tiempo de las fábricas, y en las torretas alcance, imprecisión, cadencia,
+  si apuntan al aire o a tierra, refrigerante y cada munición con su daño, daño en área, multiplicador…
+  Se desplaza arrastrando o con la cruceta; mientras está abierta el juego espera.
 - **Descripciones** (las `*.description` del original en español, sin tildes porque la fuente solo tiene
   ASCII; `tools/convert_descriptions.py`): al elegir un bloque para construir, su descripción sale
   5 segundos en un recuadro arriba de la **pantalla de arriba**, con el nombre en amarillo (tocar el
@@ -404,7 +411,7 @@ Lo que ya funciona:
   `PlacementFragment`), sobre fondo negro con los marcos del juego:
   - **Botones arriba a la izquierda** con los iconos del original: menú (abre la pausa), pausa/continuar
     (detiene la partida sin abrir el menú), la **rama de tecnología**, el de pasar el juego a la pantalla
-    táctil, deshacer el último plan y cancelar todos los planes.
+    táctil, deshacer el último plan, cancelar todos los planes e **información** del bloque elegido.
   - **Recuadro de oleada** debajo, como el del original: a la izquierda el **icono de tu nave** entre
     dos **barras laterales de vida** en `Pal.health` (las `SideBar` de `HudFragment`, que se vacían de
     arriba abajo), y al lado «Oleada N», el tiempo hasta la próxima (o «En pausa»), los enemigos
@@ -466,6 +473,7 @@ Lo que ya funciona:
 | L / R, o el botón de rotar | Rotar: una flecha sobre el cursor muestra hacia dónde apuntará el bloque, y el bloque se ve bajo el cursor como un plan (en rojo si no se puede poner ahí) |
 | Botón de deshacer (flecha hacia atrás) | Quitar de la cola el último plan puesto (o el último desmontaje marcado) que aún no se haya hecho |
 | Botón de cancelar (X) | Quitar todos los planes de la cola (las obras empezadas se quedan) |
+| Botón de información (i) | Ver la información del bloque elegido: arrastra o usa arriba/abajo (L/R por páginas); B o «Atrás» vuelve |
 | X / Y | Bloque siguiente / anterior (pasa de una categoría a otra) |
 | SELECT | Cambiar el item del clasificador |
 | A sobre un clasificador o descargador | Configurarlo con el filtro elegido |
@@ -524,6 +532,7 @@ dsi/
     font.[ch]           GENERADO: la tipografía del juego en celdas de 8x8
     descriptions.[ch]   GENERADO: las descripciones del original (bloques, materiales, líquidos)
     techview.[ch]       pantalla de la rama de tecnología: líneas, nodos, cuadro de información
+    infoview.[ch]       la información de un bloque (sus estadísticas) <- ContentInfoDialog, Stats
     logicview.[ch]      editor táctil de procesadores y mensajes <- LogicDialog, MessageBlock
     planetview.[ch]     el planeta Serpulo de la pantalla de sectores <- PlanetDialog, PlanetRenderer
     planet_data.c       GENERADO: paleta, colores, relieve, luces, sectores, iconos y textura del planeta

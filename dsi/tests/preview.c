@@ -19,6 +19,7 @@
 #include "planetview.h"
 #include "hud.h"
 #include "logicview.h"
+#include "infoview.h"
 
 #define VIEW_W (24 * 16)
 #define VIEW_H (18 * 16)
@@ -502,6 +503,7 @@ static void bottom_screen(int cam_x, int cam_y, BlockId sel, int rotation, const
     ICON(HUD_SWAP_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_SWAP);
     ICON(HUD_UNDO_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_UNDO);
     ICON(HUD_CANCEL_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_CANCEL);
+    ICON(HUD_INFO_COL, HUD_BAR_ROW, GFX_HUD + HUD_ICON_INFO);
     BORDER(0, HUD_WAVE_ROW, HUD_WAVE_W, HUD_WAVE_H);
     ICON(HUD_SHIP_COL, HUD_SHIP_ROW + 1, GFX_SHIP);
     /* the ship's health bars (over: 2000 + tile, + 100 flipped) */
@@ -689,6 +691,56 @@ static void title_screens(int x0, int y0) {
     fclose(f);
 }
 
+
+/* The information screen (main.c's draw_info_layer and draw_info) of a
+ * block, scrolled to line `scroll`: picture and text file. */
+static void info_screen(BlockId b, int scroll, const char *name) {
+    enum { TOP = 4, ROWS = TECH_BACK_ROW - 4 };
+    static InfoText t;
+    static uint8_t frame[9 * 64], item[64];
+    static int cell[24][32];   /* -1 black, 0..8 frame part, 100 + item, 200 + icon part */
+    char path[64];
+    infoview_build(b, &t);
+    gfx_build_frame(frame, FRAME_GRAY);
+    for (int r = 0; r < 24; r++)
+        for (int c = 0; c < 32; c++) cell[r][c] = -1;
+    for (int k = 0; k < 4; k++) cell[1 + k / 2][1 + k % 2] = 200 + k;
+    for (int r = 0; r < ROWS && scroll + r < t.count; r++)
+        if (t.lines[scroll + r].item) cell[TOP + r][1 + t.lines[scroll + r].indent] = 100 + t.lines[scroll + r].item;
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < TECH_BACK_W; c++)
+            cell[TECH_BACK_ROW + r][TECH_BACK_COL + c] = (r == 0 ? 0 : r == 2 ? 2 : 1) * 3 + (c == 0 ? 0 : c == TECH_BACK_W - 1 ? 2 : 1);
+    int icon = gfx_icon(b, ICON_NORMAL);
+    snprintf(path, sizeof(path), "%s.ppm", name);
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    fprintf(f, "P6\n256 192\n255\n");
+    for (int y = 0; y < 192; y++)
+        for (int x = 0; x < 256; x++) {
+            int v = cell[y / 8][x / 8], ix = x % 8, iy = y % 8;
+            uint8_t c = gfx_black();
+            if (v >= 200) c = tile_px((GFX_ID(icon) * 4 + v - 200) | (GFX_PAL_OF(icon) << 16), ix, iy);
+            else if (v >= 100) { gfx_build_item_on_black(item, (ItemId)(v - 100)); c = item[iy * 8 + ix]; }
+            else if (v >= 0) c = frame[v * 64 + iy * 8 + ix];
+            put_rgb(f, pal[c ? c : gfx_black()]);
+        }
+    fclose(f);
+    snprintf(path, sizeof(path), "%s.txt", name);
+    if (!(f = fopen(path, "w"))) return;
+    fprintf(f, "0 10 {%d}Informacion\n1 4 %s\n2 4 {%d}%s\n", TEXT_ACCENT, block_defs[b].label, TEXT_GRAY,
+            category_labels[block_category[b]]);
+    for (int r = 0; r < ROWS && scroll + r < t.count; r++) {
+        const InfoLine *l = &t.lines[scroll + r];
+        int col = 1 + l->indent + (l->item ? 2 : 0);
+        fprintf(f, "%d %d {%d}%s\n", TOP + r, col, l->color, l->label);
+        if (l->value[0]) fprintf(f, "%d %d %s\n", TOP + r, col + (int)strlen(l->label), l->value);
+    }
+    if (scroll > 0) fprintf(f, "%d 31 {%d}^\n", TOP, TEXT_ACCENT);
+    if (scroll + ROWS < t.count) fprintf(f, "%d 31 {%d}v\n", TOP + ROWS - 1, TEXT_ACCENT);
+    fprintf(f, "%d %d %s\n", TECH_BACK_ROW + 1, TECH_BACK_COL + (TECH_BACK_W - (int)strlen(TECH_BACK_LABEL)) / 2,
+            TECH_BACK_LABEL);
+    fclose(f);
+}
 
 /* The tech tree screen as main.c draws it (draw_tech_plane, draw_tech_layer,
  * draw_tech): the tree scrolled by (scx, scy) cells, node `sel` chosen. */
@@ -2113,6 +2165,8 @@ int main(int argc, char **argv) {
             techview_node_cell(&v, sel, &gx, &gy);
             tech_screen(gx - 20, gy - 12, sel, 1, "preview_tech_all_bottom");
         }
+        info_screen(BLOCK_SCATTER, 0, "preview_info_bottom");
+        info_screen(BLOCK_SCATTER, 16, "preview_info2_bottom");
         memcpy(w.unlocked, keep_blocks, sizeof(keep_blocks));
         memcpy(w.liquids_unlocked, keep_liquids, sizeof(keep_liquids));
         memcpy(w.items_unlocked, keep_unlocked, sizeof(keep_unlocked));

@@ -17,6 +17,7 @@
 #include "sector.h"
 #include "logicview.h"
 #include "techview.h"
+#include "infoview.h"
 
 static int failures = 0;
 #define CHECK(cond) do { \
@@ -2822,6 +2823,36 @@ static void test_tech_grid(void) {
     printf("rama de tecnologia: %dx%d casillas, cabe\n", x1 - x0 + TECH_NODE_CELLS, y1 - y0 + TECH_NODE_CELLS);
 }
 
+/* The information screen: every block's lines fit the screen, and the
+ * Scatter's stats are the original's (range 220 world units, reload 18
+ * ticks with 2 shots, lead flak: 3 damage, 40 in 15 world units). */
+static const InfoLine *info_find(const InfoText *t, const char *label) {
+    for (int i = 0; i < t->count; i++)
+        if (!strncmp(t->lines[i].label, label, strlen(label))) return &t->lines[i];
+    return NULL;
+}
+
+static void test_infoview(void) {
+    static InfoText t;
+    for (int b = BLOCK_AIR + 1; b < BLOCK_COUNT; b++) {
+        if (!block_defs[b].buildable) continue;
+        infoview_build((BlockId)b, &t);
+        CHECK(t.count > 3 && t.count < INFO_MAX_LINES);
+        for (int i = 0; i < t.count; i++) {
+            const InfoLine *l = &t.lines[i];
+            CHECK(l->indent + (l->item ? 2 : 0) + (int)strlen(l->label) + (int)strlen(l->value) <= INFO_W);
+        }
+    }
+    infoview_build(BLOCK_SCATTER, &t);
+    const InfoLine *l = info_find(&t, "Alcance: ");
+    CHECK(l && !strcmp(l->value, "27.5 bloques"));
+    CHECK((l = info_find(&t, "Cadencia de tiro: ")) && !strcmp(l->value, "6.67/seg"));
+    CHECK((l = info_find(&t, "Apunta al aire: ")) && !strcmp(l->value, "Si"));
+    CHECK(info_find(&t, "40 dano en area ~"));
+    CHECK(info_find(&t, "Objetivo"));
+    printf("informacion: %d lineas de la Scatter\n", t.count);
+}
+
 int main(void) {
     printf("sizeof(World) = %u bytes\n", (unsigned)sizeof(World));
     test_generate();
@@ -2877,6 +2908,7 @@ int main(void) {
     test_logic();
     test_logicview();
     test_tech_grid();
+    test_infoview();
     test_save_load();
     if (failures) { printf("%d comprobaciones fallidas\n", failures); return 1; }
     printf("todas las pruebas pasaron\n");

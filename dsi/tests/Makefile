@@ -13,10 +13,10 @@ run: test_core
 preview: preview_tool
 	./preview_tool
 
-test_core: test_core.c $(CORE) ../source/nds/logicview.c $(HEADERS)
-	$(CC) $(CFLAGS) -o $@ test_core.c $(CORE) ../source/nds/logicview.c -lm
+test_core: test_core.c $(CORE) ../source/nds/logicview.c ../source/nds/infoview.c ../source/nds/descriptions.c $(HEADERS)
+	$(CC) $(CFLAGS) -o $@ test_core.c $(CORE) ../source/nds/logicview.c ../source/nds/infoview.c ../source/nds/descriptions.c -lm
 
-NDS_HOST := ../source/nds/gfx.c ../source/nds/sprites.c ../source/nds/font.c ../source/nds/techview.c ../source/nds/planetview.c ../source/nds/planet_data.c ../source/nds/edge_stencil.c ../source/nds/logicview.c ../source/nds/descriptions.c
+NDS_HOST := ../source/nds/gfx.c ../source/nds/sprites.c ../source/nds/font.c ../source/nds/techview.c ../source/nds/planetview.c ../source/nds/planet_data.c ../source/nds/edge_stencil.c ../source/nds/logicview.c ../source/nds/descriptions.c ../source/nds/infoview.c
 preview_tool: preview.c $(NDS_HOST) $(CORE) $(HEADERS)
 	$(CC) $(CFLAGS) -o $@ preview.c $(NDS_HOST) $(CORE) -lm
 

@@ -311,7 +311,7 @@ static void build_toolbar(uint8_t *out) {
             *gfx_px(out, GFX_ROTATE, x, y) = spr_ui_icons[SPR_UI_ROTATE][y * 16 + x] ? SPR_PAL_WHITE : black;
         }
     static const uint8_t hud_icon[HUD_ICONS] = { SPR_UI_MENU, SPR_UI_PAUSE, SPR_UI_PLAY, SPR_UI_TREE, SPR_UI_TERRAIN,
-                                                  SPR_UI_ROTATE, SPR_UI_UNDO, SPR_UI_CANCEL };
+                                                  SPR_UI_ROTATE, SPR_UI_UNDO, SPR_UI_CANCEL, SPR_UI_INFO };
     for (int i = 0; i < HUD_ICONS; i++)
         for (int y = 0; y < 16; y++)
             for (int x = 0; x < 16; x++)
