@@ -184,7 +184,7 @@ SaveResult save_read(World *w, const char *path) {
     SaveResult r = !ok ? SAVE_CORRUPT
                  : fnv1a(tmp, sizeof(World)) != h.checksum || !save_validate(tmp) ? SAVE_CORRUPT
                  : SAVE_OK;
-    if (r == SAVE_OK) memcpy(w, tmp, sizeof(World));
+    if (r == SAVE_OK) { memcpy(w, tmp, sizeof(World)); world_blocks_changed(); }
     free(tmp);
     return r;
 }

@@ -56,6 +56,7 @@ static uint8_t done_mask(const Campaign *c) {
 void sector_start(World *w, const Campaign *c, SectorId s) {
     const SectorMap *m = &sector_maps[s];
     memset(w, 0, sizeof(*w));
+    world_blocks_changed();
     w->map_w = m->w;
     w->map_h = m->h;
     /* outside the map: rock */

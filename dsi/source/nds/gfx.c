@@ -9,6 +9,7 @@
 #include "font.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 _Static_assert(SPR_ITEMS == ITEM_COUNT - 1, "sprites.c is out of date: run convert_sprites.py");
@@ -206,6 +207,16 @@ void gfx_ext_palette_main(uint16_t *pal, int item) {
         }
         return;
     }
+    if (item == GFX_PAL_SHADE1 || item == GFX_PAL_SHADE2 || item == GFX_PAL_SHADE3) {
+        /* the darkness over walls inside a rock mass: 3/4, 1/2, 1/4 of the light */
+        int keep = item == GFX_PAL_SHADE1 ? 3 : item == GFX_PAL_SHADE2 ? 2 : 1;
+        for (int i = 1; i < 256; i++) {
+            uint16_t v = pal[i];
+            int r = (v & 31) * keep / 4, g = ((v >> 5) & 31) * keep / 4, b = ((v >> 10) & 31) * keep / 4;
+            pal[i] = (uint16_t)(r | (g << 5) | (b << 10));
+        }
+        return;
+    }
     if (item > ITEM_NONE && item < ITEM_COUNT) {
         uint32_t c = item_defs[item].color;
         pal[SPR_PAL_MARKER] = (uint16_t)(((c >> 19) & 31) | (((c >> 11) & 31) << 5) | (((c >> 3) & 31) << 10));
@@ -386,6 +397,11 @@ void gfx_ship_icon(int unit_type, uint8_t out[256]) {
  * for buildings, otherwise the floor's or the ore's. */
 uint8_t gfx_minimap_pixel(World *w, int x, int y, int scale) {
     if (x >= world_map_w(w) || y >= world_map_h(w)) return gfx_minimap_color(w, -1, -1);
+    /* the core, a little larger than it is so it shows at this scale */
+    const Tile *core = world_tile(w, w->core_x, w->core_y);
+    if (core && block_is_core(core->block) &&
+        x + scale > w->core_x - 3 && x <= w->core_x + 3 && y + scale > w->core_y - 3 && y <= w->core_y + 3)
+        return gfx_minimap_color(w, w->core_x, w->core_y);
     for (int dy = 0; dy < scale; dy++)
         for (int dx = 0; dx < scale; dx++) {
             const Tile *t = world_tile(w, x + dx, y + dy);
@@ -413,7 +429,7 @@ uint8_t gfx_minimap_color(World *w, int x, int y) {
         lut[C_DARKSAND] = nearest(16, 13, 11);
         lut[C_ROCK] = nearest(6, 6, 7);
         lut[C_TEAM] = nearest(31, 26, 15);       /* sharded: ffd37f */
-        lut[C_CORE] = nearest(31, 31, 24);
+        lut[C_CORE] = nearest(31, 20, 6);        /* the team's colour, brighter: shows on snow */
         lut[C_SPAWN] = nearest(30, 10, 10);      /* crux: f25555 */
         lut[C_DARK] = nearest(1, 1, 1);
         ready = 1;
@@ -553,6 +569,67 @@ static int is_rock(World *w, int x, int y) {
     return !t || t->block == BLOCK_ROCK;
 }
 
+/* Darkness of static walls (World.getDarkness / BlockRenderer): a rock is
+ * drawn as a wall up to ROCK_DEPTH_DARK - 1 tiles into a rock mass, darker
+ * the deeper it lies, and as plain darkness beyond. rock_depth holds the
+ * distance (8 neighbours) to the nearest open tile, capped; it is rebuilt
+ * when the terrain may have changed (world_blocks_gen). */
+#define ROCK_DEPTH_DARK 5
+static uint8_t *rock_depth;
+static uint32_t depth_gen;
+static const World *depth_world;
+
+static void rock_depth_refresh(World *w) {
+    uint32_t gen = world_blocks_gen();
+    if (rock_depth && depth_world == w && depth_gen == gen) return;
+    if (!rock_depth && !(rock_depth = malloc(WORLD_W * WORLD_H))) return;
+    depth_world = w;
+    depth_gen = gen;
+    uint8_t *d = rock_depth;
+    /* two passes of a chessboard distance transform; outside the world is rock */
+    for (int y = 0; y < WORLD_H; y++)
+        for (int x = 0; x < WORLD_W; x++) {
+            int i = y * WORLD_W + x;
+            if (w->tiles[i].block != BLOCK_ROCK) { d[i] = 0; continue; }
+            int m = ROCK_DEPTH_DARK;
+            if (x > 0 && d[i - 1] < m) m = d[i - 1];
+            if (y > 0) {
+                const uint8_t *u = d + i - WORLD_W;
+                if (u[0] < m) m = u[0];
+                if (x > 0 && u[-1] < m) m = u[-1];
+                if (x < WORLD_W - 1 && u[1] < m) m = u[1];
+            }
+            d[i] = (uint8_t)(m < ROCK_DEPTH_DARK ? m + 1 : ROCK_DEPTH_DARK);
+        }
+    for (int y = WORLD_H - 1; y >= 0; y--)
+        for (int x = WORLD_W - 1; x >= 0; x--) {
+            int i = y * WORLD_W + x;
+            if (!d[i]) continue;
+            int m = d[i] - 1;
+            if (x < WORLD_W - 1 && d[i + 1] < m) m = d[i + 1];
+            if (y < WORLD_H - 1) {
+                const uint8_t *u = d + i + WORLD_W;
+                if (u[0] < m) m = u[0];
+                if (x < WORLD_W - 1 && u[1] < m) m = u[1];
+                if (x > 0 && u[-1] < m) m = u[-1];
+            }
+            d[i] = (uint8_t)(m + 1);
+        }
+}
+
+static int rock_gfx(World *w, const Tile *t, int x, int y) {
+    /* extended palettes 0 (lit edge) and the three shades */
+    static const uint8_t shade[ROCK_DEPTH_DARK] = { 0, 0, GFX_PAL_SHADE1, GFX_PAL_SHADE2, GFX_PAL_SHADE3 };
+    int depth;
+    rock_depth_refresh(w);
+    if (rock_depth) depth = rock_depth[y * WORLD_W + x];
+    else depth = is_rock(w, x + 1, y) && is_rock(w, x - 1, y) &&
+                 is_rock(w, x, y + 1) && is_rock(w, x, y - 1) ? ROCK_DEPTH_DARK : 1;
+    if (depth >= ROCK_DEPTH_DARK) return GFX_DARK;
+    int g = GFX_ROCK + (t->aux < ROCK_STYLES ? t->aux : 0) * 2 + (int)(tile_hash(x, y) & 1);
+    return g | GFX_PAL(shade[depth]);
+}
+
 int gfx_floor_at(World *w, int x, int y) {
     Tile *t = world_tile(w, x, y);
     if (!t) return GFX_FLOOR_DARK;
@@ -661,11 +738,7 @@ int gfx_block_at(World *w, int x, int y) {
         return g;
     }
     switch (t->block) {
-        case BLOCK_ROCK:
-            if (is_rock(w, x + 1, y) && is_rock(w, x - 1, y) &&
-                is_rock(w, x, y + 1) && is_rock(w, x, y - 1))
-                return GFX_DARK;
-            return GFX_ROCK + (t->aux < ROCK_STYLES ? t->aux : 0) * 2 + (int)(tile_hash(x, y) & 1);
+        case BLOCK_ROCK: return rock_gfx(w, t, x, y);
         case BLOCK_CONVEYOR:
         case BLOCK_TITANIUM_CONVEYOR: {
             /* sprite (0..4) + mirror -> index in CONVEYOR_SHAPES of the converter */

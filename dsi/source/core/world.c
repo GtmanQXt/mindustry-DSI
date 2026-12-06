@@ -179,6 +179,7 @@ static void make_vents(World *w, uint32_t seed) {
 
 void world_generate(World *w, uint32_t seed) {
     memset(w, 0, sizeof(*w));
+    world_blocks_changed();
     rng_state = seed ? seed : 0x9e3779b9u;
 
     Noise floor_noise, rock_noise;
@@ -2818,7 +2819,9 @@ static int bcount, blist_dirty = 1;
 static const World *blist_world;
 static uint32_t blist_tick;     /* the tick it is valid for */
 
-void world_blocks_changed(void) { blist_dirty = 1; }
+static uint32_t blocks_gen;
+void world_blocks_changed(void) { blist_dirty = 1; blocks_gen++; }
+uint32_t world_blocks_gen(void) { return blocks_gen; }
 
 /* 1 if the list was made again */
 static int blist_refresh(World *w) {

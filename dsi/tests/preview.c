@@ -1504,6 +1504,20 @@ static void campaign_scene(void) {
         if (ox > WORLD_W * 16 - VIEW_W) ox = WORLD_W * 16 - VIEW_W;
         if (oy > WORLD_H * 16 - VIEW_H) oy = WORLD_H * 16 - VIEW_H;
         render(ox, oy, "preview.ppm");
+        {
+            /* a stretch of wall: the view whose rock and open ground are most even */
+            int vw = VIEW_W / 16, vh = VIEW_H / 16, best = -1, bx = 0, by = 0;
+            for (int ty = 0; ty + vh <= world_map_h(&w); ty += 4)
+                for (int tx = 0; tx + vw <= world_map_w(&w); tx += 4) {
+                    int rock = 0;
+                    for (int y = ty; y < ty + vh; y++)
+                        for (int x = tx; x < tx + vw; x++) rock += world_tile(&w, x, y)->block == BLOCK_ROCK;
+                    int d = 2 * rock - vw * vh, score = vw * vh - (d < 0 ? -d : d);
+                    if (score > best) { best = score; bx = tx; by = ty; }
+                }
+            snprintf(path, sizeof(path), "preview_sector%d_walls.ppm", s);
+            render(bx * 16, by * 16, path);
+        }
         snprintf(path, sizeof(path), "preview_sector%d_top.ppm", s);
         top_screen(VIEW_W / 2 - 128 + (w.core_x * 16 + 8 - VIEW_W / 2 - ox), VIEW_H / 2 - 92 + (w.core_y * 16 + 8 - VIEW_H / 2 - oy), path);
     }

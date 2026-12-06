@@ -308,6 +308,7 @@ static void spawn_player(World *w) {
 }
 
 void combat_init(World *w, uint32_t seed) {
+    world_blocks_changed();   /* spawns and corridors change the terrain */
     w->rng = seed | 1;
     fields_wanted = 0;
     memset(w->units, 0, sizeof(w->units));

@@ -99,6 +99,10 @@ _Static_assert(GFX_COUNT < 4096, "gfx numbers have 12 bits");
 #define GFX_PAL_GHOST 15
 #define GFX_PAL_PLAN  14
 #define GFX_PAL_BREAK 12
+/* shades of rock walls deep in a rock mass (items no drill mines either) */
+#define GFX_PAL_SHADE1 9
+#define GFX_PAL_SHADE2 10
+#define GFX_PAL_SHADE3 11
 #define GFX_EXT_PALS  16
 #define GFX_ID(g)     ((g) & 0xfff)
 #define GFX_PAL_OF(g) (((g) >> 12) & 15)

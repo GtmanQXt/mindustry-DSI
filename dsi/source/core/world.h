@@ -235,6 +235,8 @@ void world_generate(World *w, uint32_t seed);
  * on the map or taking one away by hand. */
 const int32_t *world_buildings(World *w, int *count);
 void world_blocks_changed(void);
+/* counts world_blocks_changed() calls: the terrain may differ when it moves */
+uint32_t world_blocks_gen(void);
 
 /* *p = a zeroed table of `bytes`, the first time (aborts with no memory) */
 void world_table(void **p, size_t bytes);
