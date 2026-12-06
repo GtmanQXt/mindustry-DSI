@@ -2822,7 +2822,11 @@ int main(int argc, char *argv[]) {
         draw_sprites();
         draw_sub_sprites();
 
-        if (ui_dirty || (++frame % 15) == 0) draw_ui();
+        /* counted every frame: the block slots and floor edges stamp with it
+         * (`ui_dirty || ++frame` skipped it while the panel was redrawn,
+         * and then no slot was ever free) */
+        frame++;
+        if (ui_dirty || frame % 15 == 0) draw_ui();
 
         fps_frames++;
         fps_ticks += timerElapsed(2);
