@@ -2266,22 +2266,30 @@ static void center_cursor(void) {
 /* Going into a game: making or loading a map takes a moment, and the
  * first frames of a new view fill the tiles and slots of the whole screen
  * (and the minimap shows the old map for a while): it looked broken. So
- * the screens fade to black first (the music too, then its stream stops),
- * the work is done in the dark, the new view is drawn for a few frames
- * still dark, and then it fades in. */
+ * the screens fade to black first, the work is done in the dark, the new
+ * view is drawn for a few frames still dark, and then it fades in.
+ * The music fades out with the screens and then plays silence for a whole
+ * buffer of maxmod's stream: it is filled by hand each frame, so while the
+ * game is busy maxmod plays the buffer over and over (closing the stream
+ * and opening it again instead left the DSi with a black screen). */
 #define LOAD_FADE 8
+#define LOAD_HUSH 20   /* frames: more than STREAM_LEN (0.3 s) of silence */
 static int dark_frames;   /* frames still dark while the new view is drawn */
 static int fade_in;       /* frames of fading in left (16 = black) */
 
 static void load_begin(void) {
     int music = app_state == ST_GAME ? MUSIC_GAME : MUSIC_MENU;
-    for (int f = 1; f <= LOAD_FADE; f++) {
+    for (int f = 1; f <= LOAD_FADE + LOAD_HUSH; f++) {
         swiWaitForVBlank();
-        setBrightness(3, -16 * f / LOAD_FADE);
-        music_duck(256 - 256 * f / LOAD_FADE);
+        int k = f < LOAD_FADE ? f : LOAD_FADE;
+        setBrightness(3, -16 * k / LOAD_FADE);
+        music_duck(256 - 256 * k / LOAD_FADE);
+        if (f == LOAD_FADE) {
+            music_cut();            /* a game starts quiet */
+            music = MUSIC_GAME;
+        }
         music_update(music);
     }
-    music_suspend();
 }
 
 static void load_done(void) {
@@ -3437,7 +3445,7 @@ int main(int argc, char *argv[]) {
         if (ui_dirty || frame % 15 == 0) draw_ui();
         music_update(app_state == ST_GAME ? MUSIC_GAME : MUSIC_MENU);
         if (dark_frames > 0) {
-            if (--dark_frames == 0) music_resume();
+            if (--dark_frames == 0) music_duck(256);
         } else if (fade_in > 0) {
             setBrightness(3, -(--fade_in));
         }

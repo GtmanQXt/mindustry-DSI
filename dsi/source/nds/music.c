@@ -52,7 +52,6 @@ static int mode_shown = -1;
 static int gap;                       /* frames of silence before the next game track */
 static int last_game = -1;
 static int duck = 256;                /* music_duck, /256 */
-static int suspended;                 /* the stream closed (music_suspend) */
 static mm_stream stream;
 
 static void stop(void) {
@@ -145,22 +144,11 @@ int music_init(void) {
 
 void music_set_volume(int percent) { volume = percent; }
 
-void music_duck(int g) { duck = g < 0 ? 0 : g > 256 ? 256 : g; }
-
-/* The stream is filled by hand (music_update): while the game is busy for
- * a while (a map being made or loaded) maxmod would play its buffer over
- * and over, so it is closed meanwhile. */
-void music_suspend(void) {
-    if (!ready || suspended) return;
-    mmStreamClose();
-    suspended = 1;
-}
-
-void music_resume(void) {
-    if (!ready || !suspended) return;
-    mmStreamOpen(&stream);
-    suspended = 0;
-    duck = 256;
+void music_cut(void) {
+    stop();
+    fading = 0;
+    next_track = NULL;
+    gain = 256;
 }
 
 /* fade out what plays, then `name` (NULL: silence) */
@@ -174,8 +162,10 @@ static void change_to(const char *name, int looped) {
     if (!fading) fading = 1;
 }
 
+void music_duck(int g) { duck = g < 0 ? 0 : g > 256 ? 256 : g; }
+
 void music_update(int mode) {
-    if (!ready || suspended) return;
+    if (!ready) return;
     if (mode != mode_shown) {
         mode_shown = mode;
         if (mode == MUSIC_MENU) {

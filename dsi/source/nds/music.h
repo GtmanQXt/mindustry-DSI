@@ -21,10 +21,10 @@ void music_set_volume(int percent);
 /* Every frame: what is going on (MUSIC_*); fades, chooses the tracks and
  * fills maxmod's stream. */
 void music_update(int mode);
-/* the music's level under the volume (0..256), for fades of the screen */
+/* the music's level under the volume (0..256), for fades of the screen
+ * (and silence while the game is busy: see main.c's load_begin) */
 void music_duck(int g);
-/* silence while the game is busy for more than a frame or two, and back */
-void music_suspend(void);
-void music_resume(void);
+/* stop what plays at once */
+void music_cut(void);
 
 #endif
