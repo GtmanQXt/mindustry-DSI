@@ -2653,7 +2653,9 @@ static void power_rebuild(World *w) {
 }
 
 /* this tick's production and demand of each graph (hundredths per tick) */
-static uint32_t power_made[MAX_POWER_GRAPHS + 1], power_needed[MAX_POWER_GRAPHS + 1];
+/* [MAX_POWER_GRAPHS + 1] each, on the heap (the DS-mode binary has no
+ * room left for them); made by world_update before the first use */
+static uint32_t *power_made, *power_needed;
 
 static int graph_of(World *w, int x, int y) { (void)w; return pgraph_at(y * WORLD_W + x); }
 
@@ -2729,7 +2731,7 @@ int world_smelter_working(const World *w, int x, int y) {
 #define MAX_BATTERIES 1024
 static int32_t battery_at[MAX_BATTERIES];
 static int battery_count;
-static uint64_t battery_stored[MAX_POWER_GRAPHS + 1], battery_cap[MAX_POWER_GRAPHS + 1];
+static uint64_t *battery_stored, *battery_cap;   /* [MAX_POWER_GRAPHS + 1], on the heap */
 
 static void battery_update(World *w, Tile *t, int x, int y) {
     int g = graph_of(w, x, y);
@@ -3768,6 +3770,10 @@ void world_update(World *w) {
     if (w->power_dirty || power_stale) power_rebuild(w);   /* after the list: it goes through it */
     mdsi_phase = "mundo: edificios";
     if (w->tick % BOOST_SCAN == 0 || fresh) scan_projectors(w);
+    world_table((void **)&power_made, (MAX_POWER_GRAPHS + 1) * sizeof(*power_made));
+    world_table((void **)&power_needed, (MAX_POWER_GRAPHS + 1) * sizeof(*power_needed));
+    world_table((void **)&battery_stored, (MAX_POWER_GRAPHS + 1) * sizeof(*battery_stored));
+    world_table((void **)&battery_cap, (MAX_POWER_GRAPHS + 1) * sizeof(*battery_cap));
     /* only the graphs in use: 4096 of each would be ~100 KB a tick */
     size_t used = (size_t)pgraphs + 1;
     memset(power_made, 0, used * sizeof(*power_made));
