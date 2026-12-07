@@ -1812,6 +1812,13 @@ static MDSI_HOT int accept_item(World *w, int x, int y, int dir, ItemId item, in
             return 1;
         }
         default: {
+            /* walls, nodes, panels...: most neighbours a dump tries take
+             * nothing; one look in a table built once says so */
+            static uint8_t takes[BLOCK_COUNT];   /* 0 unknown, 1 no, 2 yes */
+            if (!takes[t->block])
+                takes[t->block] = crafter_def(t->block) || mend_def(t->block) || turret_def(t->block) ||
+                                  t->block == BLOCK_OVERDRIVE_PROJECTOR || t->block == BLOCK_FORCE_PROJECTOR ? 2 : 1;
+            if (takes[t->block] == 1) return 0;
             int ox, oy;
             world_origin(w, x, y, &ox, &oy);
             Tile *o = world_tile(w, ox, oy);
@@ -1984,6 +1991,12 @@ static int liquid_target(World *w, int x, int y, int dir, int liquid, Tile **tan
     return 0;
 }
 
+/* a * b / c, the same as in 64 bits: with both under 2^16 the product fits
+ * in 32, and the ARM9's 32-bit division is far cheaper than a 64-bit one */
+static inline uint32_t mul_div(uint32_t a, uint32_t b, uint32_t c) {
+    return (a | b) < 65536 ? a * b / c : (uint32_t)((uint64_t)a * b / c);
+}
+
 /* Building.moveLiquid(): the flow evens out how full the two tanks are,
  * the source's fullness scaled by its pressure */
 static int move_liquid(World *w, Tile *src, int src_cap, int pressure, int x, int y, int dir) {
@@ -1993,7 +2006,7 @@ static int move_liquid(World *w, Tile *src, int src_cap, int pressure, int x, in
     int dcap = liquid_target(w, x, y, dir, liquid, &dst);
     if (!dcap || dst == src) return 0;
     int have = tank_has(dst, liquid);
-    int64_t flow = (int64_t)amount * pressure / 1000 - (int64_t)have * src_cap / dcap;
+    int64_t flow = (int64_t)mul_div((uint32_t)amount, (uint32_t)pressure, 1000) - mul_div((uint32_t)have, (uint32_t)src_cap, (uint32_t)dcap);
     if (flow > src_cap) flow = src_cap;
     if (flow > amount) flow = amount;
     if (flow > dcap - have) flow = dcap - have;
@@ -2030,7 +2043,7 @@ static void dump_liquid(World *w, int x, int y, int size, Tile *src, int src_cap
         seen[nseen++] = dst;
         int64_t have = tank_has(dst, liquid), amount = src->liquid_amount;
         if (have * src_cap >= amount * dcap) continue;    /* ofract >= fract */
-        int64_t flow = (amount - have * src_cap / dcap) / 2;
+        int64_t flow = (amount - mul_div((uint32_t)have, (uint32_t)src_cap, (uint32_t)dcap)) / 2;
         if (flow > dcap - have) flow = dcap - have;
         if (flow <= 0) continue;
         tank_add(dst, liquid, (int)flow);
@@ -2913,7 +2926,12 @@ static void power_settle(World *w) {
         Tile *t = &w->tiles[battery_at[i]];
         int g = pgraph_at(battery_at[i]);
         if (!battery_cap[g]) continue;
-        uint64_t hundredths = battery_stored[g] * (uint64_t)battery_capacity(t->block) * 100 / battery_cap[g];
+        /* full or empty graphs (most, in a settled base) need no division:
+         * a 64-bit one is a library call on the ARM9 */
+        uint32_t cap = (uint32_t)battery_capacity(t->block) * 100, hundredths;
+        if (battery_stored[g] >= battery_cap[g]) hundredths = cap;
+        else if (!battery_stored[g]) hundredths = 0;
+        else hundredths = (uint32_t)(battery_stored[g] * cap / battery_cap[g]);
         t->timer = (uint16_t)(hundredths / 100);
         t->aux = (uint8_t)(hundredths % 100);
     }
@@ -4009,9 +4027,14 @@ static MDSI_HOT void building_update(World *w, Tile *t, int x, int y) {
             }
             break;
         case BLOCK_ILLUMINATOR: power_use(w, x, y, ILLUMINATOR_POWER); break;
-        default:
-            if (t->part == 0 && turret_def(t->block)) turret_update(w, t, x, y);
+        case BLOCK_DUO: case BLOCK_SCATTER: case BLOCK_HAIL: case BLOCK_SCORCH: case BLOCK_ARC:
+        case BLOCK_LANCER: case BLOCK_PARALLAX: case BLOCK_SEGMENT: case BLOCK_SALVO: case BLOCK_RIPPLE:
+        case BLOCK_FUSE: case BLOCK_SWARMER: case BLOCK_CYCLONE: case BLOCK_WAVE: case BLOCK_TSUNAMI:
+        case BLOCK_SPECTRE: case BLOCK_MELTDOWN: case BLOCK_FORESHADOW:
+            /* the blocks turret_def() knows; walls and the rest end below */
+            if (t->part == 0) turret_update(w, t, turret_def(t->block), x, y);
             break;
+        default: break;
     }
 }
 

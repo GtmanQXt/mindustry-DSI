@@ -663,6 +663,12 @@ iluminada (elegido) según su paleta.
   a tick. Como en el original (`dumpTime`), taladros y fábricas sacan su producto cada 5 ticks (antes
   lo intentaban en cada tick aunque estuvieran atascados). En una base de prueba de 7800 edificios
   produciendo, cada tick cuesta un 18 % menos.
+- **Torretas en reposo casi gratis**: una torreta cargada y sin blanco busca enemigos cada 20 ticks
+  (como `targetInterval` del original) y, mientras, no hace nada más; una vacía ni mira la munición.
+  Los muros, nodos y paneles ya no se consultan como posibles torretas ni como posibles receptores de
+  objetos en cada tick (una tabla lo dice de una vez). Las baterías llenas o vacías y el reparto de
+  líquidos evitan divisiones de 64 bits, que en el ARM9 son una llamada lenta. En la base de prueba de
+  7800 edificios, cada tick cuesta otro 13 % menos.
 - **Si el juego se traba** (10 segundos sin un frame en partida) o se cuelga, la pantalla dice qué
   estaba haciendo (dibujo, combate, energía, autoguardado...) y la versión: con una foto se puede
   saber dónde arreglarlo. Lo mismo si se queda sin memoria o se cierra solo (en vez de volver al menú

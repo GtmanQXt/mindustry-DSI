@@ -1018,6 +1018,7 @@ static const TurretDef foreshadow_def = {
     .ammo = { { ITEM_SURGE_ALLOY, BULLET_RAIL_SURGE, 0 } },
 };
 
+/* a new turret here needs its case in building_update() (world.c) too */
 const TurretDef *turret_def(int block) {
     switch (block) {
         case BLOCK_DUO:     return &duo_def;

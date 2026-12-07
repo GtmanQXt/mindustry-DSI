@@ -2508,21 +2508,16 @@ static void continuous_update(World *w, Tile *t, const TurretDef *def, int x, in
     world_emit(EV_SHOOT, cx, cy, UNIT_TYPE_COUNT, t->block);
 }
 
-MDSI_HOT void turret_update(World *w, Tile *t, int x, int y) {
-    const TurretDef *def = turret_def(t->block);
-    /* the ammo first: an empty turret does nothing (no need for the rest) */
-    int ai = -1;
+/* the part of turret_update() for a turret with something to do; the
+ * checks before it run for every turret every tick, so they stay small */
+static MDSI_HOT __attribute__((noinline)) void turret_work(World *w, Tile *t, const TurretDef *def, int ai, int x, int y) {
     TurretAmmo liquid_ammo = { 0, 0, 0 };
-    const TurretAmmo *ammo = 0;
+    const TurretAmmo *ammo = ai >= 0 ? &def->ammo[ai] : 0;
     if (def->kind == TURRET_LIQUID) {
         /* LiquidTurret: the liquid in its tank is the ammo */
         if (!t->liquid || (t->liquid_amount < def->ammo_cost && !t->slot_time[3])) { t->slot_time[3] = 0; return; }
         liquid_ammo.bullet = (uint8_t)(def->liquid_bullet + t->liquid - 1);
         ammo = &liquid_ammo;
-    } else if (def->kind == TURRET_ITEM || def->kind == TURRET_SHRAPNEL || def->kind == TURRET_RAIL) {
-        ai = t->slot_time[3] ? t->item : peek_ammo(def, t);
-        if (ai < 0) { t->slot_time[3] = 0; return; }
-        ammo = &def->ammo[ai];
     }
     int32_t half = block_defs[t->block].size * HALF_TILE;
     int32_t cx = x * SUB_PER_TILE + half, cy = y * SUB_PER_TILE + half;
@@ -2609,6 +2604,23 @@ MDSI_HOT void turret_update(World *w, Tile *t, int x, int y) {
         t->slot_time[3] = (uint8_t)(shots - 1);
         t->slot_time[2] = def->shot_delay;
     }
+}
+MDSI_HOT void turret_update(World *w, Tile *t, const TurretDef *def, int x, int y) {
+    /* loaded, no target and no salvo under way: it only looks for one every
+     * RETARGET_TIME ticks (Turret.targetInterval), and skips the rest
+     * meanwhile; most of a big base's turrets, most of the time */
+    if (!t->aux && !t->slot_time[3] && def->kind != TURRET_TRACTOR && def->kind != TURRET_POINT &&
+        def->kind != TURRET_CONTINUOUS && t->timer >= def->reload * 100 &&
+        ++t->slot_time[0] < RETARGET_TIME) return;
+    /* the ammo first: an empty turret does nothing (no need for the rest) */
+    int ai = -1;
+    if (def->kind == TURRET_ITEM || def->kind == TURRET_SHRAPNEL || def->kind == TURRET_RAIL) {
+        /* nothing in it at all (a turret nobody feeds): no ammo to look for */
+        if (t->slot_time[3]) ai = t->item;
+        else if (t->slot_item[0] | t->slot_item[1] | t->slot_item[2] | t->slot_item[3] | t->progress) ai = peek_ammo(def, t);
+        if (ai < 0) { t->slot_time[3] = 0; return; }
+    }
+    turret_work(w, t, def, ai, x, y);
 }
 
 /* RepairTurret.updateTile(): every 20 ticks it picks the closest damaged

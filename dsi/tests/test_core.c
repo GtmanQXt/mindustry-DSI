@@ -2832,6 +2832,16 @@ static void half_rate_chain(int half, uint32_t *graphite, int *kiln_glass, int *
     world_set_half_rate(1500);
 }
 
+/* building_update() names the turret blocks one by one (walls and the
+ * like no longer look for a TurretDef each tick): a new turret needs its
+ * case there, and this count changes with it */
+static void test_turret_cases(void) {
+    printf("torretas en building_update\n");
+    int n = 0;
+    for (int b = 0; b < BLOCK_COUNT; b++) n += turret_def(b) != 0;
+    CHECK(n == 18);
+}
+
 static void test_half_rate(void) {
     printf("base grande: maquinas cada dos ticks\n");
     uint32_t g1, g2;
@@ -3060,6 +3070,7 @@ int main(void) {
     test_derelict();
     test_power_many_graphs();
     test_half_rate();
+    test_turret_cases();
     test_building_list();
     test_build_rules();
     test_construction();
