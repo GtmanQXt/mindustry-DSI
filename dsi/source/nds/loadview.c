@@ -77,6 +77,7 @@ static float px_y(float y) { return (OH - (y + oy)) * K; }
 /* a convex polygon: the pixels whose middle is inside */
 static void fill(int n, const float *xy, int c) {
     float x[8], y[8], ymin = 1e9f, ymax = -1e9f;
+    if (n > 8) n = 8;
     for (int i = 0; i < n; i++) {
         x[i] = px_x(xy[2 * i]);
         y[i] = px_y(xy[2 * i + 1]);
@@ -121,7 +122,10 @@ static void rects(float x, float y, float w, float h, float skew, int c) {
 static float cosd(float deg) { return (float)trig_cos(ifloor(deg * 256 / 360 + 0.5f)) / TRIG_ONE; }
 static float sind(float deg) { return (float)trig_sin(ifloor(deg * 256 / 360 + 0.5f)) / TRIG_ONE; }
 
+#define MAX_SIDES 32   /* outline_circle's */
+
 static void poly_points(float cx, float cy, int sides, float r, float rot, float *xy) {
+    if (sides > MAX_SIDES) sides = MAX_SIDES;
     for (int i = 0; i < sides; i++) {
         float a = rot + 360.0f * (float)i / (float)sides;
         xy[2 * i] = cx + cosd(a) * r;
@@ -137,7 +141,8 @@ static void square(float cx, float cy, float rad, float rot, int c) {
 
 /* Fill.poly */
 static void fill_poly(float cx, float cy, int sides, float r, float rot, int c) {
-    float xy[16];
+    float xy[2 * MAX_SIDES];
+    if (sides > MAX_SIDES) sides = MAX_SIDES;
     poly_points(cx, cy, sides, r, rot, xy);
     fill(sides, xy, c);
 }
@@ -166,7 +171,10 @@ static void polyline(int n, const float *xy, int c) {
 
 /* Lines.poly */
 static void outline_poly(float cx, float cy, int sides, float r, float rot, int c) {
-    float xy[16];
+    /* a circle is a 32-gon: 64 values (this was 16, and the loading
+     * screen's circle wrote past it, over the stack: a crash on the DS) */
+    float xy[2 * MAX_SIDES];
+    if (sides > MAX_SIDES) sides = MAX_SIDES;
     poly_points(cx, cy, sides, r, rot, xy);
     polyline(sides, xy, c);
 }

@@ -327,6 +327,7 @@ static void light_hexes(const PlanetView *v) {
         if (planet_albedo[col]) {
             int rx = 2 * nl * n[0] / 127 - L[0], ry = 2 * nl * n[1] / 127 - L[1], rz = 2 * nl * n[2] / 127 - L[2];
             int re = (rx * E[0] + ry * E[1] + rz * E[2]) / 4096;
+            if (re > 4096) re = 4096;   /* rounding can pass 1 */
             if (re > 0) b += b * (pow40[re >> 4] * planet_albedo[col] / 255) / 4096;
         }
         int level = (b * 12 + 2048) / 4096;
