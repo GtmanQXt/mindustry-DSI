@@ -202,6 +202,9 @@ void world_generate(World *w, uint32_t seed);
  * on the map or taking one away by hand. */
 const int32_t *world_buildings(World *w, int *count);
 void world_blocks_changed(void);
+/* from how many buildings the slow machines work every other tick (two
+ * ticks at a time); 1500 by default */
+void world_set_half_rate(int min_buildings);
 /* the power graph of a building's origin tile (0: none), and whether it
  * has power */
 int world_power_graph_at(const World *w, int index);

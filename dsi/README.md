@@ -656,6 +656,13 @@ iluminada (elegido) según su paleta.
   sin munición o cargadas y sin objetivo salen al momento; el campo de rutas guarda el núcleo como
   intransitable al calcular costes (sin leer las casillas en la búsqueda) y copia el resultado por
   partes; los planes fuera de la pantalla no se recorren al dibujar.
+- **Máquinas cada dos ticks en bases grandes**: desde 1500 edificios, taladros, fábricas (prensas,
+  fundidoras, hornos y demás) y reparadores trabajan cada dos ticks, dos ticks de golpe, en damero (la
+  mitad cada tick). Producen lo mismo (hay una prueba que lo compara) y siguen pidiendo su energía
+  cada tick, así que las redes ven la misma demanda. Las cintas, torretas, unidades y balas siguen tick
+  a tick. Como en el original (`dumpTime`), taladros y fábricas sacan su producto cada 5 ticks (antes
+  lo intentaban en cada tick aunque estuvieran atascados). En una base de prueba de 7800 edificios
+  produciendo, cada tick cuesta un 18 % menos.
 - **Si el juego se traba** (10 segundos sin un frame en partida) o se cuelga, la pantalla dice qué
   estaba haciendo (dibujo, combate, energía, autoguardado...) y la versión: con una foto se puede
   saber dónde arreglarlo. Lo mismo si se queda sin memoria o se cierra solo (en vez de volver al menú

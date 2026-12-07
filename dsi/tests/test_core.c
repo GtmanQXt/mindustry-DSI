@@ -2788,6 +2788,66 @@ static void test_power_many_graphs(void) {
     CHECK(!world_smelter_working(&w, 4, 4));
 }
 
+/* a big base: the slow machines work every other tick, two ticks at a
+ * time; what they make is about the same as tick by tick */
+static void half_rate_chain(int half, uint32_t *graphite, int *kiln_glass, int *silicon, int *drill_ore) {
+    world_set_half_rate(half ? 0 : 1 << 30);
+    /* coal drill -> belts -> press -> belts -> core */
+    flat_world();
+    w.core_items[ITEM_COPPER] = 1000;
+    w.core_items[ITEM_LEAD] = 100;
+    set_ore(0, 10, 2, ORE_COAL);
+    world_place(&w, BLOCK_DRILL, 0, 10, 0);
+    for (int x = 2; x <= 4; x++) world_place(&w, BLOCK_CONVEYOR, x, 10, 0);
+    world_place(&w, BLOCK_GRAPHITE_PRESS, 5, 10, 0);
+    world_place(&w, BLOCK_CONVEYOR, 7, 10, 0);
+    world_place(&w, BLOCK_CONVEYOR, 8, 10, 0);
+    /* a laser drill on copper, powered by a generator, into the core */
+    give_all();
+    set_ore(12, 9, 3, ORE_COPPER);
+    world_place(&w, BLOCK_LASER_DRILL, 12, 9, 0);   /* next to the core */
+    world_place(&w, BLOCK_COMBUSTION_GENERATOR, 15, 9, 0);
+    /* a kiln and a silicon smelter, each with its generator */
+    world_place(&w, BLOCK_KILN, 30, 30, 0);
+    world_place(&w, BLOCK_COMBUSTION_GENERATOR, 32, 30, 0);
+    world_place(&w, BLOCK_SILICON_SMELTER, 30, 40, 0);
+    world_place(&w, BLOCK_COMBUSTION_GENERATOR, 32, 40, 0);
+    Tile *kiln = world_tile(&w, 30, 30), *sm = world_tile(&w, 30, 40);
+    uint32_t copper0 = w.core_items[ITEM_COPPER], graphite0 = w.core_items[ITEM_GRAPHITE];
+    int glass = 0, si = 0;
+    for (int i = 0; i < 3600; i++) {
+        accept_coal_ok(world_tile(&w, 32, 30));
+        accept_coal_ok(world_tile(&w, 32, 40));
+        accept_coal_ok(world_tile(&w, 15, 9));
+        kiln->slot_item[0] = kiln->slot_item[1] = 10;
+        sm->progress = sm->aux = 10;
+        glass += kiln->item; kiln->item = 0;
+        si += sm->item; sm->item = 0;
+        run(1);
+    }
+    *graphite = w.core_items[ITEM_GRAPHITE] - graphite0;
+    *kiln_glass = glass;
+    *silicon = si;
+    *drill_ore = (int)(w.core_items[ITEM_COPPER] - copper0);
+    world_set_half_rate(1500);
+}
+
+static void test_half_rate(void) {
+    printf("base grande: maquinas cada dos ticks\n");
+    uint32_t g1, g2;
+    int k1, k2, s1, s2, d1, d2;
+    half_rate_chain(0, &g1, &k1, &s1, &d1);
+    half_rate_chain(1, &g2, &k2, &s2, &d2);
+    printf("  tick a tick: grafito %u, vidrio %d, silicio %d, cobre %d\n", (unsigned)g1, k1, s1, d1);
+    printf("  cada dos:    grafito %u, vidrio %d, silicio %d, cobre %d\n", (unsigned)g2, k2, s2, d2);
+    #define NEAR(a, b) ((a) * 100 >= (b) * 95 - 200 && (b) * 100 >= (a) * 95 - 200)
+    CHECK(g1 > 5 && NEAR((int)g1, (int)g2));
+    CHECK(k1 > 50 && NEAR(k1, k2));
+    CHECK(s1 > 50 && NEAR(s1, s2));
+    CHECK(d1 > 5 && NEAR(d1, d2));
+    #undef NEAR
+}
+
 static void test_building_list(void) {
     printf("lista de edificios al construir y derribar\n");
     static Campaign c;
@@ -2999,6 +3059,7 @@ int main(void) {
     test_generate();
     test_derelict();
     test_power_many_graphs();
+    test_half_rate();
     test_building_list();
     test_build_rules();
     test_construction();

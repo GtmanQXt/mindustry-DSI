@@ -2177,27 +2177,48 @@ int world_boost(const World *w, int x, int y) {
     return 100 + boost_map[y * WORLD_W + x];
 }
 
-static void drill_update(World *w, Tile *t, int x, int y) {
+/* Building.dumpTime: drills and crafters hand on their output once every
+ * 5 ticks, like the original (they tried every tick: a full drill with
+ * nowhere to put it asked all its neighbours 60 times a second). With
+ * `dt` ticks at once, when one of them is a dump tick. */
+#define DUMP_TIME 5
+static inline int dump_turn(const World *w, int x, int y, int dt) {
+    return (w->tick + (uint32_t)(x + y)) % DUMP_TIME < (uint32_t)dt;
+}
+
+/* `dt`: the ticks this update stands for (2 in a big base: see half_rate) */
+static void drill_update(World *w, Tile *t, int x, int y, int dt) {
     ItemId drop = (ItemId)t->item;
     if (drop == ITEM_NONE) return;
     const DrillDef *d = drill_def(t->block);
     uint32_t delay = drill_delay_for(t->block, drop);
-    if (t->progress < (d->capacity ? d->capacity : DRILL_CAPACITY)) {
+    int cap = d->capacity ? d->capacity : DRILL_CAPACITY;
+    if (t->progress < cap) {
+        uint32_t timer = t->timer;
         if (d->power) {
             /* the laser drill: progress x100, slowed down by its power */
             int sat = power_use(w, x, y, d->power) * world_boost(w, x, y) / 100;
-            t->timer = (uint16_t)(t->timer + t->aux * sat);
+            timer += (uint32_t)(t->aux * sat * dt);
             delay *= 100;
         } else {
-            t->timer = (uint16_t)(t->timer + t->aux * world_boost(w, x, y) / 100);
+            timer += (uint32_t)(t->aux * world_boost(w, x, y) / 100 * dt);
         }
-        if (t->timer >= delay) {
-            t->timer = (uint16_t)(t->timer - delay);
+        while (timer >= delay && t->progress < cap) {
+            timer -= delay;
             t->progress++;
         }
+        if (timer > 0xffff) timer = 0xffff;
+        t->timer = (uint16_t)timer;
     }
-    if (t->progress > 0 && dump_around(w, x, y, block_defs[t->block].size, &t->rot, drop))
+    if (t->progress > 0 && dump_turn(w, x, y, dt) && dump_around(w, x, y, block_defs[t->block].size, &t->rot, drop))
         t->progress--;
+}
+
+/* the tick a drill sits out: it still asks for its power */
+static void drill_rest(World *w, Tile *t, int x, int y) {
+    const DrillDef *d = drill_def(t->block);
+    if (d->power && t->item != ITEM_NONE && t->progress < (d->capacity ? d->capacity : DRILL_CAPACITY))
+        power_use(w, x, y, d->power);
 }
 
 /* GenericCrafter: inputs in slot_item[0..3], output in `item`, timer =
@@ -2218,7 +2239,12 @@ static int crafter_can_craft(const World *w, int x, int y) {
     return t->item + c->out_amount <= c->capacity;
 }
 
-static void crafter_update(World *w, Tile *t, int x, int y) {
+/* the liquid of `rate` per second over this tick and the dt - 1 before */
+static int liquid_over(int rate, uint32_t tick, int dt) {
+    return liquid_per_tick(rate, tick) + (dt > 1 ? liquid_per_tick(rate, tick - 1) : 0);
+}
+
+static void crafter_update(World *w, Tile *t, int x, int y, int dt) {
     const CrafterDef *c = crafter_def(t->block);
     int size = block_defs[t->block].size;
     Tile *out = out_tank(w, t, x, y);
@@ -2227,36 +2253,43 @@ static void crafter_update(World *w, Tile *t, int x, int y) {
         if (c->oil_floor) sat = sat * t->aux / 100;
         if (c->in_liquid) {
             /* not enough liquid this tick: it works as much as it can */
-            int need = liquid_per_tick(c->in_rate, w->tick) * sat / 100, have = tank_has(t, c->in_liquid);
+            int need = liquid_over(c->in_rate, w->tick, dt) * sat / 100, have = tank_has(t, c->in_liquid);
             if (need > have) { sat = need ? sat * have / need : sat; need = have; }
             tank_take(t, need);
         }
         if (c->out_liquid) {
-            int made = liquid_per_tick(c->out_rate, w->tick) * sat / 100, room = tank_cap(t->block) - tank_has(out, c->out_liquid);
+            int made = liquid_over(c->out_rate, w->tick, dt) * sat / 100, room = tank_cap(t->block) - tank_has(out, c->out_liquid);
             tank_add(out, c->out_liquid, made < room ? made : room);
         }
-        t->timer = (uint16_t)(t->timer + sat);
+        t->timer = (uint16_t)(t->timer + sat * dt);
         if (t->timer >= c->craft_time * 100) {
             t->timer = 0;
             for (int i = 0; i < CRAFTER_INPUTS; i++) t->slot_item[i] = (uint8_t)(t->slot_item[i] - c->in_amount[i]);
             t->item = (uint8_t)(t->item + c->out_amount);
         }
     }
-    if (t->item > 0 && dump_around(w, x, y, size, &t->rot, (ItemId)c->out_item))
+    if (t->item > 0 && dump_turn(w, x, y, dt) && dump_around(w, x, y, size, &t->rot, (ItemId)c->out_item))
         t->item--;
-    if (c->out_liquid) dump_liquid(w, x, y, size, out, tank_cap(t->block), -1);
+    if (c->out_liquid)
+        for (int k = 0; k < dt; k++) dump_liquid(w, x, y, size, out, tank_cap(t->block), -1);
+}
+
+static void crafter_rest(World *w, Tile *t, int x, int y) {
+    const CrafterDef *c = crafter_def(t->block);
+    if (c->power && crafter_can_craft(w, x, y)) power_use(w, x, y, c->power);
 }
 
 /* GenericCrafter (graphite press): 2 coal -> 1 graphite every 90 ticks. */
-static void press_update(World *w, Tile *t, int x, int y) {
-    if (t->progress >= PRESS_COAL_USE && t->aux < PRESS_CAPACITY) {
-        if (++t->timer >= PRESS_CRAFT_TIME) {
-            t->timer = 0;
-            t->progress -= PRESS_COAL_USE;
-            t->aux++;
+static void press_update(World *w, Tile *t, int x, int y, int dt) {
+    for (int k = 0; k < dt; k++)
+        if (t->progress >= PRESS_COAL_USE && t->aux < PRESS_CAPACITY) {
+            if (++t->timer >= PRESS_CRAFT_TIME) {
+                t->timer = 0;
+                t->progress -= PRESS_COAL_USE;
+                t->aux++;
+            }
         }
-    }
-    if (t->aux > 0 &&
+    if (t->aux > 0 && dump_turn(w, x, y, dt) &&
         dump_around(w, x, y, block_defs[BLOCK_GRAPHITE_PRESS].size, &t->rot, ITEM_GRAPHITE))
         t->aux--;
 }
@@ -2763,11 +2796,11 @@ static int smelter_can_craft(const Tile *t) {
     return t->progress >= SMELTER_COAL_USE && t->aux >= SMELTER_SAND_USE && t->item < SMELTER_CAPACITY;
 }
 
-static void smelter_update(World *w, Tile *t, int x, int y) {
+static void smelter_update(World *w, Tile *t, int x, int y, int dt) {
     int g = graph_of(w, x, y);
     if (smelter_can_craft(t)) {
         power_needed[g] += SMELTER_POWER;
-        t->timer = (uint16_t)(t->timer + (g ? psat[g] : 0));
+        t->timer = (uint16_t)(t->timer + (g ? psat[g] : 0) * dt);
         if (t->timer >= SMELTER_CRAFT_TIME * 100) {
             t->timer = 0;
             t->progress -= SMELTER_COAL_USE;
@@ -2775,9 +2808,13 @@ static void smelter_update(World *w, Tile *t, int x, int y) {
             t->item++;
         }
     }
-    if (t->item > 0 &&
+    if (t->item > 0 && dump_turn(w, x, y, dt) &&
         dump_around(w, x, y, block_defs[BLOCK_SILICON_SMELTER].size, &t->rot, ITEM_SILICON))
         t->item--;
+}
+
+static void smelter_rest(World *w, Tile *t, int x, int y) {
+    if (smelter_can_craft(t)) power_needed[graph_of(w, x, y)] += SMELTER_POWER;
 }
 
 int world_crafter_working(const World *w, int x, int y) {
@@ -2924,11 +2961,12 @@ static int use_boost(Tile *t, int working, int use_time) {
 
 /* MendProjector.updateTile(): charge with power; when full, heal every
  * building whose centre is in range */
-static void mender_update(World *w, Tile *t, int x, int y) {
+static void mender_update(World *w, Tile *t, int x, int y, int dt) {
     const MendDef *m = mend_def(t->block);
     int sat = power_use(w, x, y, m->power) * world_boost(w, x, y) / 100;
     int boosted = use_boost(t, sat > 0, BOOST_USE_TIME);
-    t->timer = (uint16_t)(t->timer + sat);
+    if (dt > 1) use_boost(t, sat > 0, BOOST_USE_TIME);
+    t->timer = (uint16_t)(t->timer + sat * dt);
     if (t->timer < m->reload * 100) return;
     t->timer = 0;
     int size = block_defs[t->block].size;
@@ -3840,7 +3878,22 @@ int world_factory_next_plan(World *w, int x, int y) {
 }
 
 /* one building's tick (Building.updateTile) */
+/* A big base (half_rate_min buildings or more): drills, crafters, presses,
+ * smelters and menders work every other tick, for two ticks at a time, in
+ * a checkerboard (half of them each tick). They are slow machines: it does
+ * not show, and it halves their cost. They still ask for their power every
+ * tick, so the power graphs see the same demand. */
+static int half_rate_min = 1500, half_rate;
+void world_set_half_rate(int min_buildings) { half_rate_min = min_buildings; }
+
+/* 0: this one rests this tick; else the ticks its update stands for */
+static inline int half_turn(const World *w, int x, int y) {
+    if (!half_rate) return 1;
+    return ((uint32_t)(x + y) + w->tick) & 1 ? 0 : 2;
+}
+
 static MDSI_HOT void building_update(World *w, Tile *t, int x, int y) {
+    int dt;
     switch (t->block) {
         case BLOCK_CONVEYOR:
         case BLOCK_ARMORED_CONVEYOR:
@@ -3867,7 +3920,12 @@ static MDSI_HOT void building_update(World *w, Tile *t, int x, int y) {
         case BLOCK_BATTERY_LARGE: if (t->part == 0) battery_update(w, t, x, y); break;
         case BLOCK_RTG_GENERATOR: if (t->part == 0) rtg_update(w, t, x, y); break;
         case BLOCK_MENDER:
-        case BLOCK_MEND_PROJECTOR: if (t->part == 0) mender_update(w, t, x, y); break;
+        case BLOCK_MEND_PROJECTOR:
+            if (t->part == 0) {
+                if ((dt = half_turn(w, x, y))) mender_update(w, t, x, y, dt);
+                else power_use(w, x, y, mend_def(t->block)->power);
+            }
+            break;
         case BLOCK_OVERDRIVE_PROJECTOR: if (t->part == 0) overdrive_update(w, t, x, y); break;
         case BLOCK_FORCE_PROJECTOR: if (t->part == 0) force_update(w, t, x, y); break;
         case BLOCK_ROUTER:   router_update(w, t, x, y); break;
@@ -3875,7 +3933,12 @@ static MDSI_HOT void building_update(World *w, Tile *t, int x, int y) {
         case BLOCK_DRILL:
         case BLOCK_PNEUMATIC_DRILL:
         case BLOCK_LASER_DRILL:
-        case BLOCK_BLAST_DRILL: if (t->part == 0) drill_update(w, t, x, y); break;
+        case BLOCK_BLAST_DRILL:
+            if (t->part == 0) {
+                if ((dt = half_turn(w, x, y))) drill_update(w, t, x, y, dt);
+                else drill_rest(w, t, x, y);
+            }
+            break;
         case BLOCK_PYRATITE_MIXER:
         case BLOCK_PLASTANIUM_COMPRESSOR:
         case BLOCK_PHASE_WEAVER:
@@ -3890,7 +3953,12 @@ static MDSI_HOT void building_update(World *w, Tile *t, int x, int y) {
         case BLOCK_MELTER:
         case BLOCK_CRYOFLUID_MIXER:
         case BLOCK_COAL_CENTRIFUGE:
-        case BLOCK_MULTI_PRESS: if (t->part == 0) crafter_update(w, t, x, y); break;
+        case BLOCK_MULTI_PRESS:
+            if (t->part == 0) {
+                if ((dt = half_turn(w, x, y))) crafter_update(w, t, x, y, dt);
+                else crafter_rest(w, t, x, y);
+            }
+            break;
         case BLOCK_CONDUIT:
         case BLOCK_PULSE_CONDUIT:
         case BLOCK_PLATED_CONDUIT: conduit_update(w, t, x, y); break;
@@ -3908,11 +3976,16 @@ static MDSI_HOT void building_update(World *w, Tile *t, int x, int y) {
         case BLOCK_STEAM_GENERATOR:
         case BLOCK_DIFFERENTIAL_GENERATOR: if (t->part == 0) liquid_generator_update(w, t, x, y); break;
         case BLOCK_THORIUM_REACTOR: if (t->part == 0) reactor_update(w, t, x, y); break;
-        case BLOCK_GRAPHITE_PRESS: if (t->part == 0) press_update(w, t, x, y); break;
+        case BLOCK_GRAPHITE_PRESS: if (t->part == 0 && (dt = half_turn(w, x, y))) press_update(w, t, x, y, dt); break;
         case BLOCK_BRIDGE:
         case BLOCK_PHASE_CONVEYOR: bridge_update(w, t, x, y); break;
         case BLOCK_COMBUSTION_GENERATOR: generator_update(w, t, x, y); break;
-        case BLOCK_SILICON_SMELTER: if (t->part == 0) smelter_update(w, t, x, y); break;
+        case BLOCK_SILICON_SMELTER:
+            if (t->part == 0) {
+                if ((dt = half_turn(w, x, y))) smelter_update(w, t, x, y, dt);
+                else smelter_rest(w, t, x, y);
+            }
+            break;
         case BLOCK_GROUND_FACTORY:
         case BLOCK_AIR_FACTORY: case BLOCK_NAVAL_FACTORY: if (t->part == 0) factory_update(w, t, x, y); break;
         case BLOCK_ADDITIVE_RECONSTRUCTOR:
@@ -3963,6 +4036,7 @@ MDSI_HOT void world_update(World *w) {
     memset(battery_cap, 0, used * sizeof(*battery_cap));
     battery_count = 0;
     diode_count = 0;
+    half_rate = bcount >= half_rate_min;
     for (int k = 0; k < bcount; k++) {
         int i = blist[k];
         building_update(w, &w->tiles[i], i % WORLD_W, i / WORLD_W);
