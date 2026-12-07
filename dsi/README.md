@@ -639,9 +639,17 @@ iluminada (elegido) según su paleta.
   por tick (antes cada torreta recorría todas las unidades en cada tick). Las redes de energía ya no
   se acaban en 255: caben 4095, porque en una base grande cada máquina suelta es una red, y pasado ese
   número las máquinas se quedaban sin energía (y las prensas de grafito, paradas). Valen hasta 1024
-  baterías, 64 proyectores de fuerza y 256 diodos. Al rehacer las redes, los nodos solo miran el
-  borde de cada anillo de su alcance (antes todo el cuadrado). Si se llega a un límite de la DS
-  (64 puentes, 32 contenedores/cámaras o 250 planes), el juego dice «Limite alcanzado» y no construye.
+  baterías, 64 proyectores de fuerza y 256 diodos. Caben 512 puentes, 256 contenedores/cámaras y 1000
+  planes de construcción (antes 64, 32 y 250); al llegar al límite el juego dice «Limite alcanzado».
+  Las partidas de antes (versiones 11 y 12) se pasan solas al cargar.
+- **Sin cortes al construir**: como el campo de rutas, las redes de energía se rehacen por partes
+  (5000 casillas por tick) cuando se pone o quita un bloque de energía; mientras tanto siguen las
+  redes de antes (en una base de 7800 edificios, rehacerlas de golpe costaba lo que cuatro ticks
+  normales). Los nodos solo miran el borde de cada anillo de su alcance. Con muchos planes, la nave
+  elige el siguiente de una pasada (antes los movía de uno en uno, cientos de veces por tick).
+- **Autoguardado en segundo plano**: se copia el mundo y se comprime y escribe 128 KB por frame, así
+  que el juego no se para en cada oleada; la suma de control va por palabras. Guardar a mano, cargar o
+  salir terminan antes el autoguardado pendiente, y el archivo viejo no se toca hasta el final.
 - **Si el juego se traba** (10 segundos sin un frame en partida) o se cuelga, la pantalla dice qué
   estaba haciendo (dibujo, combate, energía, autoguardado...) y la versión: con una foto se puede
   saber dónde arreglarlo. Lo mismo si se queda sin memoria o se cierra solo (en vez de volver al menú

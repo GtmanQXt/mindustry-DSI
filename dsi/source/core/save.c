@@ -7,6 +7,7 @@
 #include "sector.h"
 
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -59,6 +60,14 @@ typedef struct {
     FILE *f;
     uint8_t buf[8192];   /* fewer, bigger writes to the card */
     int n, ok;
+    /* the packing goes a part at a time (an autosave over several frames) */
+    const uint8_t *in;
+    size_t size, i, zeros;
+    uint8_t lit[128];
+    int nlit;
+    void *copy;          /* the world copied for a save in the background */
+    char path[256], tmp[256];
+    int busy;
 } Out;
 
 static void out_byte(Out *o, uint8_t b) {
@@ -69,11 +78,14 @@ static void out_byte(Out *o, uint8_t b) {
     }
 }
 
-static void pack(Out *o, const uint8_t *in, size_t size) {
-    uint8_t lit[128];
-    int nlit = 0;
-    size_t zeros = 0;
-    for (size_t i = 0; i <= size; i++) {
+/* packs o->in from o->i on, stopping before `stop` (unless it is the
+ * end: then to the end); 1 when all of it is done */
+static int pack_part(Out *o, size_t stop) {
+    const uint8_t *in = o->in;
+    size_t size = o->size, i = o->i, zeros = o->zeros;
+    int nlit = o->nlit, done = 0;
+    for (;; i++) {
+        if (i >= stop && stop < size) break;
         /* most of the map repeats the tile before: whole words of zeros at
          * once (the autosave of each wave stalled the DS byte by byte) */
         if (!nlit && i >= PACK_STRIDE && !(i & 3))
@@ -97,13 +109,17 @@ static void pack(Out *o, const uint8_t *in, size_t size) {
         }
         if (nlit && (end || !b || nlit == 128)) {
             out_byte(o, (uint8_t)(nlit - 1));
-            for (int k = 0; k < nlit; k++) out_byte(o, lit[k]);
+            for (int k = 0; k < nlit; k++) out_byte(o, o->lit[k]);
             nlit = 0;
         }
-        if (end) break;
-        if (b) lit[nlit++] = b;
+        if (end) { done = 1; break; }
+        if (b) o->lit[nlit++] = b;
         else zeros++;
     }
+    o->i = i;
+    o->zeros = zeros;
+    o->nlit = nlit;
+    return done;
 }
 
 /* the bytes of `out` (size bytes) from f; 0 if the data is short or wrong */
@@ -125,28 +141,90 @@ static int unpack(FILE *f, uint8_t *out, size_t size) {
     return 1;
 }
 
-SaveResult save_write(const World *w, const char *path) {
-    char tmp[256];
-    if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp)) return SAVE_IO_ERROR;
+/* the checksum of a version 13 world: FNV-1a a word at a time (a byte at
+ * a time took a good part of the autosave on the DS) */
+static uint32_t sum_words(const void *data, size_t n) {
+    const uint8_t *p = data;
+    uint32_t h = 2166136261u;
+    size_t k = 0;
+    for (; k + 4 <= n; k += 4) {
+        uint32_t v;
+        memcpy(&v, p + k, 4);
+        h ^= v;
+        h *= 16777619u;
+    }
+    for (; k < n; k++) { h ^= p[k]; h *= 16777619u; }
+    return h;
+}
+
+static Out save_out;   /* not on the stack: the DS's is 16 KB */
+
+static SaveResult save_start(const World *w, const char *path) {
+    Out *o = &save_out;
+    if (snprintf(o->path, sizeof(o->path), "%s", path) >= (int)sizeof(o->path) ||
+        snprintf(o->tmp, sizeof(o->tmp), "%s.tmp", path) >= (int)sizeof(o->tmp))
+        return SAVE_IO_ERROR;
     SaveHeader h;
     memcpy(h.magic, SAVE_MAGIC, 4);
     h.version = SAVE_VERSION;
     h.size = (uint32_t)sizeof(World);
-    h.checksum = fnv1a(w, sizeof(World));
-
-    static Out o;   /* not on the stack: the DS's is 16 KB */
-    o.f = fopen(tmp, "wb");
-    o.n = 0;
-    o.ok = 1;
-    if (!o.f) return SAVE_IO_ERROR;
-    if (fwrite(&h, sizeof(h), 1, o.f) != 1) o.ok = 0;
-    pack(&o, (const uint8_t *)w, sizeof(World));
-    if (o.n && fwrite(o.buf, (size_t)o.n, 1, o.f) != 1) o.ok = 0;
-    if (fclose(o.f) != 0) o.ok = 0;
-    if (!o.ok) { remove(tmp); return SAVE_IO_ERROR; }
-    remove(path);
-    if (rename(tmp, path) != 0) return SAVE_IO_ERROR;
+    h.checksum = sum_words(w, sizeof(World));
+    o->f = fopen(o->tmp, "wb");
+    if (!o->f) return SAVE_IO_ERROR;
+    o->n = 0;
+    o->ok = fwrite(&h, sizeof(h), 1, o->f) == 1;
+    o->in = (const uint8_t *)w;
+    o->size = sizeof(World);
+    o->i = o->zeros = 0;
+    o->nlit = 0;
+    o->busy = 1;
     return SAVE_OK;
+}
+
+static SaveResult save_end(void) {
+    Out *o = &save_out;
+    if (o->n && fwrite(o->buf, (size_t)o->n, 1, o->f) != 1) o->ok = 0;
+    if (fclose(o->f) != 0) o->ok = 0;
+    o->busy = 0;
+    free(o->copy);
+    o->copy = 0;
+    if (!o->ok) { remove(o->tmp); return SAVE_IO_ERROR; }
+    remove(o->path);   /* rename() over an existing file is not portable (FAT) */
+    if (rename(o->tmp, o->path) != 0) return SAVE_IO_ERROR;
+    return SAVE_OK;
+}
+
+int save_busy(void) { return save_out.busy; }
+
+int save_step(size_t bytes, SaveResult *result) {
+    Out *o = &save_out;
+    if (!o->busy) return 0;
+    size_t stop = o->size - o->i > bytes ? o->i + bytes : o->size;
+    if (!pack_part(o, stop)) return 1;
+    SaveResult r = save_end();
+    if (result) *result = r;
+    return 0;
+}
+
+SaveResult save_begin(const World *w, const char *path) {
+    SaveResult r;
+    while (save_step(SIZE_MAX, &r)) {}   /* one at a time */
+    void *copy = malloc(sizeof(World));
+    if (!copy) return save_write(w, path);   /* no room: all at once */
+    memcpy(copy, w, sizeof(World));
+    r = save_start(copy, path);
+    if (r != SAVE_OK) { free(copy); return r; }
+    save_out.copy = copy;
+    return SAVE_OK;
+}
+
+SaveResult save_write(const World *w, const char *path) {
+    SaveResult r = SAVE_OK;
+    while (save_step(SIZE_MAX, &r)) {}   /* an autosave under way ends first */
+    r = save_start(w, path);
+    if (r != SAVE_OK) return r;
+    save_step(SIZE_MAX, &r);
+    return r;
 }
 
 #define CAMPAIGN_MAGIC "MDCA"
@@ -183,6 +261,43 @@ SaveResult campaign_read(Campaign *c, const char *path) {
     return SAVE_OK;
 }
 
+/* The World of save versions 11 and 12: 64 bridges, 32 storages, 250
+ * plans counted in a byte (version 11 also ends before logic) */
+typedef struct {
+#define WORLD_BRIDGES 64
+#define WORLD_STORAGE 32
+#define WORLD_PLANS 250
+#define WORLD_PLAN_COUNT uint8_t
+#include "world_layout.h"
+#undef WORLD_BRIDGES
+#undef WORLD_STORAGE
+#undef WORLD_PLANS
+#undef WORLD_PLAN_COUNT
+} WorldV12;
+#define WORLD_V11_SIZE offsetof(WorldV12, logic)
+
+/* the fields from `first` up to (not including) `next`, laid out the same
+ * in both */
+#define SAME_SPAN(first, next)                                                                  \
+    _Static_assert(offsetof(World, next) - offsetof(World, first) ==                           \
+                   offsetof(WorldV12, next) - offsetof(WorldV12, first), #first " moved");      \
+    memcpy((uint8_t *)w + offsetof(World, first), (const uint8_t *)o + offsetof(WorldV12, first), \
+           offsetof(World, next) - offsetof(World, first))
+
+/* an old World into the new one (zeroed); `size`: how much of it the save has */
+static void world_from_v12(World *w, const WorldV12 *o, size_t size) {
+    _Static_assert(offsetof(World, bridges) == offsetof(WorldV12, bridges), "the start moved");
+    memcpy(w, o, offsetof(World, bridges));
+    memcpy(w->bridges, o->bridges, sizeof(o->bridges));
+    SAME_SPAN(power_graph, storages);
+    memcpy(w->storages, o->storages, sizeof(o->storages));
+    SAME_SPAN(liquids_unlocked, plans);
+    memcpy(w->plans, o->plans, sizeof(o->plans));
+    w->plan_count = o->plan_count;
+    SAME_SPAN(shots, logic);
+    if (size > WORLD_V11_SIZE) memcpy(&w->logic, &o->logic, sizeof(o->logic));
+}
+
 SaveResult save_read(World *w, const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) return SAVE_NO_FILE;
@@ -190,7 +305,9 @@ SaveResult save_read(World *w, const char *path) {
     if (fread(&h, sizeof(h), 1, f) != 1) { fclose(f); return SAVE_BAD_FORMAT; }
     /* saves before version 11 are of the 64x64 world: they do not load;
      * version 11 has no logic at the end */
-    size_t size = h.version == SAVE_VERSION ? sizeof(World) : h.version == 11 ? WORLD_V11_SIZE : 0;
+    size_t size = h.version == SAVE_VERSION ? sizeof(World)
+                : h.version == 12 ? sizeof(WorldV12)
+                : h.version == 11 ? WORLD_V11_SIZE : 0;
     if (memcmp(h.magic, SAVE_MAGIC, 4) != 0 || !size || h.size != size) {
         fclose(f);
         return SAVE_BAD_FORMAT;
@@ -198,11 +315,18 @@ SaveResult save_read(World *w, const char *path) {
     /* read aside, so a bad file never touches the game in progress */
     World *tmp = calloc(1, sizeof(World));
     if (!tmp) { fclose(f); return SAVE_IO_ERROR; }
-    int ok = unpack(f, (uint8_t *)tmp, size);
+    int ok;
+    if (h.version == SAVE_VERSION) {
+        ok = unpack(f, (uint8_t *)tmp, size) && sum_words(tmp, size) == h.checksum;
+    } else {
+        /* an old one: read as it was, then moved over field by field */
+        WorldV12 *old = calloc(1, sizeof(WorldV12));
+        ok = old && unpack(f, (uint8_t *)old, size) && fnv1a(old, size) == h.checksum;
+        if (ok) world_from_v12(tmp, old, size);
+        free(old);
+    }
     fclose(f);
-    SaveResult r = !ok ? SAVE_CORRUPT
-                 : fnv1a(tmp, size) != h.checksum || !save_validate(tmp) ? SAVE_CORRUPT
-                 : SAVE_OK;
+    SaveResult r = !ok || !save_validate(tmp) ? SAVE_CORRUPT : SAVE_OK;
     if (r == SAVE_OK) { memcpy(w, tmp, sizeof(World)); world_blocks_changed(); }
     free(tmp);
     return r;

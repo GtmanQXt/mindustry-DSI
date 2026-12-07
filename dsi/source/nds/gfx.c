@@ -1187,8 +1187,8 @@ int gfx_block_at(World *w, int x, int y) {
     }
 }
 
-void gfx_plan_map(World *w, int x0, int y0, int tw, int th, uint8_t *out) {
-    memset(out, 0, (size_t)(tw * th));
+void gfx_plan_map(World *w, int x0, int y0, int tw, int th, uint16_t *out) {
+    memset(out, 0, (size_t)(tw * th) * sizeof(*out));
     for (int i = 0; i < w->plan_count; i++) {
         const BuildPlan *p = &w->plans[i];
         const Tile *t = world_tile(w, p->x, p->y);
@@ -1196,7 +1196,7 @@ void gfx_plan_map(World *w, int x0, int y0, int tw, int th, uint8_t *out) {
         for (int dy = 0; dy < size; dy++)
             for (int dx = 0; dx < size; dx++) {
                 int x = p->x + dx - x0, y = p->y + dy - y0;
-                if (x >= 0 && y >= 0 && x < tw && y < th) out[y * tw + x] = (uint8_t)(i + 1);
+                if (x >= 0 && y >= 0 && x < tw && y < th) out[y * tw + x] = (uint16_t)(i + 1);
             }
     }
     if (preview_block) {

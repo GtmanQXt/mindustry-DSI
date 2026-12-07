@@ -179,7 +179,7 @@ static void render(int ox, int oy, const char *path) {
                 blit_tiles(dfb, &tiles[(base + py * k + px) * GFX_BYTES], 16,
                            r->x - 8 * k + px * 16 - ox, r->y - 8 * k + py * 16 - oy);
     }
-    static uint8_t plans[(VIEW_H / 16) * (VIEW_W / 16)];
+    static uint16_t plans[(VIEW_H / 16) * (VIEW_W / 16)];
     gfx_plan_map(&w, ox / 16, oy / 16, VIEW_W / 16, VIEW_H / 16, plans);
     for (int ty = 0; ty < VIEW_H / 16; ty++)
         for (int tx = 0; tx < VIEW_W / 16; tx++) {

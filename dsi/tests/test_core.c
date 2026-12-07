@@ -497,6 +497,23 @@ static void test_save_load(void) {
     CHECK(save_read(&loaded, path) == SAVE_OK);
     CHECK(memcmp(&loaded, &saved, sizeof(World)) == 0);
 
+    /* in the background: the game goes on while it is written, and the
+     * file has the world as it was when the save began */
+    memcpy(&saved, &w, sizeof(World));
+    CHECK(save_begin(&w, path) == SAVE_OK && save_busy());
+    int steps = 0;
+    SaveResult bg = SAVE_IO_ERROR;
+    while (save_step(64 * 1024, &bg)) { run(1); steps++; }
+    CHECK(bg == SAVE_OK && !save_busy() && steps > 10);
+    CHECK(memcmp(&w, &saved, sizeof(World)) != 0);   /* it went on */
+    CHECK(save_read(&loaded, path) == SAVE_OK);
+    CHECK(memcmp(&loaded, &saved, sizeof(World)) == 0);
+    /* a save all at once finishes the one under way first */
+    CHECK(save_begin(&saved, path) == SAVE_OK && save_busy());
+    CHECK(save_write(&w, "test_save2.sav") == SAVE_OK && !save_busy());
+    CHECK(save_read(&loaded, path) == SAVE_OK && memcmp(&loaded, &saved, sizeof(World)) == 0);
+    remove("test_save2.sav");
+
     /* a save of the 64x64 world (version 10) does not load */
     uint32_t head[3] = { 10, 140000, 0 };
     f = fopen(path, "wb");

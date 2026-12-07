@@ -142,6 +142,7 @@ static int ui_dirty = 1;
 static Campaign campaign;
 static int storage_ok;            /* the SD/flashcard could be mounted */
 static int saved_wave = -1;       /* wave of the last autosave */
+#define AUTOSAVE_STEP (128 * 1024)  /* bytes of the world packed per frame */
 
 /* What the bottom screen shows. */
 enum { SCREEN_GAME, SCREEN_TECH, SCREEN_PAUSE, SCREEN_TITLE, SCREEN_OPTIONS, SCREEN_ABOUT, SCREEN_SECTORS, SCREEN_LOGIC,
@@ -723,7 +724,7 @@ static void animate_tiles(void) {
 /* Rewrite the visible part of both maps. ~1800 halfword writes. */
 static void draw_map(void) {
     int tx0 = cam_x / TILE_PX, ty0 = cam_y / TILE_PX;
-    static uint8_t plans[VIEW_TH * VIEW_TW];
+    static uint16_t plans[VIEW_TH * VIEW_TW];
     static uint8_t light[VIEW_TH * VIEW_TW];
     /* the chosen block under the cursor, like a plan (red if it cannot go
      * there); not over buildings, which it would hide */
@@ -2347,6 +2348,7 @@ static SaveResult save_game(void) {
 
 static SaveResult load_game(void) {
     if (!storage_ok) return SAVE_NO_FILE;
+    while (save_step(SIZE_MAX, NULL)) {}   /* an autosave under way ends first */
     SaveResult r = save_read(&world, save_path(world.sector.id));
     if (r == SAVE_OK) {
         campaign_apply(&campaign, &world);
@@ -2981,6 +2983,7 @@ static int title_input(u32 down, u32 rep) {
             app_state = ST_ABOUT;
             break;
         case TITLE_QUIT:
+            while (save_step(SIZE_MAX, NULL)) {}   /* an autosave under way ends first */
             quitting = 1;
             run_mark(0);
             return 0;
@@ -3579,9 +3582,26 @@ int main(int argc, char *argv[]) {
 
         /* autosave when each wave arrives, like the original's autosave */
         mdsi_phase = "autoguardado";
-        if (opt.autosave && storage_ok && app_state == ST_GAME && world.wave != saved_wave && !world.game_over) {
-            if (save_game() == SAVE_OK) { message = "Guardado automatico"; run_mark(1); }
-            else { saved_wave = world.wave; message = "Error al autoguardar"; }
+        /* in the background: the world is copied and written a part each
+         * frame (all at once it stopped a big base for a good while) */
+        if (opt.autosave && storage_ok && app_state == ST_GAME && world.wave != saved_wave && !world.game_over &&
+            !save_busy()) {
+            store_campaign();
+            music_fill();
+            saved_wave = world.wave;
+            if (save_begin(&world, save_path(world.sector.id)) != SAVE_OK) {
+                message = "Error al autoguardar";
+                ui_dirty = 1;
+            } else if (!save_busy()) {   /* no memory for the copy: it was saved at once */
+                message = "Guardado automatico";
+                run_mark(1);
+                ui_dirty = 1;
+            }
+        }
+        SaveResult bg;
+        if (save_busy() && !save_step(AUTOSAVE_STEP, &bg)) {
+            message = bg == SAVE_OK ? "Guardado automatico" : "Error al autoguardar";
+            if (bg == SAVE_OK) run_mark(1);
             ui_dirty = 1;
         }
         mdsi_phase = "camara";

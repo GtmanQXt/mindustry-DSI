@@ -245,7 +245,7 @@ int gfx_block_at(World *w, int x, int y);
 /* The ship's plans over a view of tw x th tiles from (x0,y0): the plan
  * index + 1 of each tile (0 = none), in row order. Then the block layer of
  * a tile with that plan over it (Block.drawPlan, drawBreaking). */
-void gfx_plan_map(World *w, int x0, int y0, int tw, int th, uint8_t *out);
+void gfx_plan_map(World *w, int x0, int y0, int tw, int th, uint16_t *out);
 int gfx_block_planned(World *w, int x, int y, int plan);
 
 /* Minimap: palette entry for a world tile, and team colours for units. */
@@ -348,7 +348,7 @@ void gfx_build_cursor(uint8_t *out, int size_px, int valid);
 void gfx_build_arrow(uint8_t *out, int vertical, int valid);
 /* the block about to be placed, drawn like a plan under the cursor by
  * gfx_plan_map / gfx_block_planned (block 0: none) */
-#define GFX_PREVIEW_PLAN 254
+#define GFX_PREVIEW_PLAN 0xfffe
 void gfx_set_preview(int block, int x, int y, int rot, int valid);
 
 /* The description of a block, item or liquid (the original's

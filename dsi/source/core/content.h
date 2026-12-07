@@ -540,7 +540,7 @@ int block_is_item_bridge(int block);
 #define BRIDGE_BUFFER       14   /* bufferCapacity */
 #define BRIDGE_CAPACITY     10   /* itemCapacity: items waiting to enter the buffer */
 #define BRIDGE_MOVE_TIME     4   /* timerAccept: one item out every 4 ticks */
-#define MAX_BRIDGES         64   /* bridges with a buffer (DS memory) */
+#define MAX_BRIDGES        512   /* bridges with a buffer (64 up to save version 12) */
 
 /* Plastanium conveyor (StackConveyor): speed 4/60, recharge 2; the
  * cooldown counts in 1/STACK_ONE */

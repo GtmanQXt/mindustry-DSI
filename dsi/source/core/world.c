@@ -989,10 +989,22 @@ int world_build_current(const World *w) {
     return plan_dst2(w, &w->plans[0], u->x, u->y) <= (int64_t)BUILD_RANGE * BUILD_RANGE ? 0 : -1;
 }
 
-static void plan_rotate(World *w) {
-    BuildPlan p = w->plans[0];
-    memmove(&w->plans[0], &w->plans[1], (size_t)(w->plan_count - 1) * sizeof(w->plans[0]));
-    w->plans[w->plan_count - 1] = p;
+static void plans_reverse(World *w, int a, int b) {   /* [a, b) */
+    for (b--; a < b; a++, b--) {
+        BuildPlan p = w->plans[a];
+        w->plans[a] = w->plans[b];
+        w->plans[b] = p;
+    }
+}
+
+/* the first k plans go to the back, in their order (three reversals: with
+ * a long queue, moving them one at a time took a frame every tick) */
+static void plans_rotate(World *w, int k) {
+    int n = w->plan_count;
+    if (n < 2 || (k %= n) == 0) return;
+    plans_reverse(w, 0, k);
+    plans_reverse(w, k, n);
+    plans_reverse(w, 0, n);
 }
 
 /* BuilderComp.updateBuildLogic() for the ship */
@@ -1004,16 +1016,15 @@ static void builders_update(World *w) {
     if (w->plan_count > 1) {
         /* the first plan in range that is worth working on; the others go
          * to the back. With none, the closest one in range */
-        int found = 0, best = -1;
+        int found = -1, best = -1;
         int64_t best_dst = INT64_MAX;
-        for (int total = 0; total < w->plan_count; total++) {
-            int64_t d = plan_dst2(w, &w->plans[0], u->x, u->y);
-            if (d <= range2 && !plan_skip(w, &w->plans[0])) { found = 1; break; }
-            if (d <= range2 && d < best_dst) { best = total; best_dst = d; }
-            plan_rotate(w);
+        for (int i = 0; i < w->plan_count; i++) {
+            int64_t d = plan_dst2(w, &w->plans[i], u->x, u->y);
+            if (d <= range2 && !plan_skip(w, &w->plans[i])) { found = i; break; }
+            if (d <= range2 && d < best_dst) { best = i; best_dst = d; }
         }
-        if (!found && best > 0 && plan_dst2(w, &w->plans[0], u->x, u->y) > range2)
-            for (int i = 0; i < best; i++) plan_rotate(w);
+        if (found > 0) plans_rotate(w, found);
+        else if (found < 0 && best > 0 && plan_dst2(w, &w->plans[0], u->x, u->y) > range2) plans_rotate(w, best);
     }
     BuildPlan *p = &w->plans[0];
     if (plan_dst2(w, p, u->x, u->y) > range2) return;
@@ -2553,12 +2564,32 @@ static void shots_update(World *w) {
 /* ---- power ---- */
 
 /* union-find over origin tiles, used only while rebuilding the graphs */
-static int32_t *uf_parent;   /* [WORLD_W * WORLD_H] */
+/* Union-find over tile indices. Each entry carries the pass it was set in
+ * (pass << 16 | parent): an entry of an older pass counts as its own root,
+ * so a pass needs no clearing of 256 KB first. */
+static uint32_t *uf_parent;   /* [WORLD_W * WORLD_H] */
+static uint32_t uf_pass;      /* 1..0xffff */
+
+static inline int uf_get(int i) {
+    uint32_t v = uf_parent[i];
+    return (v >> 16) == uf_pass ? (int)(v & 0xffff) : i;
+}
+static inline void uf_set(int i, int parent) { uf_parent[i] = uf_pass << 16 | (uint32_t)parent; }
+
+static void uf_new_pass(void) {
+    world_table((void **)&uf_parent, WORLD_W * WORLD_H * sizeof(*uf_parent));
+    if (++uf_pass > 0xffff) {
+        memset(uf_parent, 0, WORLD_W * WORLD_H * sizeof(*uf_parent));
+        uf_pass = 1;
+    }
+}
 
 static int uf_find(int i) {
-    while (uf_parent[i] != i) {
-        uf_parent[i] = uf_parent[uf_parent[i]];
-        i = uf_parent[i];
+    int p;
+    while ((p = uf_get(i)) != i) {
+        int gp = uf_get(p);
+        uf_set(i, gp);
+        i = gp;
     }
     return i;
 }
@@ -2566,7 +2597,7 @@ static int uf_find(int i) {
 static void uf_union(int a, int b) {
     a = uf_find(a);
     b = uf_find(b);
-    if (a != b) uf_parent[a > b ? a : b] = a < b ? a : b;
+    if (a != b) uf_set(a > b ? a : b, a < b ? a : b);
 }
 
 static int origin_index(World *w, int x, int y) {
@@ -2599,57 +2630,104 @@ static int power_tile(const World *w, int x, int y) {
     return t && is_power_block(t->block) && !(t->flags & TILE_DERELICT);
 }
 
-static void power_rebuild(World *w) {
-    world_table((void **)&uf_parent, WORLD_W * WORLD_H * sizeof(*uf_parent));
-    for (int k = 0; k < bcount; k++) uf_parent[blist[k]] = blist[k];
-    for (int k = 0; k < bcount; k++) {
-        int i = blist[k], x = i % WORLD_W, y = i / WORLD_W;
-        const Tile *t = &w->tiles[i];
-        if (!is_power_block(t->block)) continue;
-        int nsize = block_defs[t->block].size;
-        /* touching neighbours: the tiles around it */
-        for (int j = 0; j < nsize; j++) {
-            const int nx[4] = { x + nsize, x - 1, x + j, x + j }, ny[4] = { y + j, y + j, y + nsize, y - 1 };
-            for (int d = 0; d < 4; d++)
-                if (power_tile(w, nx[d], ny[d])) uf_union(i, origin_index(w, nx[d], ny[d]));
-        }
-        const NodeDef *nd = node_def(t->block);
-        if (!nd) continue;
-        /* laser links: rings of growing distance, closest first */
-        int links = 0;
-        for (int r = 1; r <= nd->range + 3 && links < nd->links; r++)
-            for (int dy = -r; dy <= r + nsize - 1 && links < nd->links; dy++) {
-                /* ring only: the rows in between have just their two ends
-                 * (going through the whole square, a rebuild in a big base
-                 * cost several frames on the DS) */
-                int edge = dy == -r || dy == r + nsize - 1, step = edge ? 1 : 2 * r + nsize - 1;
-                for (int dx = -r; dx <= r + nsize - 1 && links < nd->links; dx += step) {
-                    Tile *o = world_tile(w, x + dx, y + dy);
-                    if (!o || o->part != 0 || !power_tile(w, x + dx, y + dy)) continue;
-                    int size = block_defs[o->block].size;
-                    if (!node_reaches(x, y, nsize, nd->range, x + dx, y + dy, size)) continue;
-                    uf_union(i, (y + dy) * WORLD_W + x + dx);
-                    links++;
-                }
-            }
+/* The graphs are made again a part at a time (POWER_BUDGET tiles looked
+ * at per tick, like the enemies' paths), so placing a power block in a big
+ * base does not stop the game for a few frames; meanwhile the old graphs
+ * stay. A small base is done within the tick. After a load or a new map
+ * (power_stale) it is done whole at once. */
+#ifndef POWER_BUDGET
+#define POWER_BUDGET 5000
+#endif
+static uint16_t *pr_list, *pr_done;   /* this pass's power buildings; the last pass's */
+static int pr_count, pr_k, pr_done_count, pr_running;
+
+/* one building: joined to what touches it and, a node, to what it reaches;
+ * returns the tiles looked at */
+static int power_join(World *w, int i) {
+    int x = i % WORLD_W, y = i / WORLD_W, work = 0;
+    const Tile *t = &w->tiles[i];
+    if (!is_power_block(t->block)) return 1;   /* taken down since */
+    int nsize = block_defs[t->block].size;
+    work += 4 * nsize + 1;
+    /* touching neighbours: the tiles around it */
+    for (int j = 0; j < nsize; j++) {
+        const int nx[4] = { x + nsize, x - 1, x + j, x + j }, ny[4] = { y + j, y + j, y + nsize, y - 1 };
+        for (int d = 0; d < 4; d++)
+            if (power_tile(w, nx[d], ny[d])) uf_union(i, origin_index(w, nx[d], ny[d]));
     }
-    /* number the graphs, in the map's order */
+    const NodeDef *nd = node_def(t->block);
+    if (!nd) return work;
+    /* laser links: rings of growing distance, closest first */
+    int links = 0;
+    for (int r = 1; r <= nd->range + 3 && links < nd->links; r++)
+        for (int dy = -r; dy <= r + nsize - 1 && links < nd->links; dy++) {
+            /* ring only: the rows in between have just their two ends
+             * (going through the whole square, a rebuild in a big base
+             * cost several frames on the DS) */
+            int edge = dy == -r || dy == r + nsize - 1, step = edge ? 1 : 2 * r + nsize - 1;
+            for (int dx = -r; dx <= r + nsize - 1 && links < nd->links; dx += step) {
+                work++;
+                Tile *o = world_tile(w, x + dx, y + dy);
+                if (!o || o->part != 0 || !power_tile(w, x + dx, y + dy)) continue;
+                int size = block_defs[o->block].size;
+                if (!node_reaches(x, y, nsize, nd->range, x + dx, y + dy, size)) continue;
+                uf_union(i, (y + dy) * WORLD_W + x + dx);
+                links++;
+            }
+        }
+    return work;
+}
+
+static void power_start(World *w) {
+    world_table((void **)&pr_list, WORLD_W * WORLD_H * sizeof(*pr_list));
+    world_table((void **)&pr_done, WORLD_W * WORLD_H * sizeof(*pr_done));
+    world_table((void **)&pgraph, WORLD_W * WORLD_H * sizeof(*pgraph));
+    uf_new_pass();
+    pr_count = 0;
+    for (int k = 0; k < bcount; k++)
+        if (is_power_block(w->tiles[blist[k]].block)) pr_list[pr_count++] = (uint16_t)blist[k];
+    pr_k = 0;
+    pr_running = 1;
+    w->power_dirty = 0;
+    power_stale = 0;
+}
+
+/* number the graphs, in the map's order, in place of the old ones */
+static void power_finish(void) {
     static uint16_t *root_id;
     world_table((void **)&root_id, WORLD_W * WORLD_H * sizeof(*root_id));
+    for (int k = 0; k < pr_done_count; k++) pgraph[pr_done[k]] = 0;
+    for (int k = 0; k < pr_count; k++) root_id[uf_find(pr_list[k])] = 0;
     int next = 1;
-    world_table((void **)&pgraph, WORLD_W * WORLD_H * sizeof(*pgraph));
-    memset(pgraph, 0, WORLD_W * WORLD_H * sizeof(*pgraph));
-    for (int k = 0; k < bcount; k++) root_id[blist[k]] = 0;
-    for (int k = 0; k < bcount; k++) {
-        int i = blist[k];
-        if (!is_power_block(w->tiles[i].block)) continue;
-        int r = uf_find(i);
+    for (int k = 0; k < pr_count; k++) {
+        int i = pr_list[k], r = uf_find(i);
         if (!root_id[r] && next <= MAX_POWER_GRAPHS) root_id[r] = (uint16_t)next++;
         pgraph[i] = root_id[r];
     }
     pgraphs = next - 1;
-    w->power_dirty = 0;
-    power_stale = 0;
+    uint16_t *l = pr_done;
+    pr_done = pr_list;
+    pr_list = l;
+    pr_done_count = pr_count;
+    pr_running = 0;
+}
+
+static void power_step(World *w, int budget) {
+    while (pr_k < pr_count && budget > 0) budget -= power_join(w, pr_list[pr_k++]);
+    if (pr_k == pr_count) power_finish();
+}
+
+/* called each tick, after the list of buildings is made */
+static void power_rebuild(World *w) {
+    if (power_stale) {   /* a new world: whole, now */
+        power_start(w);
+        power_step(w, INT32_MAX);
+        return;
+    }
+    /* changed while a pass runs: that one ends first (buildings it knows
+     * nothing of are in no graph until the next) */
+    if (w->power_dirty && !pr_running) power_start(w);
+    if (pr_running) power_step(w, POWER_BUDGET);
 }
 
 /* this tick's production and demand of each graph (hundredths per tick) */
@@ -3767,7 +3845,7 @@ void world_update(World *w) {
     world_sync_unlocks(w);   /* items given by other ways (refunds, the ship) */
     int fresh = blist_refresh(w);
     mdsi_phase = "mundo: energia";
-    if (w->power_dirty || power_stale) power_rebuild(w);   /* after the list: it goes through it */
+    power_rebuild(w);   /* after the list: it goes through it */
     mdsi_phase = "mundo: edificios";
     if (w->tick % BOOST_SCAN == 0 || fresh) scan_projectors(w);
     world_table((void **)&power_made, (MAX_POWER_GRAPHS + 1) * sizeof(*power_made));
