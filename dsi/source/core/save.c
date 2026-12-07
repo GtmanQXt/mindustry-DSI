@@ -209,6 +209,11 @@ int save_validate(const World *w) {
         int ox = i % WORLD_W - t->part % size, oy = i / WORLD_W - t->part / size;
         if (!in_map(ox, oy) || w->tiles[oy * WORLD_W + ox].block != t->block) return 0;
         if ((block_is_sorter(t->block) || t->block == BLOCK_UNLOADER) && t->aux >= ITEM_COUNT) return 0;
+        if (block_is_conveyor(t->block)) {
+            if (t->aux > CONVEYOR_CAPACITY) return 0;
+            for (int k = 0; k < t->aux; k++)
+                if (t->slot_item[k] >= ITEM_COUNT || t->slot_time[k] > CONVEYOR_ONE) return 0;
+        }
         if (uses_storage(t->block) && t->part == 0 && t->timer >= MAX_STORAGE) return 0;
         if (t->block == BLOCK_MASS_DRIVER && t->part == 0 &&
             (t->aux > DRIVER_SHOOTING || t->progress > DRIVER_RELOAD))

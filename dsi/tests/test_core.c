@@ -46,6 +46,19 @@ static void flat_world(void) {
 
 static void run(int ticks) { while (ticks--) world_update(&w); }
 
+/* takes every item off a tile (a conveyor holds up to three); how many */
+static int take(Tile *t) {
+    int n = t->item != ITEM_NONE;
+    if (block_is_conveyor(t->block)) {
+        if (t->aux) n = t->aux;
+        t->aux = 0;
+    }
+    t->item = ITEM_NONE;
+    t->progress = 0;
+    return n;
+}
+
+
 static void set_ore(int x, int y, int size, OreId ore) {
     for (int dy = 0; dy < size; dy++)
         for (int dx = 0; dx < size; dx++) world_tile(&w, x + dx, y + dy)->ore = (uint8_t)ore;
@@ -149,9 +162,9 @@ static void test_router_split(void) {
         world_tile(&w, 4, 5)->progress = PROGRESS_MAX;
         run(ROUTER_DELAY + 3);
         Tile *u = world_tile(&w, 5, 4), *d = world_tile(&w, 5, 6), *r = world_tile(&w, 6, 5);
-        if (u->item) { up++; u->item = 0; }
-        if (d->item) { down++; d->item = 0; }
-        if (r->item) { right++; r->item = 0; }
+        if (u->item) up += take(u);
+        if (d->item) down += take(d);
+        if (r->item) right += take(r);
     }
     printf("  arriba %d, abajo %d, derecha %d\n", up, down, right);
     CHECK(up > 0 && down > 0 && right > 0);
@@ -162,6 +175,30 @@ static void feed(int x, int y, ItemId item) {
     Tile *t = world_tile(&w, x, y);
     t->item = (uint8_t)item;
     t->progress = PROGRESS_MAX;
+}
+
+static void test_conveyor_line(void) {
+    printf("cinta: varios objetos por casilla, como en el original\n");
+    flat_world();
+    for (int x = 9; x < 20; x++) world_place(&w, BLOCK_CONVEYOR, x, 20, 0);
+    int out = 0, most = 0;
+    for (int i = 0; i < 1200; i++) {
+        /* the first tile always has the next item at its front */
+        Tile *in = world_tile(&w, 9, 20);
+        if (in->item == ITEM_NONE) feed(9, 20, ITEM_COPPER);
+        world_update(&w);
+        Tile *mid = world_tile(&w, 15, 20), *o = world_tile(&w, 19, 20);
+        if (mid->aux > most) most = mid->aux;
+        /* the end takes what reaches the front edge */
+        if (o->aux && o->slot_time[o->aux - 1] >= CONVEYOR_ONE) {
+            o->aux--;
+            if (i >= 600) out++;
+        }
+    }
+    printf("  %d objetos en 10 s, hasta %d en una casilla\n", out, most);
+    /* displayed speed 4.2 items/s; itemSpace 0.4: two or three on a tile */
+    CHECK(out >= 40 && out <= 46);
+    CHECK(most >= 2 && most <= CONVEYOR_CAPACITY);
 }
 
 static void test_junction(void) {
@@ -196,15 +233,15 @@ static void test_sorter(void) {
     feed(3, 4, ITEM_COPPER);
     run(1);
     CHECK(world_tile(&w, 5, 4)->item == ITEM_COPPER);
-    world_tile(&w, 5, 4)->item = 0;
+    take(world_tile(&w, 5, 4));
 
     int up = 0, down = 0;
     for (int i = 0; i < 4; i++) {
         feed(3, 4, ITEM_LEAD);
         run(1);
         Tile *u = world_tile(&w, 4, 3), *d = world_tile(&w, 4, 5);
-        if (u->item == ITEM_LEAD) { up++; u->item = 0; }
-        if (d->item == ITEM_LEAD) { down++; d->item = 0; }
+        if (u->item == ITEM_LEAD) up += take(u);
+        if (d->item == ITEM_LEAD) down += take(d);
     }
     CHECK(up == 2 && down == 2);          /* alternates between the sides */
     CHECK(world_tile(&w, 5, 4)->item == ITEM_NONE);
@@ -877,7 +914,7 @@ static void test_stack_and_driver(void) {
         int had = dock->progress;
         world_update(&w);
         if (had && !dock->progress && dock_full < 0) dock_full = i;   /* the first stack left */
-        if (o->item) { out++; o->item = ITEM_NONE; if (first_out < 0) first_out = i; }
+        if (o->item) { out += take(o); if (first_out < 0) first_out = i; }
     }
     printf("  plastanio: %d de %d objetos, el primero en el tick %d (la pila salio en el %d)\n",
            out, fed, first_out, dock_full);
@@ -922,7 +959,7 @@ static void test_stack_and_driver(void) {
         if (fired < 0 && driver_count(10, 30) < before) fired = i;
         if (got < 0 && driver_count(40, 30) + out_items > 0) got = i;
         Tile *o = world_tile(&w, 43, 31);
-        if (o->item) { out_items++; o->item = ITEM_NONE; }
+        if (o->item) out_items += take(o);
     }
     int state, angle;
     world_driver_info(&w, 10, 30, 0, 0, 0, &state, &angle);
@@ -1048,11 +1085,11 @@ static void test_serpulo_rest(void) {
     int got_r = 0, got_d = 0;
     for (int i = 0; i < 600; i++) {
         Tile *in = world_tile(&w, 19, 20);
-        if (in->item == ITEM_NONE) { in->item = ITEM_COPPER; in->progress = 0; }
+        if (in->item == ITEM_NONE) { in->item = ITEM_COPPER; in->progress = PROGRESS_MAX; }
         world_update(&w);
         Tile *r = world_tile(&w, 22, 21), *d = world_tile(&w, 20, 22);
-        if (r->item) { got_r++; r->item = ITEM_NONE; }
-        if (d->item) { got_d++; d->item = ITEM_NONE; }
+        if (r->item) got_r += take(r);
+        if (d->item) got_d += take(d);
     }
     printf("  distribuidor: %d a la derecha, %d abajo\n", got_r, got_d);
     CHECK(got_r > 10 && got_d > 10 && got_r + got_d >= 30);
@@ -1071,9 +1108,9 @@ static void test_serpulo_rest(void) {
     run(30);
     CHECK(router_side->item == ITEM_LEAD);   /* refused from the side */
     belt->item = ITEM_COPPER; belt->progress = 0;
-    run(20);
+    run(40);
     CHECK(belt->item == ITEM_NONE && arm->item == ITEM_COPPER);
-    arm->item = ITEM_NONE;
+    take(arm);
     router_back->item = ITEM_SAND; router_back->aux = 2;
     run(20);
     CHECK(router_back->item == ITEM_NONE);   /* from behind: anything */
@@ -1096,7 +1133,7 @@ static void test_serpulo_rest(void) {
     printf("  cinta de fase con energia: quedan %d de 10 en 1 s\n", world_bridge_items(&w, 20, 20));
     CHECK(world_bridge_items(&w, 20, 20) == 0);
     CHECK(world_storage_items(&w, 34, 19) >= 2 &&
-          world_bridge_items(&w, 32, 20) + (world_tile(&w, 33, 20)->item != ITEM_NONE) + world_storage_items(&w, 34, 19) == 10);
+          world_bridge_items(&w, 32, 20) + take(world_tile(&w, 33, 20)) + world_storage_items(&w, 34, 19) == 10);
 
     /* multi-press: 3 coal + water + power -> 2 graphite every 30 ticks */
     flat_world();
@@ -1356,7 +1393,7 @@ static void test_bridge(void) {
         Tile *in = world_tile(&w, 19, 30);
         if (in->item == ITEM_NONE) feed(19, 30, ITEM_LEAD);
         Tile *out = world_tile(&w, 26, 30);
-        if (out->item != ITEM_NONE && out->progress >= PROGRESS_MAX) { out->item = ITEM_NONE; got++; }
+        if (out->item != ITEM_NONE && out->progress >= PROGRESS_MAX) got += take(out);
         world_update(&w);
     }
     printf("  %d items en 20 s\n", got);
@@ -2863,6 +2900,7 @@ int main(void) {
     test_conveyor_direction();
     test_router_split();
     test_core_capacity();
+    test_conveyor_line();
     test_junction();
     test_sorter();
     test_graphite_press();

@@ -355,6 +355,9 @@ int world_shield_at(int i, int *x, int *y);
  * input, 3 inputs on all sides, 4 inputs on both sides but not the back)
  * and whether it must be mirrored across the belt (*flip). */
 int world_conveyor_blend(World *w, int x, int y, int *flip);
+/* the items on a conveyor tile, from the back one to the front one, and
+ * their positions (0..CONVEYOR_ONE, the front edge); returns how many */
+int world_conveyor_items(const Tile *t, uint8_t *items, uint8_t *pos);
 
 /* Is the graphite press with origin (x,y) crafting right now? */
 int world_press_working(const World *w, int x, int y);

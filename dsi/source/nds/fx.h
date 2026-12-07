@@ -47,6 +47,9 @@ void fx_clear(void);
 u16 *fx_explosion_vram(int frame);
 void fx_restore_vram(void);
 
+/* once a frame, in every screen: the sounds' clock */
+void fx_frame(void);
+
 /* Volume of every sound, 0..100 % (the options' "sound effects" volume). */
 void fx_set_volume(int percent);
 

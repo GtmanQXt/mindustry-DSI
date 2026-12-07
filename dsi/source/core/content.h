@@ -501,8 +501,14 @@ int block_is_conveyor(int block);
 int block_is_sorter(int block);
 
 /* Simulation constants (ticks are 1/60 s, like the original). */
-#define PROGRESS_MAX        64   /* conveyor progress units per tile */
-#define CONVEYOR_SPEED       4   /* progress per tick -> 16 ticks per tile */
+#define PROGRESS_MAX        64   /* a conveyor's front item, as Tile.progress */
+/* Conveyor.java: up to 3 items on a tile (capacity), at least itemSpace
+ * 0.4 of a tile apart, moving `speed` of a tile a tick; positions in
+ * hundredths of a tile */
+#define CONVEYOR_CAPACITY    3
+#define CONVEYOR_ONE       100   /* a whole tile */
+#define CONVEYOR_SPACE      40   /* itemSpace 0.4 */
+#define CONVEYOR_SPEED       3   /* speed 0.03 (displayed 4.2 items/s) */
 #define DRILL_TIME         600   /* Drill.drillTime of the mechanical drill */
 #define DRILL_HARDNESS_MUL  50   /* Drill.hardnessDrillMultiplier */
 #define DRILL_CAPACITY      10   /* itemCapacity of the mechanical drill */
@@ -569,7 +575,7 @@ enum { DRIVER_IDLE = 0, DRIVER_ACCEPTING = 1, DRIVER_SHOOTING = 2 };
 #define SMELTER_COAL_USE     1
 #define SMELTER_SAND_USE     2
 #define SMELTER_CAPACITY    10
-#define TITANIUM_CONVEYOR_SPEED 11   /* speed 0.08 vs the conveyor's 0.03 (displayed 11 vs 4.2 items/s) */
+#define TITANIUM_CONVEYOR_SPEED 8    /* speed 0.08 (displayed 11 items/s) */
 
 /* ShockMine (Blocks.java shockMine) */
 #define SHOCK_MINE_COOLDOWN    80

@@ -60,6 +60,9 @@ Lo que ya funciona:
 - Núcleo (core shard) de 3x3 que recibe los recursos.
 - Bloques, con los costos del original:
   - **Cinta transportadora**, con las piezas curvas y en T del original (autotiling de `Autotiler.java`).
+    Como `Conveyor.java`: hasta 3 items por casilla, a 0,4 casillas uno del otro, que avanzan 0,03
+    casillas por tick (0,08 la de titanio y la blindada): unos 4,2 items/s (11 la de titanio). Entran
+    por detrás en el borde, y por un lado en el medio cuando todos los de la casilla pasaron de 0,7.
   - **Cruce** (`junction`): los items lo atraviesan en línea recta, en los dos ejes.
   - **Enrutador**.
   - **Clasificador** (`sorter`): el item elegido sigue recto, los demás salen por los lados alternando.
@@ -309,7 +312,10 @@ Lo que ya funciona:
   - **Sonido** con maxmod, usando los sonidos originales del juego: disparos de la Duo, de los enemigos y
     de la alpha, explosiones de unidades, crawlers, muros, edificios y núcleo, aviso de oleada, y los
     sonidos de colocar, quitar y pulsar botones. Suenan más bajo lejos de la cámara y a la izquierda o
-    derecha según su posición. Cada uno está subido hasta casi el máximo (los originales son bajos).
+    derecha según su posición. Cada uno está subido hasta casi el máximo (los originales son bajos) y
+    entero hasta donde se queda en silencio, a 22 kHz. Para que no chisporroteen ni se corten entre sí,
+    suenan como mucho 8 a la vez y 2 del mismo; si no caben, un disparo cede su sitio a una explosión, y
+    cuantos más suenan juntos, más bajo va cada uno (la DS recorta la suma).
   - **Música** del original (`core/assets/music`): la del menú en el inicio, las opciones y la campaña, y
     en la partida, de vez en cuando, una de las nueve del juego al azar con silencios de medio minuto a un
     minuto entre ellas, como `SoundControl`. Va en la NitroFS de la ROM, en IMA ADPCM mono de 16 kHz
@@ -412,9 +418,9 @@ Lo que ya funciona:
   si apuntan al aire o a tierra, refrigerante y cada munición con su daño, daño en área, multiplicador…
   Se desplaza arrastrando o con la cruceta; mientras está abierta el juego espera.
 - **Descripciones** (las `*.description` del original en español, sin tildes porque la fuente solo tiene
-  ASCII; `tools/convert_descriptions.py`): al elegir un bloque para construir, su descripción sale
-  5 segundos en un recuadro arriba de la **pantalla de arriba**, con el nombre en amarillo (tocar el
-  recuadro del bloque elegido la vuelve a mostrar). En la rama de tecnología se ve la del nodo elegido
+  ASCII; `tools/convert_descriptions.py`): al tocar el recuadro del bloque elegido para
+  construir, su descripción sale 5 segundos en un recuadro arriba de la **pantalla de arriba**, con el
+  nombre en amarillo (ya no sale sola al elegir el bloque: tapaba el mapa). En la rama de tecnología se ve la del nodo elegido
   (bloques, materiales y líquidos). Con el juego en la pantalla táctil, el recuadro sale sobre el HUD,
   que es entonces el de arriba.
 - **Juego en la pantalla táctil** (de serie; se cambia con el botón del HUD o la opción): el juego baja a la pantalla táctil y el HUD
@@ -559,7 +565,7 @@ dsi/
     main.c              vídeo de las dos pantallas, entrada, cámara, minimapa, panel y rama de tecnología
   tools/
     convert_sprites.py  convierte core/assets-raw/sprites a sprites.c
-    convert_sounds.sh   convierte core/assets/sounds a WAV mono de 16 kHz en audio/ (con ffmpeg)
+    convert_sounds.sh   convierte core/assets/sounds a WAV mono de 22 kHz en audio/ (con ffmpeg)
     convert_font.py     convierte core/assets/fonts/font.woff a la fuente de 8x8 de font.c
     convert_descriptions.py  saca las descripciones de bundle_es.properties a descriptions.c
     convert_music.py    convierte la música (core/assets/music) a IMA ADPCM en nitrofiles/music
@@ -711,7 +717,7 @@ La DSi tiene un ARM9 a 133 MHz, 16 MB de RAM y no tiene FPU ni máquina virtual 
   partida. La cinta, el taladro y la Duo empiezan investigados.
 - «Continuar» en el menú de inicio, al encender, sigue la partida libre; los sectores se siguen desde
   la lista de la campaña.
-- Los sonidos son mono a 16 kHz para que quepan en la memoria (unos 370 KB en total). La música es mono a
+- Los sonidos son mono a 22 kHz para que quepan en la memoria (unos 560 KB en total). La música es mono a
   16 kHz y comprimida (IMA ADPCM), así que suena algo peor que la original; no hay la de los jefes ni la del lanzamiento.
 - Los efectos son solo explosión, chispa de impacto y escombros; no hay humo, fuego ni partículas
   de disparo.

@@ -133,7 +133,8 @@ static void blit_item(int item, int px, int py) {
     for (int y = 0; y < 8; y++)
         for (int x = 0; x < 8; x++) {
             uint8_t c = gfx_item_sprite((ItemId)item)[y * 8 + x];
-            if (c) fb[py + y][px + x] = c;
+            int X = px + x, Y = py + y;
+            if (c && X >= 0 && Y >= 0 && X < VIEW_W && Y < VIEW_H) fb[Y][X] = c;
         }
 }
 
@@ -243,9 +244,13 @@ static void render(int ox, int oy, const char *path) {
                 continue;
             }
             if (block_is_conveyor(t->block)) {
-                int off = t->progress * 16 / PROGRESS_MAX - 8;
-                px += dir_dx[t->rot] * off;
-                py += dir_dy[t->rot] * off;
+                uint8_t items[CONVEYOR_CAPACITY], pos[CONVEYOR_CAPACITY];
+                int n = world_conveyor_items(t, items, pos);
+                for (int k = 0; k < n; k++) {
+                    int off = pos[k] * 16 / CONVEYOR_ONE - 8;
+                    blit_item(items[k], px + dir_dx[t->rot] * off - 4, py + dir_dy[t->rot] * off - 4);
+                }
+                continue;
             } else if (t->block != BLOCK_ROUTER) continue;
             blit_item(t->item, px - 4, py - 4);
         }

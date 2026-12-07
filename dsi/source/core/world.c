@@ -1282,6 +1282,7 @@ const char *build_result_text(BuildResult r) {
  * `dir`, to the block at (x,y). With commit = 0 it only checks.
  * `from_sorter` stops chains of sorters, like Sorter.isSame() does. */
 static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit, int from_sorter);
+static int conveyor_accept(Tile *t, int dir, ItemId item, int commit);
 static int unit_block_accept(World *w, int x, int y, ItemId item, int commit);
 
 /* position (x, y) next to a size x size block at (ox, oy), numbered like
@@ -1654,10 +1655,7 @@ static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit,
             /* fall through */
         case BLOCK_CONVEYOR:
         case BLOCK_TITANIUM_CONVEYOR:
-            /* cannot be fed from the tile it points at */
-            if (t->item != ITEM_NONE || t->rot == DIR_OPPOSITE(dir)) return 0;
-            if (commit) { t->item = (uint8_t)item; t->progress = 0; }
-            return 1;
+            return conveyor_accept(t, dir, item, commit);
         case BLOCK_ROUTER:
             if (t->item != ITEM_NONE) return 0;
             if (commit) {
@@ -1981,17 +1979,75 @@ static void dump_liquid(World *w, int x, int y, int size, Tile *src, int src_cap
     }
 }
 
+/* Conveyor (Conveyor.java): the items on a tile are in slot_item /
+ * slot_time (position, CONVEYOR_ONE = the front edge), from the back one
+ * to the front one; aux is how many. `item` and `progress` show the front
+ * one (what the rest of the game and older saves know: an item there and
+ * no count is taken in as the only one). */
+static void conveyor_sync(Tile *t) {
+    int n = t->aux;
+    t->item = n ? t->slot_item[n - 1] : ITEM_NONE;
+    t->progress = n ? (uint8_t)(t->slot_time[n - 1] * PROGRESS_MAX / CONVEYOR_ONE) : 0;
+}
+
+static void conveyor_adopt(Tile *t) {
+    if (t->aux || t->item == ITEM_NONE) return;
+    t->slot_item[0] = t->item;
+    t->slot_time[0] = (uint8_t)(t->progress * CONVEYOR_ONE / PROGRESS_MAX);
+    t->aux = 1;
+}
+
+int world_conveyor_items(const Tile *t, uint8_t *items, uint8_t *pos) {
+    if (!t->aux && t->item != ITEM_NONE) {
+        items[0] = t->item;
+        pos[0] = (uint8_t)(t->progress * CONVEYOR_ONE / PROGRESS_MAX);
+        return 1;
+    }
+    int n = t->aux > CONVEYOR_CAPACITY ? CONVEYOR_CAPACITY : t->aux;
+    for (int i = 0; i < n; i++) { items[i] = t->slot_item[i]; pos[i] = t->slot_time[i]; }
+    return n;
+}
+
 static void conveyor_update(World *w, Tile *t, int x, int y) {
-    if (t->item == ITEM_NONE) return;
-    if (t->progress < PROGRESS_MAX) {
-        int p = t->progress + (t->block == BLOCK_CONVEYOR ? CONVEYOR_SPEED : TITANIUM_CONVEYOR_SPEED);
-        t->progress = (uint8_t)(p > PROGRESS_MAX ? PROGRESS_MAX : p);
-        return;
+    conveyor_adopt(t);
+    int n = t->aux;
+    if (!n) return;
+    int speed = t->block == BLOCK_CONVEYOR ? CONVEYOR_SPEED : TITANIUM_CONVEYOR_SPEED;
+    /* the front one first: each stops itemSpace behind the one ahead */
+    for (int i = n - 1; i >= 0; i--) {
+        int limit = i == n - 1 ? CONVEYOR_ONE : t->slot_time[i + 1] - CONVEYOR_SPACE;
+        int p = t->slot_time[i], move = limit - p;
+        if (move > speed) move = speed;
+        if (move > 0) t->slot_time[i] = (uint8_t)(p + move);
     }
-    if (give(w, x + dir_dx[t->rot], y + dir_dy[t->rot], t->rot, (ItemId)t->item)) {
-        t->item = ITEM_NONE;
-        t->progress = 0;
+    if (t->slot_time[n - 1] >= CONVEYOR_ONE &&
+        give(w, x + dir_dx[t->rot], y + dir_dy[t->rot], t->rot, (ItemId)t->slot_item[n - 1])) {
+        t->slot_item[n - 1] = ITEM_NONE;
+        t->aux = (uint8_t)(n - 1);
     }
+    conveyor_sync(t);
+}
+
+/* ConveyorBuild.acceptItem / handleItem: from behind at the back edge
+ * while the last item is itemSpace in; from a side at the middle while
+ * every item is past 0.7 */
+static int conveyor_accept(Tile *t, int dir, ItemId item, int commit) {
+    if (t->rot == DIR_OPPOSITE(dir)) return 0;   /* not from the tile it points at */
+    conveyor_adopt(t);
+    int n = t->aux, back = dir == t->rot;
+    if (n >= CONVEYOR_CAPACITY) return 0;
+    if (n && t->slot_time[0] < (back ? CONVEYOR_SPACE : CONVEYOR_ONE * 7 / 10 + 1)) return 0;
+    if (commit) {
+        for (int i = n; i > 0; i--) {
+            t->slot_item[i] = t->slot_item[i - 1];
+            t->slot_time[i] = t->slot_time[i - 1];
+        }
+        t->slot_item[0] = (uint8_t)item;
+        t->slot_time[0] = back ? 0 : CONVEYOR_ONE / 2;
+        t->aux = (uint8_t)(n + 1);
+        conveyor_sync(t);
+    }
+    return 1;
 }
 
 static void router_update(World *w, Tile *t, int x, int y) {

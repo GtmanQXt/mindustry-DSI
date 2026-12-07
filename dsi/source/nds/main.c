@@ -783,13 +783,14 @@ static void draw_map(void) {
 
 /* The description over the top of the top screen (the original's
  * `*.description`): the tech tree's chosen node, or for a few seconds the
- * block chosen to build. With the game on the touch screen the HUD is on
- * top, so the box goes over the HUD (draw_sub_description). */
+ * block chosen to build once its panel is touched (not when it is chosen:
+ * it covered the map each time). With the game on the touch screen the
+ * HUD is on top, so the box goes over the HUD (draw_sub_description). */
 static int desc_content(void) {
     static int last_selected = -1;
     if (selected != last_selected) {
         last_selected = selected;
-        desc_until = frame + DESC_SHOW_FRAMES;
+        desc_until = 0;   /* another block: the box goes */
     }
     if (app_state != ST_GAME || paused || logic_view.open || info_open) return -1;
     if (tech_open) return tech_sel >= 0 ? (int)tech_view.nodes[tech_sel].content : -1;
@@ -1092,10 +1093,16 @@ static void draw_sprites(void) {
                 continue;
             }
             if (block_is_conveyor(t->block)) {
-                /* item slides from the back edge (-8) to the front edge (+8) */
-                int off = t->progress * TILE_PX / PROGRESS_MAX - 8;
-                px += dir_dx[t->rot] * off;
-                py += dir_dy[t->rot] * off;
+                /* each item slides from the back edge (-8) to the front edge (+8) */
+                uint8_t items[CONVEYOR_CAPACITY], pos[CONVEYOR_CAPACITY];
+                int n = world_conveyor_items(t, items, pos);
+                for (int k = 0; k < n && id < MAX_SPRITES; k++) {
+                    int off = pos[k] * TILE_PX / CONVEYOR_ONE - 8;
+                    oamSet(&oamMain, id++, px + dir_dx[t->rot] * off - 4 - cam_x,
+                           py + dir_dy[t->rot] * off - 4 - cam_y, 1, 0, SpriteSize_8x8,
+                           SpriteColorFormat_256Color, spr_item[items[k]], -1, false, false, false, false, false);
+                }
+                continue;
             } else if (t->block != BLOCK_ROUTER) {
                 continue;   /* drills show their ore tint in the block sprite */
             }
@@ -3414,6 +3421,7 @@ int main(int argc, char *argv[]) {
     while (pmMainLoop()) {
         swiWaitForVBlank();
         heartbeat++;
+        fx_frame();
         apply_screens();
         /* VRAM/OAM writes right after vblank to avoid tearing */
         /* the planet while choosing a sector, otherwise the world */

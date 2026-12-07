@@ -51,7 +51,6 @@ static uint32_t frames;
 static uint8_t flash[MAX_UNITS];
 static u16 *vram_explosion[SPR_FX_EXPLOSION_FRAMES], *vram_hit[SPR_FX_HIT_FRAMES];
 static u16 *decals;
-static uint32_t last_played[MSL_NSAMPS];
 
 static void vram_copy(u16 *dst, const u8 *src, int bytes) {
     for (int i = 0; i < bytes / 2; i++) dst[i] = (u16)(src[2 * i] | (src[2 * i + 1] << 8));
@@ -93,36 +92,90 @@ void fx_clear(void) {
     memset(flash, 0, sizeof(flash));
 }
 
-/* Sound.at(): quieter far from the screen centre, panned left/right.
- * The same sound starts at most once every 3 frames. */
+/* Sounds. The DS adds up its channels and clips the sum, and maxmod takes
+ * a playing sound's channel when it runs out: many shots at once crackled
+ * and cut the explosions short. So the sounds playing are kept in a small
+ * table: a sound plays at most twice at once (and starts at most every
+ * few frames), when the table is full a new one replaces the least
+ * important one or is not played, and the more play at once the quieter
+ * each one is. Their lengths (in frames) are those of the converted files
+ * (tools/convert_sounds.sh). Sound.at(): quieter far from the screen
+ * centre, panned left/right. */
 static int master_volume = 100;   /* percent, from the options */
+static uint32_t sound_clock;            /* frames, also in menus and paused (fx_frame) */
 
 void fx_set_volume(int percent) { master_volume = percent; }
+void fx_frame(void) { sound_clock++; }
 
-static void play(int sfx, int px, int py, int cam_x, int cam_y, int volume) {
-    if (frames - last_played[sfx] < 3) return;
-    int dx = px - cam_x - SCREEN_W / 2, dy = py - cam_y - SCREEN_H / 2;
-    int dist = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
-    int fall = SCREEN_W * 3 / 2;
-    if (dist >= fall) return;
-    last_played[sfx] = frames;
-    int pan = 128 + dx / 2;
+static const struct { uint8_t frames, gap, rank; } sound_info[MSL_NSAMPS] = {
+    /* rank: what gives way first (0) */
+    [SFX_SHOOT_DUO]       = { 23, 4, 0 },
+    [SFX_SHOOT]           = { 15, 4, 0 },
+    [SFX_SHOOT_ALPHA]     = { 15, 4, 0 },
+    [SFX_UNIT_EXPLODE]    = { 54, 4, 2 },
+    [SFX_CRAWLER_EXPLODE] = { 78, 4, 2 },
+    [SFX_BLOCK_EXPLODE]   = { 60, 4, 2 },
+    [SFX_WALL_EXPLODE]    = { 60, 4, 2 },
+    [SFX_CORE_EXPLODE]    = { 234, 30, 4 },
+    [SFX_PLACE]           = { 27, 3, 1 },
+    [SFX_REMOVE]          = { 45, 3, 1 },
+    [SFX_WAVE]            = { 120, 30, 3 },
+    [SFX_BUTTON]          = { 29, 3, 3 },
+};
+
+#define VOICES 8
+static struct { mm_sfxhand handle; int sfx; uint32_t end; } voices[VOICES];
+static uint32_t last_played[MSL_NSAMPS];
+
+static void start_sound(int sfx, int volume, int pan) {
+    if (sound_clock - last_played[sfx] < sound_info[sfx].gap) return;
+    int active = 0, same = 0, free_v = -1, weakest = -1;
+    for (int i = 0; i < VOICES; i++) {
+        if (!voices[i].handle || (int32_t)(sound_clock - voices[i].end) >= 0) {
+            voices[i].handle = 0;
+            if (free_v < 0) free_v = i;
+            continue;
+        }
+        active++;
+        if (voices[i].sfx == sfx) same++;
+        if (weakest < 0 || sound_info[voices[i].sfx].rank < sound_info[voices[weakest].sfx].rank ||
+            (sound_info[voices[i].sfx].rank == sound_info[voices[weakest].sfx].rank &&
+             voices[i].end < voices[weakest].end))
+            weakest = i;
+    }
+    if (same >= 2) return;
+    if (free_v < 0) {
+        if (sound_info[voices[weakest].sfx].rank >= sound_info[sfx].rank) return;
+        mmEffectCancel(voices[weakest].handle);
+        free_v = weakest;
+        active--;
+    }
+    last_played[sfx] = sound_clock;
+    /* headroom: alone at full volume, three at once at about 60% each */
+    volume = volume * master_volume / 100 * 4 / (4 + active);
     mm_sound_effect e = {
         .id = (mm_word)sfx,
         .rate = 1024,
         .handle = 0,
-        .volume = (mm_byte)(volume * (fall - dist) / fall * master_volume / 100),
+        .volume = (mm_byte)(volume > 255 ? 255 : volume),
         .panning = (mm_byte)(pan < 0 ? 0 : pan > 255 ? 255 : pan),
     };
-    mmEffectEx(&e);
+    voices[free_v].handle = mmEffectEx(&e);
+    voices[free_v].sfx = sfx;
+    voices[free_v].end = sound_clock + sound_info[sfx].frames;
+}
+
+static void play(int sfx, int px, int py, int cam_x, int cam_y, int volume) {
+    int dx = px - cam_x - SCREEN_W / 2, dy = py - cam_y - SCREEN_H / 2;
+    int dist = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
+    int fall = SCREEN_W * 3 / 2;
+    if (dist >= fall) return;
+    start_sound(sfx, volume * (fall - dist) / fall, 128 + dx / 2);
 }
 
 void fx_ui_sound(int which) {
     static const int ids[] = { SFX_PLACE, SFX_REMOVE, SFX_BUTTON };
-    if (frames - last_played[ids[which]] < 3) return;
-    last_played[ids[which]] = frames;
-    mm_sound_effect e = { .id = (mm_word)ids[which], .rate = 1024, .handle = 0, .volume = (mm_byte)(255 * master_volume / 100), .panning = 128 };
-    mmEffectEx(&e);
+    start_sound(ids[which], 255, 128);
 }
 
 static void spawn(int type, int x, int y, int delay) {
@@ -196,8 +249,7 @@ void fx_event(const WorldEvent *e, int cam_x, int cam_y) {
             spawn(FX_HIT, px, py, 0);
             break;
         case EV_WAVE: {
-            mm_sound_effect s = { .id = SFX_WAVE, .rate = 1024, .handle = 0, .volume = (mm_byte)(255 * master_volume / 100), .panning = 128 };
-            mmEffectEx(&s);
+            start_sound(SFX_WAVE, 255, 128);
             break;
         }
         default:
