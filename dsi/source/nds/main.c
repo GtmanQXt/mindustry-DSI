@@ -1277,7 +1277,7 @@ static void block_info(char lines[3][24]) {
         /* a plan (BuildPlan): what it will be, and whether it waits */
         const BuildPlan *p = &world.plans[plan];
         int breaking = p->flags & PLAN_BREAKING;
-        snprintf(lines[0], 24, "%s", block_defs[breaking ? t->block : p->block].label);
+        gfx_short_label(block_defs[breaking ? t->block : p->block].label, HUD_PANEL_W, lines[0]);
         snprintf(lines[1], 24, "%s", breaking ? "Plan: desmontar" : p->flags & PLAN_STUCK ? "Plan (sin items)" : "Plan");
         return;
     }
@@ -1285,11 +1285,11 @@ static void block_info(char lines[3][24]) {
     int ox, oy;
     world_origin(&world, cur_x, cur_y, &ox, &oy);
     Tile *o = world_tile(&world, ox, oy);
-    snprintf(lines[0], 24, "%s", block_defs[t->block].label);
+    gfx_short_label(block_defs[t->block].label, HUD_PANEL_W, lines[0]);
     int cb, cpct, cbreak;
     if (world_construct_info(&world, cur_x, cur_y, &cb, &cpct, &cbreak)) {
         /* ConstructBuild: the block, the progress, and whether it waits */
-        snprintf(lines[0], 24, "%s", block_defs[cb].label);
+        gfx_short_label(block_defs[cb].label, HUD_PANEL_W, lines[0]);
         int waiting = 0;
         for (int i = 0; i < ITEM_COUNT && !cbreak; i++)
             if (block_defs[cb].cost[i] && !world.core_items[i]) waiting = 1;

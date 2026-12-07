@@ -1532,3 +1532,30 @@ int gfx_desc_layout(TechContent c, uint16_t cells[DESC_MAX_ROWS][DESC_COLS]) {
         }
     return rows;
 }
+
+void gfx_short_label(const char *label, int width, char *out) {
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%s", label);
+    for (int round = 0; round < 4 && (int)strlen(buf) > width; round++) {
+        /* the longest word (its letters, without a dot at its end) is cut
+         * to what is too much, and a dot */
+        int excess = (int)strlen(buf) - width, best = 0;
+        char *bw = NULL;
+        for (char *w = buf; *w;) {
+            char *e = w;
+            while (*e && *e != ' ') e++;
+            int letters = (int)(e - w) - (e[-1] == '.');
+            if (letters > best) { best = letters; bw = w; }
+            w = *e ? e + 1 : e;
+        }
+        if (!bw) break;
+        int keep = best - excess - (bw[best] != '.');
+        if (keep < 3) keep = 3;
+        if (keep >= best) break;
+        char *e = bw;
+        while (*e && *e != ' ') e++;
+        bw[keep] = '.';
+        memmove(bw + keep + 1, e, strlen(e) + 1);
+    }
+    snprintf(out, (size_t)width + 1, "%s", buf);
+}

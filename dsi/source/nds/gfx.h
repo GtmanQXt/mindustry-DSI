@@ -372,4 +372,10 @@ void gfx_desc_ext_palette(uint16_t out[256], int accent);
 int gfx_desc_layout(TechContent c, uint16_t cells[DESC_MAX_ROWS][DESC_COLS]);
 const char *gfx_description(TechContent c);
 
+/* `label` in at most `width` columns (out: width + 1 bytes): the longer
+ * words shortened to 4 letters and a dot, from the first, until it fits
+ * ("Extractor petroleo" -> "Extr. petroleo"); cut only if that is not
+ * enough */
+void gfx_short_label(const char *label, int width, char *out);
+
 #endif

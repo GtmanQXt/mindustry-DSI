@@ -611,7 +611,9 @@ static void bottom_screen(int cam_x, int cam_y, BlockId sel, int rotation, const
     if (cut < len) fprintf(f, "%d %d %.*s\n", HUD_INFO_ROW + 2, HUD_TEXT_COL + 3, width, name + cut + (name[cut] == ' '));
     if (w.unlocked[sel]) fprintf(f, "%d %d {%d}Rotar %s\n", HUD_INFO_ROW + 5, HUD_TEXT_COL, TEXT_GRAY, rotation == 0 ? "->" : "");
     else fprintf(f, "%d %d {%d}Bloqueado\n", HUD_INFO_ROW + 5, HUD_TEXT_COL, TEXT_RED);
-    fprintf(f, "%d %d {%d}Taladro mecanico\n%d %d {%d}Vida 160\n", HUD_CURSOR_ROW, HUD_PANEL_COL, TEXT_ACCENT,
+    char cursor_name[HUD_PANEL_W + 1];
+    gfx_short_label(block_defs[BLOCK_DRILL].label, HUD_PANEL_W, cursor_name);
+    fprintf(f, "%d %d {%d}%s\n%d %d {%d}Vida 160\n", HUD_CURSOR_ROW, HUD_PANEL_COL, TEXT_ACCENT, cursor_name,
             HUD_CURSOR_ROW + 1, HUD_PANEL_COL, TEXT_LIGHT);
     fprintf(f, "%d %d Construido\n%d %d {%d}Nave %d\n", HUD_MSG_ROW, HUD_PANEL_COL, HUD_HELP_ROW, HUD_PANEL_COL, TEXT_GRAY,
             w.units[PLAYER_UNIT].health);
@@ -2037,6 +2039,96 @@ int main(int argc, char **argv) {
     world_generate(&w, 0x4d494e44u);
     gfx_palette(pal);
     gfx_build_tiles(tiles);
+
+    if (argc == 2 && !strcmp(argv[1], "gameplay")) {
+        /* preview_tool gameplay: for each sector, a moment of a game as the
+         * DS shows it (both screens, gameplay_S_top/bottom): a drill and its
+         * conveyor into the core, Duos round it, and the first waves come
+         * to it; and the view of its abandoned buildings (gameplay_S_ruins) */
+        static Campaign c;
+        campaign_init(&c);
+        for (int s = 0; s < SECTOR_COUNT; s++) {
+            char top[48], bot[48], txt[48];
+            sector_start(&w, &c, (SectorId)s);
+            for (int i = 1; i < ITEM_COUNT; i++) w.core_items[i] = 3000;
+            int cx = w.core_x, cy = w.core_y;
+            /* Duos at the corners, loaded */
+            static const int8_t duo[4][2] = { { -3, -3 }, { 3, -3 }, { -3, 3 }, { 3, 3 } };
+            for (int k = 0; k < 4; k++)
+                if (world_place(&w, BLOCK_DUO, cx + duo[k][0], cy + duo[k][1], 0) == BUILD_OK)
+                    world_tile(&w, cx + duo[k][0], cy + duo[k][1])->slot_item[0] = 200;
+            /* the closest copper a drill fits on, a conveyor along x then y */
+            int best = 1 << 30, dx0 = -1, dy0 = -1;
+            for (int y = cy - 16; y <= cy + 16; y++)
+                for (int x = cx - 16; x <= cx + 16; x++) {
+                    int d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+                    if (d < 25 || d >= best || world_can_place(&w, BLOCK_DRILL, x, y) != BUILD_OK) continue;
+                    int count;
+                    if (world_drill_ore_tier(&w, x, y, 2, 2, &count) != ITEM_COPPER || count < 3) continue;
+                    best = d; dx0 = x; dy0 = y;
+                }
+            if (dx0 >= 0) {
+                world_place(&w, BLOCK_DRILL, dx0, dy0, 0);
+                /* out of the drill's side towards the core, then up or down */
+                int x = dx0 < cx ? dx0 + 2 : dx0 - 1, y = dy0, tx = cx, ty = cy;
+                int stepx = tx > x ? 1 : -1, stepy = ty > y ? 1 : -1;
+                for (int n = 0; n < 40; n++) {
+                    Tile *t = world_tile(&w, x, y);
+                    if (!t || t->block == BLOCK_CORE) break;
+                    int rot = x != tx && abs(x - tx) > 1 ? (stepx > 0 ? 0 : 2) : (stepy > 0 ? 3 : 1);
+                    if (t->block == BLOCK_AIR) world_place(&w, BLOCK_CONVEYOR, x, y, rot);
+                    if (rot == 0 || rot == 2) x += stepx; else y += stepy;
+                }
+            }
+            /* the first waves, until enemies are near the core */
+            world_next_wave(&w);
+            world_next_wave(&w);
+            for (int i = 0, near_for = 0; i < 9000 && near_for < 40; i++) {
+                world_update(&w);
+                fx_step();
+                int near = 0;
+                for (int k = 0; k < MAX_UNITS; k++) {
+                    Unit *u = &w.units[k];
+                    if (!u->alive || u->team != TEAM_CRUX) continue;
+                    int ux = u->x / SUB_PER_TILE - cx, uy = u->y / SUB_PER_TILE - cy;
+                    if (ux * ux + uy * uy < 12 * 12) near = 1;
+                }
+                if (near) near_for++;
+            }
+            /* the camera between the core and the closest enemy */
+            int fx = cx, fy = cy, fd = 1 << 30;
+            for (int k = 0; k < MAX_UNITS; k++) {
+                Unit *u = &w.units[k];
+                if (!u->alive || u->team != TEAM_CRUX) continue;
+                int ux = u->x / SUB_PER_TILE, uy = u->y / SUB_PER_TILE;
+                int d = (ux - cx) * (ux - cx) + (uy - cy) * (uy - cy);
+                if (d < fd) { fd = d; fx = ux; fy = uy; }
+            }
+            int vx = fd < 30 * 30 ? (cx + fx) / 2 : cx, vy = fd < 30 * 30 ? (cy + fy) / 2 : cy;
+            int ox = vx * 16 + 8 - VIEW_W / 2, oy = vy * 16 + 8 - VIEW_H / 2;
+            render(ox, oy, "gameplay_view.ppm");
+            snprintf(top, sizeof(top), "gameplay_%d_top.ppm", s);
+            snprintf(bot, sizeof(bot), "gameplay_%d_bottom.ppm", s);
+            snprintf(txt, sizeof(txt), "gameplay_%d_bottom.txt", s);
+            top_screen(VIEW_W / 2 - 128, VIEW_H / 2 - 96, top);
+            bottom_screen(ox + VIEW_W / 2 - 128, oy + VIEW_H / 2 - 96, BLOCK_CONVEYOR, 0, bot, txt);
+            /* the abandoned buildings: the 16x12 view with most of them */
+            sector_start(&w, &c, (SectorId)s);
+            int most = -1, rx = 0, ry = 0;
+            for (int y = 0; y + 12 <= world_map_h(&w); y += 2)
+                for (int x = 0; x + 16 <= world_map_w(&w); x += 2) {
+                    int n = 0;
+                    for (int yy = y; yy < y + 12; yy++)
+                        for (int xx = x; xx < x + 16; xx++) n += world_derelict(&w, xx, yy);
+                    if (n > most) { most = n; rx = x; ry = y; }
+                }
+            render(rx * 16 - 64, ry * 16 - 48, "gameplay_view.ppm");
+            snprintf(top, sizeof(top), "gameplay_%d_ruins.ppm", s);
+            top_screen(64, 48, top);
+        }
+        remove("gameplay_view.ppm");
+        return 0;
+    }
 
     if (argc == 5 && !strcmp(argv[1], "spot")) {
         /* preview_tool spot SECTOR X Y: the view of a sector at its start,
