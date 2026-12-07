@@ -637,7 +637,11 @@ iluminada (elegido) según su paleta.
   autoguardado de cada oleada comprime de palabra en palabra y escribe en bloques de 8 KB.
 - **Si el juego se traba** (10 segundos sin un frame en partida) o se cuelga, la pantalla dice qué
   estaba haciendo (dibujo, combate, energía, autoguardado...) y la versión: con una foto se puede
-  saber dónde arreglarlo.
+  saber dónde arreglarlo. Lo mismo si se queda sin memoria o se cierra solo (en vez de volver al menú
+  de la consola sin decir nada). Cada aviso se apunta también en `mindustry-dsi-error.txt` en la
+  tarjeta. Y si la consola se reinicia en mitad de una partida sin aviso, al volver a abrir el juego
+  el inicio dice «La partida se corto (oleada N)» (lo sabe por `mindustry-dsi.run`, que existe
+  mientras se juega).
 
 - **Iluminación**: como en el original, los sectores (menos Ground Zero, que no la tiene) siguen el
   día del planeta: 24 minutos, empezando por la mañana, y de noche quedan a un 20 % de luz. Dan luz el

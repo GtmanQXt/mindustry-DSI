@@ -423,6 +423,9 @@ void world_update(World *w);
 /* what the game is doing (a short text, for the crash and hang reports on
  * the DS): world_update sets it at each step, the DS's main loop at its own */
 extern const char *volatile mdsi_phase;
+/* called (if set) before the game gives up, e.g. out of memory: the DS
+ * shows what happened instead of going back to the system's menu */
+extern void (*world_fatal)(const char *what);
 
 const char *build_result_text(BuildResult r);
 

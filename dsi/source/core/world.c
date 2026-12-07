@@ -33,10 +33,15 @@
 void world_table(void **p, size_t bytes) {
     if (*p) return;
     *p = calloc(1, bytes);
-    if (!*p) abort();   /* out of memory: nothing sensible to do */
+    if (!*p) {
+        /* out of memory: nothing sensible to do but say so */
+        if (world_fatal) world_fatal("sin memoria");
+        abort();
+    }
 }
 
 const char *volatile mdsi_phase = "inicio";
+void (*world_fatal)(const char *what);
 
 const int8_t dir_dx[4] = { 1, 0, -1, 0 };
 const int8_t dir_dy[4] = { 0, -1, 0, 1 };

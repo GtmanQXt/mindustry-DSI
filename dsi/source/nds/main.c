@@ -2598,7 +2598,11 @@ static void options_input(u32 down, u32 rep) {
     }
 }
 
+static void run_mark(int on);
+static int quitting;   /* the title's "Salir": a wanted exit */
+
 static void enter_game(void) {
+    run_mark(1);
     app_state = ST_GAME;
     has_game = 1;
     paused = tech_open = info_open = 0;
@@ -2977,6 +2981,8 @@ static int title_input(u32 down, u32 rep) {
             app_state = ST_ABOUT;
             break;
         case TITLE_QUIT:
+            quitting = 1;
+            run_mark(0);
             return 0;
     }
     return 1;
@@ -2989,6 +2995,7 @@ static void quit_to_title(void) {
         return;
     }
     if (world.game_over) has_game = 0;
+    run_mark(0);
     paused = tech_open = info_open = 0;
     app_state = ST_TITLE;
     title_sel = has_game ? TITLE_CONTINUE : TITLE_NEW;
@@ -3383,19 +3390,85 @@ static void watchdog(void) {
     }
 }
 
+/* the report also goes to the card, in case the console is switched off
+ * or restarts before it can be seen (best effort: the card may be half
+ * way through a write) */
+#define ERROR_PATH "mindustry-dsi-error.txt"
+static void write_report(const char *what) {
+    if (!storage_ok) return;
+    FILE *f = fopen(ERROR_PATH, "a");
+    if (!f) return;
+    fprintf(f, "%s | haciendo: %s | version %s | sector %d oleada %d\n", what, mdsi_phase ? mdsi_phase : "?",
+            MDSI_VERSION, world_mem ? world.sector.id : 0, world_mem ? world.wave : 0);
+    fclose(f);
+}
+
 static void crash_handler(ExcptContext *ctx, unsigned flags) {
     REG_MASTER_BRIGHT = 0;
     REG_MASTER_BRIGHT_SUB = 0;
     consoleDemoInit();
     guruMeditationDump(ctx, flags);
     iprintf("\n Haciendo: %s\n Version: %s\n", mdsi_phase ? mdsi_phase : "?", MDSI_VERSION);
+    write_report("excepcion");
     for (;;) {}
+}
+
+/* the game gives up (out of memory, abort, an exit nobody asked for):
+ * said on the screen and on the card, instead of a silent restart */
+static void fatal_report(const char *what) {
+    REG_MASTER_BRIGHT = 0;
+    REG_MASTER_BRIGHT_SUB = 0;
+    consoleDemoInit();
+    iprintf("\x1b[2J Mindustry DSi: error\n\n %s\n Haciendo: %s\n Version: %s\n", what,
+            mdsi_phase ? mdsi_phase : "?", MDSI_VERSION);
+    if (world_mem) iprintf(" Sector %d, oleada %d\n", world.sector.id, world.wave);
+    iprintf("\n Haz una foto de esta pantalla\n y apaga la consola.\n");
+    write_report(what);
+    for (;;) swiWaitForVBlank();
+}
+
+void abort(void) {
+    fatal_report("abort");
+    for (;;) {}
+}
+
+static void on_exit_report(void) {
+    if (!quitting) fatal_report("el juego se cerro solo");
+}
+
+/* A game in progress leaves a mark on the card, taken away when it is left
+ * the normal way: if the console restarts in the middle of a game (with
+ * no report on the screen), the next start says so. */
+#define RUN_PATH "mindustry-dsi.run"
+static void run_mark(int on) {
+    if (!storage_ok) return;
+    if (!on) { remove(RUN_PATH); return; }
+    FILE *f = fopen(RUN_PATH, "w");
+    if (!f) return;
+    fprintf(f, "%d %d %s\n", world.sector.id, world.wave, MDSI_VERSION);
+    fclose(f);
+}
+
+/* the mark of a game cut short, if any: a message for the title */
+static const char *run_mark_check(void) {
+    static char text[40];
+    if (!storage_ok) return NULL;
+    FILE *f = fopen(RUN_PATH, "r");
+    if (!f) return NULL;
+    int sector = 0, wave = 0;
+    if (fscanf(f, "%d %d", &sector, &wave) != 2) sector = wave = 0;
+    fclose(f);
+    remove(RUN_PATH);
+    snprintf(text, sizeof(text), "La partida se corto (oleada %d)", wave);
+    return text;
 }
 
 int main(int argc, char *argv[]) {
     (void)argc; (void)argv;
 
     setExceptionHandler(crash_handler);
+    world_fatal = fatal_report;
+    atexit(on_exit_report);
     setBrightness(3, -16);   /* dark until the loading screen is drawn */
     timerStart(3, ClockDivider_1024, TIMER_FREQ_1024(1), watchdog);
     video_init();
@@ -3434,6 +3507,8 @@ int main(int argc, char *argv[]) {
     if (!storage_ok) message = "Sin tarjeta SD: no se guardara";
     else if (loaded != SAVE_OK && loaded != SAVE_NO_FILE) message = save_result_text(loaded);
     else message = "";
+    const char *cut = run_mark_check();   /* the last game ended with a restart */
+    if (cut) message = cut;
     update_camera();
     loading_end();
     timerElapsed(2);   /* the frames from here on */
@@ -3505,7 +3580,7 @@ int main(int argc, char *argv[]) {
         /* autosave when each wave arrives, like the original's autosave */
         mdsi_phase = "autoguardado";
         if (opt.autosave && storage_ok && app_state == ST_GAME && world.wave != saved_wave && !world.game_over) {
-            if (save_game() == SAVE_OK) message = "Guardado automatico";
+            if (save_game() == SAVE_OK) { message = "Guardado automatico"; run_mark(1); }
             else { saved_wave = world.wave; message = "Error al autoguardar"; }
             ui_dirty = 1;
         }
