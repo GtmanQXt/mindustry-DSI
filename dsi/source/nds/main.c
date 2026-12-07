@@ -1221,13 +1221,22 @@ static void draw_sub_layer(int screen) {
     }
 }
 
-/* Refresh some rows of the minimap (all of it every 32 frames, half a
- * second: it changes little, and doing it every 8 frames took much of the
- * DS's time). A pixel is
- * MINI_SCALE x MINI_SCALE world tiles; VRAM takes halfwords, two pixels. */
+/* Refresh some rows of the minimap (all of it every 64 frames, about a
+ * second: it changes little, and at 4 rows a frame it was still a quarter
+ * of the drawing's time; units and the view are sprites, always current).
+ * Rows past the map are all dark. A pixel is MINI_SCALE x MINI_SCALE world
+ * tiles; VRAM takes halfwords, two pixels. */
 static void update_minimap(void) {
-    for (int n = 0; n < MINI_SIZE / 32; n++, minimap_row = (minimap_row + 1) % MINI_SIZE) {
+    for (int n = 0; n < MINI_SIZE / 64; n++, minimap_row = (minimap_row + 1) % MINI_SIZE) {
         int py = minimap_row;
+        if (py * MINI_SCALE >= world_map_h(&world)) {
+            u8 c = gfx_minimap_pixel(&world, 0, py * MINI_SCALE, MINI_SCALE);
+            for (int px = 0; px < MINI_SIZE; px += 2) {
+                int tile = SUB_MINI_TILE0 + (py / 8) * MINI_CELLS + px / 8;
+                sub_tiles[(tile * 64 + (py % 8) * 8 + px % 8) / 2] = (u16)(c | (c << 8));
+            }
+            continue;
+        }
         for (int px = 0; px < MINI_SIZE; px += 2) {
             u8 c0 = gfx_minimap_pixel(&world, px * MINI_SCALE, py * MINI_SCALE, MINI_SCALE);
             u8 c1 = gfx_minimap_pixel(&world, (px + 1) * MINI_SCALE, py * MINI_SCALE, MINI_SCALE);

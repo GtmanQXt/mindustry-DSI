@@ -628,7 +628,7 @@ iluminada (elegido) según su paleta.
   unos frames cada vez que se construía en un mapa de 256x256). Las unidades sin objetivo lo buscan
   cada 20 ticks como `AIController.retarget`, no en cada tick. El suelo de la vista solo se redibuja
   cuando la cámara cambia de casilla, cambia un bloque o cambia la luz; la luz se calcula 15 veces
-  por segundo y el minimapa se refresca entero cada medio segundo.
+  por segundo y el minimapa se refresca entero cada segundo (las unidades y la vista son sprites: van al día).
   Al construir o destruir algo, la lista de edificios se arregla solo en esas casillas (antes se volvía
   a leer el mapa entero, 1,5 MB). Las redes de energía se rehacen recorriendo solo los edificios, y una
   tabla dice qué bloques usan energía. La oscuridad de las rocas solo se recalcula cuando cambia el
