@@ -36,6 +36,8 @@ void world_table(void **p, size_t bytes) {
     if (!*p) abort();   /* out of memory: nothing sensible to do */
 }
 
+const char *volatile mdsi_phase = "inicio";
+
 const int8_t dir_dx[4] = { 1, 0, -1, 0 };
 const int8_t dir_dy[4] = { 0, -1, 0, 1 };
 
@@ -297,7 +299,7 @@ static int bridge_slot_free(const World *w) {
     return -1;
 }
 
-static int is_power_block(int block) {
+static int is_power_block_slow(int block) {
     const TurretDef *td = turret_def(block);
     const DrillDef *dd = drill_def(block);
     return block == BLOCK_COMBUSTION_GENERATOR || block == BLOCK_RTG_GENERATOR || node_def(block) ||
@@ -308,6 +310,17 @@ static int is_power_block(int block) {
            block == BLOCK_OVERDRIVE_DOME || block == BLOCK_IMPACT_REACTOR || block == BLOCK_MASS_DRIVER ||
            block == BLOCK_THERMAL_GENERATOR || block == BLOCK_ADVANCED_LAUNCH_PAD ||
            block == BLOCK_INTERPLANETARY_ACCELERATOR || block == BLOCK_ILLUMINATOR;
+}
+
+/* asked for every tile of the map when the power graphs are made again:
+ * from a table (the chain above took most of a frame on the DS) */
+static uint8_t power_table[BLOCK_SLOTS], power_table_ready;
+static inline int is_power_block(int block) {
+    if (!power_table_ready) {
+        for (int b = 0; b < BLOCK_COUNT; b++) power_table[b] = (uint8_t)(is_power_block_slow(b) != 0);
+        power_table_ready = 1;
+    }
+    return power_table[block & (BLOCK_SLOTS - 1)];
 }
 
 /* blocks with their items in World.storages (Tile.timer = slot) */
@@ -567,7 +580,7 @@ static BuildResult place(World *w, BlockId block, int x, int y, int rot, int pay
             t->block = (uint8_t)block;
             t->part = (uint8_t)(dy * size + dx);
         }
-    world_blocks_changed();
+    world_blocks_changed_at(x, y, size);
     Tile *o = world_tile(w, x, y);
     o->health = block_defs[block].health;
     if (block_defs[block].rotatable) o->rot = (uint8_t)(rot & 3);
@@ -639,10 +652,10 @@ static void clear_block(World *w, int x, int y) {
             Tile *p = world_tile(w, ox + dx, oy + dy);
             clear_state(p);
             p->block = BLOCK_AIR;
-            world_blocks_changed();
             p->part = 0;
             p->health = 0;
         }
+    world_blocks_changed_at(ox, oy, size);
     w->flow_dirty = 1;
 }
 
@@ -685,11 +698,11 @@ static void make_site(World *w, int block, int x, int y, int rot, int config, ui
             Tile *t = world_tile(w, x + dx, y + dy);
             clear_state(t);
             t->block = (uint8_t)(BLOCK_CONSTRUCT1 + size - 1);
-            world_blocks_changed();
             t->part = (uint8_t)(dy * size + dx);
             t->flags = 0;
             t->health = 0;
         }
+    world_blocks_changed_at(x, y, size);
     Tile *o = world_tile(w, x, y);
     o->aux = (uint8_t)block;
     o->rot = (uint8_t)rot;
@@ -2557,45 +2570,57 @@ static int node_reaches(int nx, int ny, int nsize, int range, int ox, int oy, in
 
 /* PowerGraph: buildings that touch are connected (connectedPower), and each
  * node links to the closest NODE_MAX_LINKS power buildings in laser range
- * (the original links them when the node is placed). */
+ * (the original links them when the node is placed). Goes through the
+ * list of buildings (blist), not the 65536 tiles of the map: it runs each
+ * time a power building is placed or destroyed. The abandoned buildings
+ * are of no team: never in a graph. */
+static int32_t *blist;          /* [WORLD_W * WORLD_H] */
+static int bcount;
+
+static int power_tile(const World *w, int x, int y) {
+    const Tile *t = world_tile_c(w, x, y);
+    return t && is_power_block(t->block) && !(t->flags & TILE_DERELICT);
+}
+
 static void power_rebuild(World *w) {
     world_table((void **)&uf_parent, WORLD_W * WORLD_H * sizeof(*uf_parent));
-    for (int i = 0; i < WORLD_W * WORLD_H; i++) uf_parent[i] = i;
-    for (int y = 0; y < WORLD_H; y++)
-        for (int x = 0; x < WORLD_W; x++) {
-            Tile *t = &w->tiles[y * WORLD_W + x];
-            if (!is_power_block(t->block)) continue;
-            int me = origin_index(w, x, y);
-            /* touching neighbours (right and down are enough) */
-            for (int d = 0; d < 4; d += 3) {
-                Tile *n = world_tile(w, x + dir_dx[d], y + dir_dy[d]);
-                if (n && is_power_block(n->block)) uf_union(me, origin_index(w, x + dir_dx[d], y + dir_dy[d]));
-            }
-            const NodeDef *nd = node_def(t->block);
-            if (!nd || t->part != 0) continue;
-            /* laser links: rings of growing distance, closest first */
-            int links = 0, nsize = block_defs[t->block].size;
-            for (int r = 1; r <= nd->range + 3 && links < nd->links; r++)
-                for (int dy = -r; dy <= r + nsize - 1 && links < nd->links; dy++)
-                    for (int dx = -r; dx <= r + nsize - 1 && links < nd->links; dx++) {
-                        if (dx > -r && dx < r + nsize - 1 && dy > -r && dy < r + nsize - 1) continue;   /* ring only */
-                        Tile *o = world_tile(w, x + dx, y + dy);
-                        if (!o || !is_power_block(o->block) || o->part != 0) continue;
-                        int size = block_defs[o->block].size;
-                        if (!node_reaches(x, y, nsize, nd->range, x + dx, y + dy, size)) continue;
-                        uf_union(me, (y + dy) * WORLD_W + x + dx);
-                        links++;
-                    }
+    for (int k = 0; k < bcount; k++) uf_parent[blist[k]] = blist[k];
+    for (int k = 0; k < bcount; k++) {
+        int i = blist[k], x = i % WORLD_W, y = i / WORLD_W;
+        const Tile *t = &w->tiles[i];
+        if (!is_power_block(t->block)) continue;
+        int nsize = block_defs[t->block].size;
+        /* touching neighbours: the tiles around it */
+        for (int j = 0; j < nsize; j++) {
+            const int nx[4] = { x + nsize, x - 1, x + j, x + j }, ny[4] = { y + j, y + j, y + nsize, y - 1 };
+            for (int d = 0; d < 4; d++)
+                if (power_tile(w, nx[d], ny[d])) uf_union(i, origin_index(w, nx[d], ny[d]));
         }
-    /* number the graphs */
+        const NodeDef *nd = node_def(t->block);
+        if (!nd) continue;
+        /* laser links: rings of growing distance, closest first */
+        int links = 0;
+        for (int r = 1; r <= nd->range + 3 && links < nd->links; r++)
+            for (int dy = -r; dy <= r + nsize - 1 && links < nd->links; dy++)
+                for (int dx = -r; dx <= r + nsize - 1 && links < nd->links; dx++) {
+                    if (dx > -r && dx < r + nsize - 1 && dy > -r && dy < r + nsize - 1) continue;   /* ring only */
+                    Tile *o = world_tile(w, x + dx, y + dy);
+                    if (!o || o->part != 0 || !power_tile(w, x + dx, y + dy)) continue;
+                    int size = block_defs[o->block].size;
+                    if (!node_reaches(x, y, nsize, nd->range, x + dx, y + dy, size)) continue;
+                    uf_union(i, (y + dy) * WORLD_W + x + dx);
+                    links++;
+                }
+    }
+    /* number the graphs, in the map's order */
     static uint8_t *root_id;
     world_table((void **)&root_id, WORLD_W * WORLD_H);
-    memset(root_id, 0, WORLD_W * WORLD_H);
     int next = 1;
-    for (int i = 0; i < WORLD_W * WORLD_H; i++) {
-        Tile *t = &w->tiles[i];
-        w->power_graph[i] = 0;
-        if (!is_power_block(t->block) || t->part != 0) continue;
+    memset(w->power_graph, 0, sizeof(w->power_graph));
+    for (int k = 0; k < bcount; k++) root_id[blist[k]] = 0;
+    for (int k = 0; k < bcount; k++) {
+        int i = blist[k];
+        if (!is_power_block(w->tiles[i].block)) continue;
         int r = uf_find(i);
         if (!root_id[r] && next <= MAX_POWER_GRAPHS) root_id[r] = (uint8_t)next++;
         w->power_graph[i] = root_id[r];
@@ -2925,27 +2950,88 @@ int world_shield_at(int i, int *x, int *y) {
  * searches go through them instead of the 65536 tiles of the map. Made
  * again when a block is placed or removed (world_blocks_changed) or when
  * the world is another one (a new game, a loaded save). */
-static int32_t *blist;          /* [WORLD_W * WORLD_H] */
-static int bcount, blist_dirty = 1;
+static int blist_dirty = 1;
 static const World *blist_world;
 static uint32_t blist_tick;     /* the tick it is valid for */
 
-static uint32_t blocks_gen;
-void world_blocks_changed(void) { blist_dirty = 1; blocks_gen++; }
+/* A building placed or taken down changes only its own tiles: the list is
+ * mended there (a whole scan reads 1.5 MB, a few frames on the DS each
+ * time something was built or destroyed). Too many changes, or a change
+ * anywhere (world_blocks_changed), and it is made again whole. */
+#define BLIST_AREAS 16
+static struct { int16_t x, y, size; } blist_area[BLIST_AREAS];
+static int blist_areas;
+
+static uint32_t blocks_gen, terrain_gen;
+void world_blocks_changed(void) { blist_dirty = 1; blocks_gen++; terrain_gen++; }
 uint32_t world_blocks_gen(void) { return blocks_gen; }
+uint32_t world_terrain_gen(void) { return terrain_gen; }
+
+void world_blocks_changed_at(int x, int y, int size) {
+    blocks_gen++;
+    if (blist_dirty) return;
+    if (blist_areas == BLIST_AREAS) { blist_dirty = 1; return; }
+    blist_area[blist_areas].x = (int16_t)x;
+    blist_area[blist_areas].y = (int16_t)y;
+    blist_area[blist_areas].size = (int16_t)size;
+    blist_areas++;
+}
+
+static inline int blist_wanted(const Tile *t) {
+    /* the abandoned buildings (Team.derelict) do nothing */
+    return t->part == 0 && t->block != BLOCK_AIR && t->block != BLOCK_ROCK && t->block != BLOCK_SPAWN &&
+           !(t->flags & TILE_DERELICT);
+}
+
+/* the list over one changed square: out with what was there, in with what is */
+static void blist_mend(World *w, int x0, int y0, int size) {
+    int x1 = x0 + size, y1 = y0 + size;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > WORLD_W) x1 = WORLD_W;
+    if (y1 > WORLD_H) y1 = WORLD_H;
+    if (x0 >= x1 || y0 >= y1) return;
+    int lo = y0 * WORLD_W + x0, hi = (y1 - 1) * WORLD_W + x1 - 1;
+    /* the entries between lo and hi (sorted: found by halving) */
+    int a = 0, b = bcount;
+    while (a < b) { int m = (a + b) / 2; if (blist[m] < lo) a = m + 1; else b = m; }
+    int start = a;
+    b = bcount;
+    while (a < b) { int m = (a + b) / 2; if (blist[m] <= hi) a = m + 1; else b = m; }
+    int end = a;
+    /* kept: those of the span outside the square, and the square's buildings */
+    static int32_t span[WORLD_W * 4 + 64];
+    int n = 0, cap = (int)(sizeof(span) / sizeof(span[0]));
+    for (int y = y0, k = start; y < y1; y++) {
+        for (; k < end && blist[k] < y * WORLD_W + x0; k++)
+            if (n < cap) span[n++] = blist[k];
+        for (; k < end && blist[k] < y * WORLD_W + x1; k++) {}
+        for (int x = x0; x < x1; x++)
+            if (blist_wanted(&w->tiles[y * WORLD_W + x]) && n < cap) span[n++] = y * WORLD_W + x;
+        if (y == y1 - 1)
+            for (; k < end; k++)
+                if (n < cap) span[n++] = blist[k];
+    }
+    if (n == cap) { blist_dirty = 1; return; }   /* a square too big: made whole */
+    memmove(blist + start + n, blist + end, (size_t)(bcount - end) * sizeof(*blist));
+    memcpy(blist + start, span, (size_t)n * sizeof(*blist));
+    bcount += n - (end - start);
+}
 
 /* 1 if the list was made again */
 static int blist_refresh(World *w) {
-    if (!blist_dirty && blist_world == w && blist_tick == w->tick) return 0;
+    if (!blist_dirty && blist_world == w && blist_tick == w->tick) {
+        if (!blist_areas) return 0;
+        for (int k = 0; k < blist_areas && !blist_dirty; k++)
+            blist_mend(w, blist_area[k].x, blist_area[k].y, blist_area[k].size);
+        blist_areas = 0;
+        if (!blist_dirty) return 1;
+    }
+    blist_areas = 0;
     world_table((void **)&blist, WORLD_W * WORLD_H * sizeof(*blist));
     bcount = 0;
-    for (int i = 0; i < WORLD_W * WORLD_H; i++) {
-        const Tile *t = &w->tiles[i];
-        /* the abandoned buildings (Team.derelict) do nothing */
-        if (t->part == 0 && t->block != BLOCK_AIR && t->block != BLOCK_ROCK && t->block != BLOCK_SPAWN &&
-            !(t->flags & TILE_DERELICT))
-            blist[bcount++] = i;
-    }
+    for (int i = 0; i < WORLD_W * WORLD_H; i++)
+        if (blist_wanted(&w->tiles[i])) blist[bcount++] = i;
     blist_dirty = 0;
     blist_world = w;
     blist_tick = w->tick;
@@ -3651,9 +3737,12 @@ int world_factory_next_plan(World *w, int x, int y) {
 
 void world_update(World *w) {
     if (w->game_over) return;
+    mdsi_phase = "mundo: lista";
     world_sync_unlocks(w);   /* items given by other ways (refunds, the ship) */
-    if (w->power_dirty) power_rebuild(w);
     int fresh = blist_refresh(w);
+    mdsi_phase = "mundo: energia";
+    if (w->power_dirty) power_rebuild(w);   /* after the list: it goes through it */
+    mdsi_phase = "mundo: edificios";
     if (w->tick % BOOST_SCAN == 0 || fresh) scan_projectors(w);
     memset(power_made, 0, sizeof(power_made));
     memset(power_needed, 0, sizeof(power_needed));
@@ -3766,10 +3855,14 @@ void world_update(World *w) {
             }
         }
     }
+    mdsi_phase = "mundo: red";
     power_settle(w);
     combat_update(w);
+    mdsi_phase = "mundo: disparos";
     shots_update(w);
+    mdsi_phase = "mundo: constructores";
     builders_update(w);
+    mdsi_phase = "mundo: fin";
     w->tick++;
     if (blist_tick == w->tick - 1) blist_tick = w->tick;   /* still valid */
 }

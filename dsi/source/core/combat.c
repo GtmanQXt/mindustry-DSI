@@ -274,6 +274,7 @@ static int job_run(World *w, int budget) {
 }
 
 static uint8_t fields_wanted;   /* fields some unit used since they were made */
+static uint8_t fields_new;      /* wanted fields not made yet */
 
 /* the fields being made again in slices: bit 0 w->flow, bit 1 + f fields[f] */
 static uint8_t flow_todo;
@@ -303,6 +304,7 @@ static void flow_update(World *w) {
      * and few units of ours on the ground) */
     for (int f = 0; f < FIELDS; f++)
         if (fields_wanted & (1 << f)) flow_field(w, f);
+    fields_new = 0;
     w->flow_dirty = 0;
 }
 
@@ -311,6 +313,13 @@ static void flow_update(World *w) {
 #define FLOW_BUDGET 2500
 
 static void flow_background(World *w) {
+    if (!flow_todo && fields_new && !w->flow_dirty) {
+        flow_todo = (uint8_t)(fields_new << 1);
+        fields_new = 0;
+        int bit = 0;
+        while (!(flow_todo & (1 << bit))) bit++;
+        field_job(w, bit - 1);
+    }
     if (!flow_todo) {
         if (!w->flow_dirty) return;
         /* a field never made (all 0, even at the spawn): units would have
@@ -322,6 +331,7 @@ static void flow_background(World *w) {
         }
         w->flow_dirty = 0;   /* changes from now on: made again afterwards */
         flow_todo = (uint8_t)(1 | fields_wanted << 1);
+        fields_new = 0;
         field_job(w, -1);
     }
     if (!job_run(w, FLOW_BUDGET)) return;
@@ -338,9 +348,14 @@ static uint16_t *unit_field(World *w, const Unit *u) {
     if (crux && !legs && !naval) return w->flow;
     int f = naval ? (crux ? FIELD_NAVAL : FIELD_ALLY_NAVAL) : crux ? FIELD_LEGS : legs ? FIELD_ALLY_LEGS : FIELD_ALLY;
     if (!(fields_wanted & (1 << f))) {
+        /* made in slices like the others (all at once it stalled the DS
+         * for a good part of a second when the first such unit came):
+         * meanwhile the enemies go by the ground field, ours wait */
         fields_wanted |= (uint8_t)(1 << f);
+        fields_new |= (uint8_t)(1 << f);
         world_table((void **)&fields[f], NTILES * sizeof(*fields[f]));
-        flow_field(w, f);
+        if (crux) memcpy(fields[f], w->flow, NTILES * sizeof(*fields[f]));
+        else for (int i = 0; i < NTILES; i++) fields[f][i] = FLOW_IMPASSABLE;
     }
     return fields[f];
 }
@@ -428,7 +443,7 @@ static void spawn_player(World *w) {
 void combat_init(World *w, uint32_t seed) {
     world_blocks_changed();   /* spawns and corridors change the terrain */
     w->rng = seed | 1;
-    fields_wanted = 0;
+    fields_wanted = fields_new = 0;
     memset(w->units, 0, sizeof(w->units));
     memset(w->bullets, 0, sizeof(w->bullets));
     w->wave = 0;
@@ -2652,7 +2667,7 @@ void combat_update(World *w) {
     static const World *last_world;
     static uint32_t next_tick;
     if (w != last_world || w->tick != next_tick) {
-        fields_wanted = 0;
+        fields_wanted = fields_new = 0;
         if (flow_todo) {   /* a field of the other world: start again */
             flow_todo = 0;
             w->flow_dirty = 1;
@@ -2660,11 +2675,14 @@ void combat_update(World *w) {
     }
     last_world = w;
     next_tick = w->tick + 1;
+    mdsi_phase = "combate: rutas";
     flow_background(w);
 
+    mdsi_phase = "combate: oleada";
     if (!w->sector.captured && --w->wave_timer <= 0) spawn_wave(w);
     check_capture(w);
 
+    mdsi_phase = "combate: unidades";
     player_update(w);
     for (int i = PLAYER_UNIT + 1; i < MAX_UNITS; i++) {
         Unit *u = &w->units[i];
@@ -2683,7 +2701,9 @@ void combat_update(World *w) {
         if (u->alive && unit_defs[u->type].force_field) force_field_update(w, u, i);
         if (w->game_over) return;
     }
+    mdsi_phase = "combate: separar";
     separate_units(w);
+    mdsi_phase = "combate: balas";
     field_count = 0;
     for (int i = 0; i < MAX_UNITS && field_count < MAX_FIELD_UNITS; i++)
         if (w->units[i].alive && unit_defs[w->units[i].type].force_field) field_units[field_count++] = (uint8_t)i;

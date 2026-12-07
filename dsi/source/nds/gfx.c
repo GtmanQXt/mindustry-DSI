@@ -615,14 +615,15 @@ static int is_rock(World *w, int x, int y) {
  * the deeper it lies, and as plain darkness beyond. rock_depth holds the
  * distance (4 neighbours, like getWallDarkness's Manhattan distance) to
  * the nearest open tile, capped; it is rebuilt
- * when the terrain may have changed (world_blocks_gen). */
+ * when the terrain may have changed (world_terrain_gen: not for every
+ * building, it reads the whole map). */
 #define ROCK_DEPTH_DARK 5
 static uint8_t *rock_depth;
 static uint32_t depth_gen;
 static const World *depth_world;
 
 static void rock_depth_refresh(World *w) {
-    uint32_t gen = world_blocks_gen();
+    uint32_t gen = world_terrain_gen();
     if (rock_depth && depth_world == w && depth_gen == gen) return;
     if (!rock_depth && !(rock_depth = malloc(WORLD_W * WORLD_H))) return;
     depth_world = w;

@@ -57,7 +57,7 @@ static SaveResult write_file(const char *path, const char *magic, uint32_t versi
 
 typedef struct {
     FILE *f;
-    uint8_t buf[1024];
+    uint8_t buf[8192];   /* fewer, bigger writes to the card */
     int n, ok;
 } Out;
 
@@ -74,6 +74,17 @@ static void pack(Out *o, const uint8_t *in, size_t size) {
     int nlit = 0;
     size_t zeros = 0;
     for (size_t i = 0; i <= size; i++) {
+        /* most of the map repeats the tile before: whole words of zeros at
+         * once (the autosave of each wave stalled the DS byte by byte) */
+        if (!nlit && i >= PACK_STRIDE && !(i & 3))
+            while (i + 4 <= size) {
+                uint32_t a, b;
+                memcpy(&a, in + i, 4);
+                memcpy(&b, in + i - PACK_STRIDE, 4);
+                if (a != b) break;
+                zeros += 4;
+                i += 4;
+            }
         int end = i == size;
         uint8_t b = end ? 0 : (uint8_t)(in[i] ^ (i >= PACK_STRIDE ? in[i - PACK_STRIDE] : 0));
         /* a run of zeros ends, or the literals fill up */
@@ -123,7 +134,10 @@ SaveResult save_write(const World *w, const char *path) {
     h.size = (uint32_t)sizeof(World);
     h.checksum = fnv1a(w, sizeof(World));
 
-    Out o = { .f = fopen(tmp, "wb"), .ok = 1 };
+    static Out o;   /* not on the stack: the DS's is 16 KB */
+    o.f = fopen(tmp, "wb");
+    o.n = 0;
+    o.ok = 1;
     if (!o.f) return SAVE_IO_ERROR;
     if (fwrite(&h, sizeof(h), 1, o.f) != 1) o.ok = 0;
     pack(&o, (const uint8_t *)w, sizeof(World));

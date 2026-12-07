@@ -2744,6 +2744,39 @@ static void test_tier5(void) {
 }
 
 
+/* the list of buildings, mended where blocks are placed and taken down,
+ * is always the one a scan of the whole map gives */
+static void test_building_list(void) {
+    printf("lista de edificios al construir y derribar\n");
+    static Campaign c;
+    campaign_init(&c);
+    sector_start(&w, &c, SECTOR_GROUND_ZERO);
+    for (int b = 0; b < BLOCK_COUNT; b++) w.unlocked[b] = 1;
+    uint32_t r = 12345;
+    int bad = 0;
+    for (int n = 0; n < 3000 && !bad; n++) {
+        r = r * 1103515245u + 12345u;
+        int x = w.core_x + (int)((r >> 8) % 31) - 15, y = w.core_y + (int)((r >> 16) % 31) - 15;
+        for (int i = 0; i < ITEM_COUNT; i++) w.core_items[i] = 5000;
+        Tile *t = world_tile(&w, x, y);
+        if (r >> 30) world_place(&w, (BlockId)((r >> 4) % BUILDABLE_COUNT), x, y, 0);
+        else if (t && t->block != BLOCK_CORE) world_remove(&w, x, y);
+        if (n % 3 == 0) world_update(&w);
+        int count, k = 0;
+        const int32_t *list = world_buildings(&w, &count);
+        for (int i = 0; i < WORLD_W * WORLD_H && !bad; i++) {
+            const Tile *q = &w.tiles[i];
+            if (q->part || q->block == BLOCK_AIR || q->block == BLOCK_ROCK || q->block == BLOCK_SPAWN ||
+                world_derelict(&w, i % WORLD_W, i / WORLD_W))
+                continue;
+            if (k >= count || list[k] != i) bad = 1;
+            k++;
+        }
+        if (k != count) bad = 1;
+    }
+    CHECK(!bad);
+}
+
 /* The Serpulo campaign: the four sector maps, their waves at every spawn,
  * capturing, the sector objectives and the shared research */
 static void test_derelict(void) {
@@ -2923,6 +2956,7 @@ int main(void) {
     printf("sizeof(World) = %u bytes\n", (unsigned)sizeof(World));
     test_generate();
     test_derelict();
+    test_building_list();
     test_build_rules();
     test_construction();
     test_dominant_item();

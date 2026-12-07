@@ -3348,7 +3348,11 @@ static void loading_end(void) {
 /* A safety net for the screens kept dark (the start, going into a game):
  * if the game stops counting frames for about two seconds the screens are
  * lit again, so whatever is on them can be seen; and a crash shows its
- * report lit, not in the dark. */
+ * report lit, not in the dark. Stuck for longer in a game (no frame in 10
+ * seconds: nothing there takes so long), it says where, so it can be
+ * fixed: what the game was doing (mdsi_phase). */
+static int watchdog_game;   /* in a game: a hang is reported */
+
 static void watchdog(void) {
     static u32 last;
     static int still;
@@ -3357,6 +3361,16 @@ static void watchdog(void) {
         REG_MASTER_BRIGHT = 0;
         REG_MASTER_BRIGHT_SUB = 0;
     }
+    if (still >= 10 && watchdog_game) {
+        consoleDemoInit();
+        iprintf("\x1b[2J Mindustry DSi se ha trabado\n\n");
+        iprintf(" Haciendo: %s\n", mdsi_phase ? mdsi_phase : "?");
+        iprintf(" Version: %s\n", MDSI_VERSION);
+        iprintf(" Oleada %d, unidades %d\n\n", world_mem ? world.wave : 0,
+                world_mem ? world_unit_count(&world, TEAM_CRUX) : 0);
+        iprintf(" Haz una foto de esta pantalla\n y apaga la consola.\n");
+        for (;;) {}
+    }
 }
 
 static void crash_handler(ExcptContext *ctx, unsigned flags) {
@@ -3364,6 +3378,7 @@ static void crash_handler(ExcptContext *ctx, unsigned flags) {
     REG_MASTER_BRIGHT_SUB = 0;
     consoleDemoInit();
     guruMeditationDump(ctx, flags);
+    iprintf("\n Haciendo: %s\n Version: %s\n", mdsi_phase ? mdsi_phase : "?", MDSI_VERSION);
     for (;;) {}
 }
 
@@ -3418,6 +3433,7 @@ int main(int argc, char *argv[]) {
     while (pmMainLoop()) {
         swiWaitForVBlank();
         heartbeat++;
+        watchdog_game = app_state == ST_GAME;
         /* the vblanks this loop took (1 unless a frame ran long) */
         u32 dt = timerElapsed(2);
         fps_ticks += dt;
@@ -3425,7 +3441,9 @@ int main(int argc, char *argv[]) {
         int frames = (int)(frame_acc / (BUS_CLOCK >> 10));
         frame_acc -= (u32)frames * (BUS_CLOCK >> 10);
         if (frames > 4) { frames = 4; frame_acc = 0; }   /* after a load: no catching up */
+        mdsi_phase = "sonido";
         fx_frame();
+        mdsi_phase = "pantallas";
         apply_screens();
         /* VRAM/OAM writes right after vblank to avoid tearing */
         /* the planet while choosing a sector, otherwise the world */
@@ -3437,16 +3455,21 @@ int main(int argc, char *argv[]) {
         }
         if (planet_shown) planet_vblank();
         else {
+            mdsi_phase = "dibujo: mapa";
             animate_tiles();   /* not under the planet: they share the block set */
             draw_map();
         }
+        mdsi_phase = "dibujo: franja";
         draw_strip();
         bgUpdate();
         oamUpdate(&oamMain);
         oamUpdate(&oamSub);
+        mdsi_phase = "minimapa";
         if (!tech_open) update_minimap();
 
+        mdsi_phase = "controles";
         if (!handle_input()) break;
+        mdsi_phase = "planeta";
         if (app_state == ST_SECTORS) planet_update(keysHeld(), keysDown(), frames);
         if (app_state == ST_GAME && !paused && !sim_paused && !tech_open && !logic_view.open && !info_open) {
             /* the ship follows the cursor and mines the ore under it; with
@@ -3454,8 +3477,10 @@ int main(int argc, char *argv[]) {
             if (!screens_swapped() || ship_x < 0) { ship_x = cur_x; ship_y = cur_y; }
             world_player_goal(&world, ship_x, ship_y);
             world_update(&world);
+            mdsi_phase = "efectos";
             fx_tick();
         }
+        mdsi_phase = "eventos";
         WorldEvent ev;
         while (world_poll_event(&ev)) {
             fx_event(&ev, cam_x, cam_y);
@@ -3468,13 +3493,16 @@ int main(int argc, char *argv[]) {
         }
 
         /* autosave when each wave arrives, like the original's autosave */
+        mdsi_phase = "autoguardado";
         if (opt.autosave && storage_ok && app_state == ST_GAME && world.wave != saved_wave && !world.game_over) {
             if (save_game() == SAVE_OK) message = "Guardado automatico";
             else { saved_wave = world.wave; message = "Error al autoguardar"; }
             ui_dirty = 1;
         }
+        mdsi_phase = "camara";
         update_camera();
         tech_tick();
+        mdsi_phase = "dibujo: sprites";
         draw_sprites();
         draw_sub_sprites();
 
@@ -3482,7 +3510,9 @@ int main(int argc, char *argv[]) {
          * (`ui_dirty || ++frame` skipped it while the panel was redrawn,
          * and then no slot was ever free) */
         frame++;
+        mdsi_phase = "dibujo: interfaz";
         if (ui_dirty || frame % 15 == 0) draw_ui();
+        mdsi_phase = "musica";
         music_update(app_state == ST_GAME ? MUSIC_GAME : MUSIC_MENU);
         if (dark_frames > 0) {
             if (--dark_frames == 0) music_duck(256);

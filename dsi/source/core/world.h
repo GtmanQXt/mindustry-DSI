@@ -247,8 +247,13 @@ void world_generate(World *w, uint32_t seed);
  * on the map or taking one away by hand. */
 const int32_t *world_buildings(World *w, int *count);
 void world_blocks_changed(void);
+/* the same, when only the square of `size` tiles at (x, y) changed */
+void world_blocks_changed_at(int x, int y, int size);
 /* counts world_blocks_changed() calls: the terrain may differ when it moves */
 uint32_t world_blocks_gen(void);
+/* the same, but only world_blocks_changed(): the rocks may differ (a
+ * building placed or taken down leaves them as they were) */
+uint32_t world_terrain_gen(void);
 
 /* *p = a zeroed table of `bytes`, the first time (aborts with no memory) */
 void world_table(void **p, size_t bytes);
@@ -415,6 +420,9 @@ int world_bridge_items(const World *w, int x, int y);
 
 /* Advance the simulation by one tick (1/60 s). */
 void world_update(World *w);
+/* what the game is doing (a short text, for the crash and hang reports on
+ * the DS): world_update sets it at each step, the DS's main loop at its own */
+extern const char *volatile mdsi_phase;
 
 const char *build_result_text(BuildResult r);
 

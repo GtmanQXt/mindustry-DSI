@@ -627,6 +627,15 @@ iluminada (elegido) según su paleta.
   cada 20 ticks como `AIController.retarget`, no en cada tick. El suelo de la vista solo se redibuja
   cuando la cámara cambia de casilla, cambia un bloque o cambia la luz; la luz se calcula 15 veces
   por segundo y el minimapa se refresca entero cada medio segundo.
+  Al construir o destruir algo, la lista de edificios se arregla solo en esas casillas (antes se volvía
+  a leer el mapa entero, 1,5 MB). Las redes de energía se rehacen recorriendo solo los edificios, y una
+  tabla dice qué bloques usan energía. La oscuridad de las rocas solo se recalcula cuando cambia el
+  terreno. Los campos de rutas de unidades con patas, navales o propias también se hacen por partes la
+  primera vez: mientras tanto los enemigos siguen el campo de tierra y las propias esperan. El
+  autoguardado de cada oleada comprime de palabra en palabra y escribe en bloques de 8 KB.
+- **Si el juego se traba** (10 segundos sin un frame en partida) o se cuelga, la pantalla dice qué
+  estaba haciendo (dibujo, combate, energía, autoguardado...) y la versión: con una foto se puede
+  saber dónde arreglarlo.
 
 - **Iluminación**: como en el original, los sectores (menos Ground Zero, que no la tiene) siguen el
   día del planeta: 24 minutos, empezando por la mañana, y de noche quedan a un 20 % de luz. Dan luz el
