@@ -577,6 +577,7 @@ dsi/
     convert_descriptions.py  saca las descripciones de bundle_es.properties a descriptions.c
     convert_music.py    convierte la música (core/assets/music) a IMA ADPCM en nitrofiles/music
     compose_preview.py  junta las dos pantallas de la vista previa en docs/preview_screens.png
+    make_icon.py        hace icon.bmp (el icono del menú de la DS, 32x32 en 16 colores) de icon_source.png
     convert_maps.py     reduce los mapas de sector (core/assets/maps/serpulo/*.msav) a sector_maps.c
     msav.py             lee el formato .msav del original (regiones, suelos, bloques, edificios)
     convert_planet.py   genera el planeta (PlanetGrid, Simplex de Arc, SerpuloPlanetGenerator)
