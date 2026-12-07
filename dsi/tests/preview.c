@@ -185,7 +185,9 @@ static void render(int ox, int oy, const char *path) {
         for (int tx = 0; tx < VIEW_W / 16; tx++) {
             int g = gfx_block_planned(&w, ox / 16 + tx, oy / 16 + ty, plans[ty * (VIEW_W / 16) + tx] - 1);
             if (!g) continue;
-            g = gfx_shade(g, light[ty * (VIEW_W / 16) + tx]);
+            int level = light[ty * (VIEW_W / 16) + tx];
+            if (world_derelict(&w, ox / 16 + tx, oy / 16 + ty) && level < 2) level = 2;
+            g = gfx_shade(g, level);
             uint32_t wkey = gfx_wall_shade(&w, ox / 16 + tx, oy / 16 + ty);
             uint8_t pic[GFX_BYTES];
             const uint8_t *dpx = 0;

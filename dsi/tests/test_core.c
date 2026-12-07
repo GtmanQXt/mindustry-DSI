@@ -2746,6 +2746,35 @@ static void test_tier5(void) {
 
 /* The Serpulo campaign: the four sector maps, their waves at every spawn,
  * capturing, the sector objectives and the shared research */
+static void test_derelict(void) {
+    printf("edificios abandonados de los mapas\n");
+    static Campaign c;
+    campaign_init(&c);
+    sector_start(&w, &c, SECTOR_GROUND_ZERO);
+    int walls = 0, belts = 0, bx = -1, by = -1;
+    for (int y = 0; y < WORLD_H; y++)
+        for (int x = 0; x < WORLD_W; x++) {
+            Tile *t = world_tile(&w, x, y);
+            if (!world_derelict(&w, x, y) || t->part) continue;
+            if (t->block == BLOCK_SCRAP_WALL || t->block == BLOCK_SCRAP_WALL_LARGE) walls++;
+            if (t->block == BLOCK_CONVEYOR) { belts++; bx = x; by = y; }
+        }
+    printf("  %d muros de chatarra y %d cintas abandonadas en Ground Zero\n", walls, belts);
+    CHECK(walls == 33 && belts == 18);
+    /* an abandoned conveyor takes nothing and moves nothing */
+    Tile *b = world_tile(&w, bx, by);
+    b->item = ITEM_COPPER;
+    b->progress = PROGRESS_MAX;
+    run(60);
+    CHECK(b->item == ITEM_COPPER && b->progress == PROGRESS_MAX);
+    /* building over it (after taking it down) makes it ours */
+    CHECK(world_place(&w, BLOCK_CONVEYOR, bx, by, 0) == BUILD_OCCUPIED);
+    world_remove(&w, bx, by);
+    w.core_items[ITEM_COPPER] = 10;
+    BuildResult br = world_place(&w, BLOCK_CONVEYOR, bx, by, 0);
+    CHECK(br == BUILD_OK && !world_derelict(&w, bx, by));
+}
+
 static void test_campaign(void) {
     printf("campana de Serpulo\n");
     static Campaign c, c2;
@@ -2893,6 +2922,7 @@ static void test_infoview(void) {
 int main(void) {
     printf("sizeof(World) = %u bytes\n", (unsigned)sizeof(World));
     test_generate();
+    test_derelict();
     test_build_rules();
     test_construction();
     test_dominant_item();

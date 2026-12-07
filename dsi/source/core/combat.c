@@ -44,7 +44,9 @@ static void line_damage(World *w, int team, int32_t x, int32_t y, int angle, int
                         int hits, int cap, int32_t width);
 
 static int is_building(const Tile *t) {
-    return t && t->block != BLOCK_AIR && t->block != BLOCK_ROCK && t->block != BLOCK_SPAWN;
+    /* an abandoned building is no one's: no unit aims at it */
+    return t && t->block != BLOCK_AIR && t->block != BLOCK_ROCK && t->block != BLOCK_SPAWN &&
+           !(t->flags & TILE_DERELICT);
 }
 
 static int32_t dist2(int32_t ax, int32_t ay, int32_t bx, int32_t by) {
@@ -84,6 +86,9 @@ static int tile_cost(World *w, int x, int y) {
     int cost = 1;
     if (floor_defs[t->floor].liquid) cost += 2;   /* Pathfinder: wet floors cost more */
     if (t->block != BLOCK_AIR && world_solid(w, x, y)) {
+        /* Pathfinder.costGround: a solid derelict building is in the way
+         * (no one shoots it down) */
+        if (t->flags & TILE_DERELICT) return -1;
         int ox, oy;
         world_origin(w, x, y, &ox, &oy);
         cost += 1 + w->tiles[oy * WORLD_W + ox].health / 20;

@@ -10,6 +10,10 @@ run-length coded, so the four maps take little room in the ROM. The
 sector's rules come from the map too: its wave groups (rules.spawns),
 waveSpacing, winWave and loadout.
 
+The buildings of the map come too: the abandoned ones (Team.derelict:
+ruined walls, conveyors, drills, turrets...) and the few of ours some maps
+start with; the world processors and the core are left out.
+
 The y axis is flipped: the original's y grows upwards, the port's down.
 
 Usage: python3 dsi/tools/convert_maps.py
@@ -281,6 +285,44 @@ def enum_values(name, prefix):
         n += 1
     return out
 
+def block_ids():
+    """the original's block names (content.c's first field) -> (BLOCK_*, size)"""
+    src = open(os.path.join(ROOT, "dsi", "source", "core", "content.c")).read()
+    out = {}
+    # { name, label, buildable, rotatable, size, ...
+    for m in re.finditer(r'\[(BLOCK_\w+)\]\s*=\s*\{\s*"([\w-]+)",\s*"[^"]*",\s*\d+,\s*\d+,\s*(\d+)', src):
+        out.setdefault(m.group(2), (m.group(1), int(m.group(3))))
+    return out
+
+
+def map_buildings(m, cells, core):
+    """the map's buildings but the core and the world processors: their
+    origins (top left) in the port's axes, and whether they are derelict"""
+    ids, out, skipped = block_ids(), [], {}
+    for (x, y, b, team, rot) in m["buildings"]:
+        if b.startswith("core") or b == "world-processor" or team not in (0, 1):
+            continue
+        if b not in ids:
+            skipped[b] = skipped.get(b, 0) + 1
+            continue
+        bid, size = ids[b]
+        off = (size - 1) // 2
+        # the original covers x - off .. x - off + size - 1, and the same in y (upwards)
+        ox, oy = x - off, m["h"] - 1 - (y - off + size - 1)
+        tiles = [(ox + dx, oy + dy) for dy in range(size) for dx in range(size)]
+        if any(not (0 <= tx < m["w"] and 0 <= ty < m["h"]) or "rock" in cells[ty][tx] or
+               abs(tx - core[0]) <= 1 and abs(ty - core[1]) <= 1 for tx, ty in tiles):
+            skipped[b] = skipped.get(b, 0) + 1
+            continue
+        for tx, ty in tiles:
+            cells[ty][tx].pop("boulder", None)
+        # rotation 1 is up in both (the port's y grows down: dir 1 is dy -1)
+        out.append((ox, oy, bid, rot & 3, 1 if team == 0 else 0))
+    if skipped:
+        print("  edificios sin pasar:", skipped)
+    return out
+
+
 def convert(name, sid, capture, start_mult):
     m = msav.read(os.path.join(MAPS, name + ".msav"))
     rules = parse_hjson(m["meta"]["rules"])
@@ -307,12 +349,14 @@ def convert(name, sid, capture, start_mult):
     for s in spawns:
         clear(cells, s[0], s[1], 1)
         opened += open_path(cells, s, core)
+    buildings = map_buildings(m, cells, core)
     spacing = int(rules.get("waveSpacing", 2 * 60 * 60))
     loadout = {}
     for st in rules.get("loadout", [{"item": "copper", "amount": 100}]):
         if st["item"] in ITEMS:
             loadout[st["item"]] = int(st["amount"])
     groups = spawn_groups(rules)
+    print(f"  {len(buildings)} edificios ({sum(b[4] for b in buildings)} abandonados)")
     print(f"{name}: {m['w']}x{m['h']}, nucleo {core}, apariciones {spawns}, "
           f"{len(groups)} grupos, oleada cada {spacing} ticks, captura en {capture}, "
           f"{opened} casillas abiertas en el camino")
@@ -335,6 +379,10 @@ def convert(name, sid, capture, start_mult):
     for i in range(0, len(data), 24):
         lines.append("    " + ", ".join(str(v) for v in data[i:i + 24]) + ",")
     lines.append("};")
+    lines.append(f"static const MapBuilding {name}_buildings[] = {{")
+    for i in range(0, len(buildings), 4):
+        lines.append("    " + " ".join(f"{{ {x}, {y}, {b}, {r}, {d} }}," for x, y, b, r, d in buildings[i:i + 4]))
+    lines.append("};")
     lines.append(f"static const SpawnGroup {name}_groups[] = {{")
     for g in groups:
         lines.append(f"    {{ UNIT_{g['type']}, {g['begin']}, {g['end']}, {g['amount']}, {g['spacing']}, {g['max']}, "
@@ -345,7 +393,8 @@ def convert(name, sid, capture, start_mult):
     entry = (f"    [SECTOR_{sid}] = {{ {name}_data, {m['w']}, {m['h']}, {core[0]}, {core[1]}, {len(spawns)}, "
              f"{{ {', '.join(str(s[0]) for s in spawns)} }}, {{ {', '.join(str(s[1]) for s in spawns)} }},\n"
              f"        {name}_groups, (int)(sizeof({name}_groups) / sizeof({name}_groups[0])), {spacing}, "
-             f"{spacing * start_mult}, {capture}, {{ {load} }} }},")
+             f"{spacing * start_mult}, {capture}, {{ {load} }},\n"
+             f"        {name}_buildings, (int)(sizeof({name}_buildings) / sizeof({name}_buildings[0])) }},")
     return "\n".join(lines), entry
 
 

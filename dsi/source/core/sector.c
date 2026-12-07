@@ -85,6 +85,12 @@ void sector_start(World *w, const Campaign *c, SectorId s) {
             t->part = (uint8_t)((dy + 1) * CORE_SIZE + (dx + 1));
         }
     world_tile(w, w->core_x - 1, w->core_y - 1)->health = block_defs[BLOCK_CORE].health;
+    /* the buildings of the map: the abandoned ones (Team.derelict) and
+     * those of ours some maps start with */
+    for (int k = 0; k < m->building_count; k++) {
+        const MapBuilding *b = &m->buildings[k];
+        world_place_map(w, (BlockId)b->block, b->x, b->y, b->rot, b->derelict);
+    }
     for (int i = 0; i < ITEM_COUNT; i++) w->core_items[i] = m->loadout[i];
 
     w->sector.id = (uint8_t)(s + 1);

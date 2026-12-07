@@ -278,6 +278,10 @@ ItemId world_drill_ore_tier(const World *w, int x, int y, int size, int tier, in
  * world_remove and world_rotate accept any tile of the block. */
 BuildResult world_can_place(const World *w, BlockId block, int x, int y);
 BuildResult world_place(World *w, BlockId block, int x, int y, int rot);
+/* a map's own building, free and of any block; `derelict`: abandoned
+ * (Team.derelict: it does nothing, no one aims at it, enemies go round it) */
+BuildResult world_place_map(World *w, BlockId block, int x, int y, int rot, int derelict);
+int world_derelict(const World *w, int x, int y);
 BuildResult world_remove(World *w, int x, int y);
 
 /* The construction system (ConstructBlock, BuilderComp, InputHandler).

@@ -442,6 +442,22 @@ static const uint8_t groundZero_data[10378] = {
     255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0,
     255, 0, 255, 0, 255, 0, 255, 0, 119, 0,
 };
+static const MapBuilding groundZero_buildings[] = {
+    { 133, 132, BLOCK_SCRAP_WALL, 0, 1 }, { 133, 131, BLOCK_SCRAP_WALL, 0, 1 }, { 130, 130, BLOCK_CONVEYOR, 1, 1 }, { 133, 130, BLOCK_SCRAP_WALL, 0, 1 },
+    { 130, 129, BLOCK_ROUTER, 3, 1 }, { 130, 128, BLOCK_CONVEYOR, 1, 1 }, { 130, 127, BLOCK_CONVEYOR, 1, 1 }, { 133, 127, BLOCK_SCRAP_WALL, 0, 1 },
+    { 128, 126, BLOCK_SCRAP_WALL, 0, 1 }, { 132, 125, BLOCK_SCRAP_WALL_LARGE, 0, 1 }, { 128, 125, BLOCK_SCRAP_WALL, 0, 1 }, { 131, 125, BLOCK_SCRAP_WALL, 0, 1 },
+    { 103, 111, BLOCK_SCRAP_WALL, 0, 1 }, { 105, 111, BLOCK_SCRAP_WALL, 0, 1 }, { 106, 111, BLOCK_SCRAP_WALL, 0, 1 }, { 101, 110, BLOCK_SCRAP_WALL, 0, 1 },
+    { 106, 110, BLOCK_SCRAP_WALL, 0, 1 }, { 106, 109, BLOCK_SCRAP_WALL, 0, 1 }, { 106, 107, BLOCK_SCRAP_WALL, 0, 1 }, { 106, 104, BLOCK_SCRAP_WALL, 0, 1 },
+    { 101, 103, BLOCK_SCRAP_WALL, 0, 1 }, { 106, 103, BLOCK_SCRAP_WALL, 0, 1 }, { 101, 102, BLOCK_SCRAP_WALL, 0, 1 }, { 106, 102, BLOCK_SCRAP_WALL, 0, 1 },
+    { 106, 101, BLOCK_SCRAP_WALL, 0, 1 }, { 106, 99, BLOCK_SCRAP_WALL, 0, 1 }, { 101, 98, BLOCK_SCRAP_WALL, 0, 1 }, { 101, 97, BLOCK_SCRAP_WALL, 0, 1 },
+    { 102, 97, BLOCK_SCRAP_WALL, 0, 1 }, { 105, 97, BLOCK_SCRAP_WALL, 0, 1 }, { 169, 94, BLOCK_SCRAP_WALL, 0, 1 }, { 169, 92, BLOCK_SCRAP_WALL, 0, 1 },
+    { 171, 92, BLOCK_CONVEYOR, 1, 1 }, { 172, 91, BLOCK_DRILL, 0, 1 }, { 166, 91, BLOCK_CONVEYOR, 3, 1 }, { 169, 91, BLOCK_SCRAP_WALL, 0, 1 },
+    { 171, 91, BLOCK_CONVEYOR, 1, 1 }, { 166, 90, BLOCK_CONVEYOR, 3, 1 }, { 169, 90, BLOCK_SCRAP_WALL, 0, 1 }, { 171, 90, BLOCK_CONVEYOR, 1, 1 },
+    { 172, 89, BLOCK_DRILL, 0, 1 }, { 162, 89, BLOCK_CONVEYOR, 2, 1 }, { 164, 89, BLOCK_CONVEYOR, 2, 1 }, { 165, 89, BLOCK_CONVEYOR, 2, 1 },
+    { 166, 89, BLOCK_ROUTER, 2, 1 }, { 167, 89, BLOCK_CONVEYOR, 2, 1 }, { 168, 89, BLOCK_CONVEYOR, 2, 1 }, { 169, 89, BLOCK_CONVEYOR, 2, 1 },
+    { 170, 89, BLOCK_CONVEYOR, 2, 1 }, { 171, 89, BLOCK_CONVEYOR, 2, 1 }, { 166, 88, BLOCK_CONVEYOR, 1, 1 }, { 169, 88, BLOCK_SCRAP_WALL, 0, 1 },
+    { 171, 88, BLOCK_SCRAP_WALL, 0, 1 }, { 173, 88, BLOCK_SCRAP_WALL, 0, 1 }, { 166, 87, BLOCK_CONVEYOR, 1, 1 },
+};
 static const SpawnGroup groundZero_groups[] = {
     { UNIT_DAGGER, 0, 1, 1, 1, 40, 20, 0, 0 },
     { UNIT_FLARE, 1, 1, 2, 3, 40, 10, 0, 0 },
@@ -822,6 +838,13 @@ static const uint8_t frozenForest_data[8870] = {
     8, 2, 190, 0, 6, 2, 192, 0, 5, 2, 133, 0, 0, 128, 206, 0, 0, 128, 11, 0, 0, 128, 255, 0,
     255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0,
     255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 60, 0,
+};
+static const MapBuilding frozenForest_buildings[] = {
+    { 117, 107, BLOCK_DUO, 0, 1 }, { 118, 107, BLOCK_DUO, 0, 1 }, { 120, 107, BLOCK_DUO, 0, 1 }, { 116, 106, BLOCK_SCRAP_WALL, 0, 1 },
+    { 119, 105, BLOCK_PNEUMATIC_DRILL, 0, 1 }, { 121, 106, BLOCK_SCRAP_WALL, 0, 1 }, { 116, 105, BLOCK_SCRAP_WALL, 0, 1 }, { 121, 105, BLOCK_SCRAP_WALL, 0, 1 },
+    { 117, 104, BLOCK_DUO, 0, 1 }, { 119, 104, BLOCK_DUO, 0, 1 }, { 117, 102, BLOCK_PNEUMATIC_DRILL, 0, 1 }, { 121, 103, BLOCK_SCRAP_WALL, 0, 1 },
+    { 116, 102, BLOCK_SCRAP_WALL, 0, 1 }, { 120, 101, BLOCK_DUO, 0, 1 }, { 121, 101, BLOCK_SCRAP_WALL, 0, 1 }, { 115, 99, BLOCK_SCRAP_WALL_LARGE, 0, 1 },
+    { 117, 100, BLOCK_SCRAP_WALL, 0, 1 }, { 118, 100, BLOCK_SCRAP_WALL, 0, 1 }, { 120, 100, BLOCK_SCRAP_WALL, 0, 1 }, { 121, 99, BLOCK_SCRAP_WALL_LARGE, 0, 1 },
 };
 static const SpawnGroup frozenForest_groups[] = {
     { UNIT_DAGGER, 0, 9, 1, 1, 40, 20, 0, 0 },
@@ -1336,6 +1359,23 @@ static const uint8_t crateredBattleground_data[11968] = {
     255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0,
     255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0,
     255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 173, 0,
+};
+static const MapBuilding crateredBattleground_buildings[] = {
+    { 105, 183, BLOCK_DUO, 2, 0 }, { 106, 183, BLOCK_ROUTER, 2, 0 }, { 107, 183, BLOCK_CONVEYOR, 2, 0 }, { 108, 183, BLOCK_CONVEYOR, 2, 0 },
+    { 106, 182, BLOCK_DUO, 2, 0 }, { 108, 181, BLOCK_DRILL, 3, 0 }, { 95, 129, BLOCK_SCRAP_WALL, 1, 1 }, { 95, 127, BLOCK_SCRAP_WALL_LARGE, 0, 1 },
+    { 93, 127, BLOCK_TITANIUM_CONVEYOR, 0, 1 }, { 94, 127, BLOCK_HAIL, 0, 1 }, { 95, 125, BLOCK_TITANIUM_CONVEYOR, 0, 1 }, { 96, 125, BLOCK_HAIL, 2, 1 },
+    { 97, 124, BLOCK_SCRAP_WALL_LARGE, 0, 1 }, { 96, 123, BLOCK_SCRAP_WALL, 1, 1 }, { 93, 122, BLOCK_TITANIUM_CONVEYOR, 0, 1 }, { 94, 122, BLOCK_TITANIUM_CONVEYOR, 0, 1 },
+    { 97, 122, BLOCK_SCRAP_WALL, 1, 1 }, { 87, 121, BLOCK_TITANIUM_CONVEYOR, 2, 1 }, { 88, 121, BLOCK_TITANIUM_CONVEYOR, 2, 1 }, { 89, 120, BLOCK_KILN, 2, 1 },
+    { 97, 120, BLOCK_TITANIUM_CONVEYOR, 2, 1 }, { 98, 120, BLOCK_TITANIUM_CONVEYOR, 2, 1 }, { 99, 120, BLOCK_TITANIUM_CONVEYOR, 2, 1 }, { 100, 120, BLOCK_TITANIUM_CONVEYOR, 2, 1 },
+    { 87, 117, BLOCK_TITANIUM_CONVEYOR, 2, 1 }, { 88, 117, BLOCK_TITANIUM_CONVEYOR, 2, 1 }, { 89, 116, BLOCK_KILN, 2, 1 }, { 91, 117, BLOCK_TITANIUM_CONVEYOR, 2, 1 },
+    { 92, 117, BLOCK_JUNCTION, 0, 1 }, { 93, 117, BLOCK_TITANIUM_CONVEYOR, 2, 1 }, { 94, 117, BLOCK_TITANIUM_CONVEYOR, 2, 1 }, { 96, 117, BLOCK_TITANIUM_CONVEYOR, 2, 1 },
+    { 91, 116, BLOCK_TITANIUM_CONVEYOR, 2, 1 }, { 92, 116, BLOCK_BRIDGE, 2, 1 }, { 100, 116, BLOCK_TITANIUM_CONVEYOR, 3, 1 }, { 109, 115, BLOCK_PNEUMATIC_DRILL, 0, 1 },
+    { 100, 115, BLOCK_TITANIUM_CONVEYOR, 3, 1 }, { 100, 114, BLOCK_TITANIUM_CONVEYOR, 3, 1 }, { 92, 113, BLOCK_BRIDGE, 2, 1 }, { 100, 113, BLOCK_TITANIUM_CONVEYOR, 3, 1 },
+    { 101, 113, BLOCK_TITANIUM_CONVEYOR, 2, 1 }, { 103, 113, BLOCK_TITANIUM_CONVEYOR, 2, 1 }, { 104, 113, BLOCK_TITANIUM_CONVEYOR, 2, 1 }, { 105, 113, BLOCK_TITANIUM_CONVEYOR, 2, 1 },
+    { 106, 113, BLOCK_TITANIUM_CONVEYOR, 2, 1 }, { 107, 113, BLOCK_TITANIUM_CONVEYOR, 2, 1 }, { 108, 112, BLOCK_PNEUMATIC_DRILL, 0, 1 }, { 92, 112, BLOCK_TITANIUM_CONVEYOR, 3, 1 },
+    { 107, 112, BLOCK_TITANIUM_CONVEYOR, 3, 1 }, { 96, 110, BLOCK_STEAM_GENERATOR, 0, 1 }, { 92, 110, BLOCK_TITANIUM_CONVEYOR, 3, 1 }, { 108, 109, BLOCK_SCRAP_WALL_LARGE, 0, 1 },
+    { 92, 109, BLOCK_TITANIUM_CONVEYOR, 3, 1 }, { 107, 109, BLOCK_SCRAP_WALL, 0, 1 }, { 85, 107, BLOCK_PNEUMATIC_DRILL, 0, 1 }, { 87, 108, BLOCK_TITANIUM_CONVEYOR, 0, 1 },
+    { 88, 108, BLOCK_TITANIUM_CONVEYOR, 0, 1 }, { 89, 108, BLOCK_TITANIUM_CONVEYOR, 0, 1 }, { 91, 108, BLOCK_TITANIUM_CONVEYOR, 0, 1 }, { 92, 108, BLOCK_TITANIUM_CONVEYOR, 3, 1 },
 };
 static const SpawnGroup crateredBattleground_groups[] = {
     { UNIT_CRAWLER, 0, 1000000, 1, 1, 40, 20, 0, 0 },
@@ -1884,6 +1924,23 @@ static const uint8_t biomassFacility_data[12790] = {
     255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0,
     255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 94, 0,
 };
+static const MapBuilding biomassFacility_buildings[] = {
+    { 80, 164, BLOCK_SCRAP_WALL, 0, 1 }, { 80, 162, BLOCK_SCRAP_WALL_LARGE, 0, 1 }, { 77, 161, BLOCK_CULTIVATOR, 2, 1 }, { 92, 161, BLOCK_DOOR_LARGE, 0, 1 },
+    { 73, 161, BLOCK_TITANIUM_CONVEYOR, 1, 1 }, { 75, 161, BLOCK_TITANIUM_CONVEYOR, 2, 1 }, { 76, 161, BLOCK_TITANIUM_CONVEYOR, 2, 1 }, { 73, 160, BLOCK_TITANIUM_CONVEYOR, 1, 1 },
+    { 91, 159, BLOCK_SCRAP_WALL_LARGE, 0, 1 }, { 82, 158, BLOCK_CULTIVATOR, 0, 1 }, { 76, 158, BLOCK_TITANIUM_CONVEYOR, 1, 1 }, { 91, 158, BLOCK_SCRAP_WALL, 0, 1 },
+    { 73, 157, BLOCK_TITANIUM_CONVEYOR, 1, 1 }, { 78, 156, BLOCK_CULTIVATOR, 0, 1 }, { 80, 156, BLOCK_CULTIVATOR, 2, 1 }, { 82, 156, BLOCK_TITANIUM_CONVEYOR, 1, 1 },
+    { 73, 155, BLOCK_TITANIUM_CONVEYOR, 1, 1 }, { 76, 155, BLOCK_SCRAP_WALL, 0, 1 }, { 82, 155, BLOCK_TITANIUM_CONVEYOR, 1, 1 }, { 82, 153, BLOCK_TITANIUM_CONVEYOR, 1, 1 },
+    { 82, 150, BLOCK_TITANIUM_CONVEYOR, 1, 1 }, { 73, 147, BLOCK_DISTRIBUTOR, 1, 1 }, { 82, 148, BLOCK_TITANIUM_CONVEYOR, 1, 1 }, { 58, 147, BLOCK_SCRAP_WALL, 0, 1 },
+    { 82, 146, BLOCK_TITANIUM_CONVEYOR, 2, 1 }, { 91, 141, BLOCK_SCRAP_WALL, 0, 1 }, { 91, 140, BLOCK_SCRAP_WALL, 0, 1 }, { 92, 140, BLOCK_SCRAP_WALL, 0, 1 },
+    { 92, 139, BLOCK_SCRAP_WALL, 0, 1 }, { 52, 137, BLOCK_SCRAP_WALL_LARGE, 0, 1 }, { 52, 133, BLOCK_CONTAINER, 0, 1 }, { 94, 128, BLOCK_SCRAP_WALL, 0, 1 },
+    { 95, 128, BLOCK_SCRAP_WALL, 0, 1 }, { 93, 127, BLOCK_SCRAP_WALL, 0, 1 }, { 74, 124, BLOCK_CONTAINER, 1, 1 }, { 74, 122, BLOCK_CONTAINER, 1, 1 },
+    { 90, 113, BLOCK_SCRAP_WALL_LARGE, 0, 1 }, { 80, 110, BLOCK_TITANIUM_CONVEYOR, 1, 1 }, { 80, 109, BLOCK_TITANIUM_CONVEYOR, 1, 1 }, { 80, 108, BLOCK_TITANIUM_CONVEYOR, 1, 1 },
+    { 78, 107, BLOCK_TITANIUM_CONVEYOR, 2, 1 }, { 80, 107, BLOCK_ROUTER, 1, 1 }, { 75, 105, BLOCK_AIR_FACTORY, 1, 1 }, { 78, 106, BLOCK_TITANIUM_CONVEYOR, 2, 1 },
+    { 80, 106, BLOCK_JUNCTION, 1, 1 }, { 78, 104, BLOCK_TITANIUM_CONVEYOR, 2, 1 }, { 75, 102, BLOCK_ADDITIVE_RECONSTRUCTOR, 1, 1 }, { 79, 103, BLOCK_TITANIUM_CONVEYOR, 3, 1 },
+    { 79, 102, BLOCK_JUNCTION, 1, 1 }, { 93, 102, BLOCK_SCRAP_WALL, 0, 1 }, { 79, 101, BLOCK_TITANIUM_CONVEYOR, 3, 1 }, { 73, 98, BLOCK_SCRAP_WALL, 0, 1 },
+    { 74, 98, BLOCK_SCRAP_WALL, 0, 1 }, { 73, 97, BLOCK_SCRAP_WALL, 0, 1 }, { 74, 97, BLOCK_SCRAP_WALL, 0, 1 }, { 73, 96, BLOCK_SCRAP_WALL, 0, 1 },
+    { 79, 92, BLOCK_SCRAP_WALL_LARGE, 0, 1 }, { 81, 92, BLOCK_DOOR_LARGE, 0, 1 }, { 83, 92, BLOCK_DOOR_LARGE, 0, 1 },
+};
 static const SpawnGroup biomassFacility_groups[] = {
     { UNIT_CRAWLER, 0, 1000000, 2, 1, 40, 20, 10, 0 },
     { UNIT_NOVA, 4, 1000000, 1, 3, 40, 13, 0, 0 },
@@ -1894,11 +1951,15 @@ static const SpawnGroup biomassFacility_groups[] = {
 
 const SectorMap sector_maps[SECTOR_COUNT] = {
     [SECTOR_GROUND_ZERO] = { groundZero_data, 256, 256, 129, 200, 1, { 135 }, { 25 },
-        groundZero_groups, (int)(sizeof(groundZero_groups) / sizeof(groundZero_groups[0])), 7200, 21600, 10, {  } },
+        groundZero_groups, (int)(sizeof(groundZero_groups) / sizeof(groundZero_groups[0])), 7200, 21600, 10, {  },
+        groundZero_buildings, (int)(sizeof(groundZero_buildings) / sizeof(groundZero_buildings[0])) },
     [SECTOR_FROZEN_FOREST] = { frozenForest_data, 200, 200, 40, 129, 3, { 118, 79, 168 }, { 27, 23, 16 },
-        frozenForest_groups, (int)(sizeof(frozenForest_groups) / sizeof(frozenForest_groups[0])), 7800, 15600, 15, { [ITEM_COPPER] = 200 } },
+        frozenForest_groups, (int)(sizeof(frozenForest_groups) / sizeof(frozenForest_groups[0])), 7800, 15600, 15, { [ITEM_COPPER] = 200 },
+        frozenForest_buildings, (int)(sizeof(frozenForest_buildings) / sizeof(frozenForest_buildings[0])) },
     [SECTOR_CRATERS] = { crateredBattleground_data, 256, 256, 87, 204, 2, { 220, 28 }, { 28, 20 },
-        crateredBattleground_groups, (int)(sizeof(crateredBattleground_groups) / sizeof(crateredBattleground_groups[0])), 5400, 10800, 20, { [ITEM_COPPER] = 100 } },
+        crateredBattleground_groups, (int)(sizeof(crateredBattleground_groups) / sizeof(crateredBattleground_groups[0])), 5400, 10800, 20, { [ITEM_COPPER] = 100 },
+        crateredBattleground_buildings, (int)(sizeof(crateredBattleground_buildings) / sizeof(crateredBattleground_buildings[0])) },
     [SECTOR_BIOMASS_FACILITY] = { biomassFacility_data, 250, 250, 138, 193, 2, { 198, 53 }, { 40, 32 },
-        biomassFacility_groups, (int)(sizeof(biomassFacility_groups) / sizeof(biomassFacility_groups[0])), 6600, 13200, 20, { [ITEM_COPPER] = 100 } },
+        biomassFacility_groups, (int)(sizeof(biomassFacility_groups) / sizeof(biomassFacility_groups[0])), 6600, 13200, 20, { [ITEM_COPPER] = 100 },
+        biomassFacility_buildings, (int)(sizeof(biomassFacility_buildings) / sizeof(biomassFacility_buildings[0])) },
 };

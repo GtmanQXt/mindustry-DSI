@@ -61,7 +61,7 @@ def read(path):
             floor[j], ore[j] = blocks[f], blocks[o] if o > 0 else None
         i += n + 1
     i = 0
-    centers = []
+    centers, healths = [], []
     while i < w * h:
         b = blocks[r.i16()]
         packed = r.u8()
@@ -78,7 +78,9 @@ def read(path):
                 # (float), rotation, team (0 derelict, 1 sharded, 2 crux)
                 n = r.i32()
                 rot, team = r.d[r.p + 5] & 0x7f, r.d[r.p + 6]
+                health = struct.unpack(">f", bytes(r.d[r.p + 1:r.p + 5]))[0]
                 centers.append((i % w, i // w, b, team, rot))
+                healths.append(health)
                 r.p += n
             i += 1
         elif not had_data:
@@ -89,4 +91,4 @@ def read(path):
         else:
             i += 1
     r.p = end
-    return dict(version=version, meta=meta, w=w, h=h, floor=floor, ore=ore, block=block, buildings=centers)
+    return dict(version=version, meta=meta, w=w, h=h, floor=floor, ore=ore, block=block, buildings=centers, healths=healths)

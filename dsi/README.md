@@ -367,6 +367,13 @@ Lo que ya funciona:
     del port (nieve, hielo, musgo, basalto, muros de nieve, hielo, esporas y dunas, con sus sprites),
     con el núcleo y todas las apariciones enemigas (hasta 4) en su sitio. Van comprimidos (RLE) en la
     ROM: los cuatro ocupan unos 44 KB.
+  - Con sus **edificios abandonados** (`Team.derelict`): los muros de chatarra, cintas, enrutadores,
+    taladros, Duos, Hails, hornos, cultivadores, contenedores, la fábrica aérea... que el mapa original
+    tiene en ruinas (de 20 a 59 por sector), un tono más oscuros. Como en el original no hacen nada (no
+    mueven, aceptan ni producen nada), ninguna unidad les dispara y los enemigos los rodean si son
+    sólidos (`Pathfinder.costGround`); se pueden desmontar, y lo que se construye en su lugar es
+    nuestro. Los pocos edificios nuestros que trae algún mapa (Duos, cintas y un taladro en The
+    Craters) también están.
   - Cada sector trae sus reglas: sus grupos de oleadas (`rules.spawns`), que salen por **todas** sus
     apariciones, el tiempo entre oleadas, el retraso de la primera y los materiales iniciales.
   - Se **captura** al llegar a su oleada final (10, 15, 20 y 20) sin enemigos vivos, como

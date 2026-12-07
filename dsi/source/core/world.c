@@ -510,8 +510,11 @@ int world_floor_speed(const World *w, int x, int y) {
     return t ? floor_defs[t->floor].speed : 100;
 }
 
+/* pay: 1 the cost from the core, 0 none (a finished site), PLACE_MAP none
+ * and any block (a map's own buildings) */
+#define PLACE_MAP 2
 static BuildResult can_place(const World *w, BlockId block, int x, int y, int pay) {
-    if (block >= BLOCK_COUNT || !block_defs[block].buildable) return BUILD_NOT_BUILDABLE;
+    if (block >= BLOCK_COUNT || (!block_defs[block].buildable && pay != PLACE_MAP)) return BUILD_NOT_BUILDABLE;
     if (block_is_core(block)) return core_upgrade_check(w, block, x, y);
     int size = block_defs[block].size;
     for (int dy = 0; dy < size; dy++)
@@ -532,7 +535,7 @@ static BuildResult can_place(const World *w, BlockId block, int x, int y, int pa
         int count;
         if (world_drill_ore_tier(w, x, y, size, drill_def(block)->tier, &count) == ITEM_NONE) return BUILD_NO_ORE;
     }
-    for (int i = 0; i < ITEM_COUNT && pay; i++)
+    for (int i = 0; i < ITEM_COUNT && pay == 1; i++)
         if (w->core_items[i] < block_defs[block].cost[i]) return BUILD_NO_RESOURCES;
     if (block_is_item_bridge(block) && bridge_slot_free(w) < 0) return BUILD_LIMIT;
     if (uses_storage(block) && storage_slot_free(w) < 0) return BUILD_LIMIT;
@@ -543,6 +546,7 @@ BuildResult world_can_place(const World *w, BlockId block, int x, int y) { retur
 
 static void clear_state(Tile *t) {
     t->rot = t->item = t->progress = t->aux = 0;
+    t->flags &= (uint8_t)~TILE_DERELICT;   /* a new building is ours */
     t->liquid = 0;
     t->liquid_amount = 0;
     t->timer = 0;
@@ -554,7 +558,7 @@ static BuildResult place(World *w, BlockId block, int x, int y, int rot, int pay
     BuildResult r = can_place(w, block, x, y, pay);
     if (r != BUILD_OK) return r;
     if (block_is_core(block)) { core_upgrade(w, block, x, y); return BUILD_OK; }
-    for (int i = 0; i < ITEM_COUNT && pay; i++) w->core_items[i] -= block_defs[block].cost[i];
+    for (int i = 0; i < ITEM_COUNT && pay == 1; i++) w->core_items[i] -= block_defs[block].cost[i];
     int size = block_defs[block].size;
     for (int dy = 0; dy < size; dy++)
         for (int dx = 0; dx < size; dx++) {
@@ -605,6 +609,20 @@ static BuildResult place(World *w, BlockId block, int x, int y, int rot, int pay
 }
 
 BuildResult world_place(World *w, BlockId block, int x, int y, int rot) { return place(w, block, x, y, rot, 1); }
+
+BuildResult world_place_map(World *w, BlockId block, int x, int y, int rot, int derelict) {
+    BuildResult r = place(w, block, x, y, rot, PLACE_MAP);
+    if (r != BUILD_OK || !derelict) return r;
+    int size = block_defs[block].size;
+    for (int dy = 0; dy < size; dy++)
+        for (int dx = 0; dx < size; dx++) world_tile(w, x + dx, y + dy)->flags |= TILE_DERELICT;
+    return r;
+}
+
+int world_derelict(const World *w, int x, int y) {
+    const Tile *t = world_tile_c(w, x, y);
+    return t && (t->flags & TILE_DERELICT) && t->block != BLOCK_AIR;
+}
 
 static void clear_block(World *w, int x, int y) {
     Tile *t = world_tile(w, x, y);
@@ -1568,7 +1586,7 @@ static int accel_accept(World *w, int x, int y, ItemId item, int commit);
 
 static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit, int from_sorter) {
     Tile *t = world_tile(w, x, y);
-    if (!t) return 0;
+    if (!t || (t->flags & TILE_DERELICT)) return 0;
     switch (t->block) {
         case BLOCK_CORE:
         case BLOCK_CORE_FOUNDATION:
@@ -1852,7 +1870,7 @@ static int liquid_bridge_accepts(World *w, Tile *t, int x, int y, int dir) {
 static int liquid_target(World *w, int x, int y, int dir, int liquid, Tile **tank) {
     for (int hops = 0; hops < 8; hops++) {
         Tile *t = world_tile(w, x, y);
-        if (!t || liquid == LIQUID_NONE) return 0;
+        if (!t || liquid == LIQUID_NONE || (t->flags & TILE_DERELICT)) return 0;
         int b = t->block;
         if (b == BLOCK_LIQUID_JUNCTION) {
             x += dir_dx[dir];
@@ -2923,7 +2941,10 @@ static int blist_refresh(World *w) {
     bcount = 0;
     for (int i = 0; i < WORLD_W * WORLD_H; i++) {
         const Tile *t = &w->tiles[i];
-        if (t->part == 0 && t->block != BLOCK_AIR && t->block != BLOCK_ROCK && t->block != BLOCK_SPAWN) blist[bcount++] = i;
+        /* the abandoned buildings (Team.derelict) do nothing */
+        if (t->part == 0 && t->block != BLOCK_AIR && t->block != BLOCK_ROCK && t->block != BLOCK_SPAWN &&
+            !(t->flags & TILE_DERELICT))
+            blist[bcount++] = i;
     }
     blist_dirty = 0;
     blist_world = w;

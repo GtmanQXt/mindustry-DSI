@@ -766,7 +766,9 @@ static void draw_map(void) {
     for (int ty = ty0; ty < ty0 + VIEW_TH; ty++)
         for (int tx = tx0; tx < tx0 + VIEW_TW; tx++) {
             int i = (ty - ty0) * VIEW_TW + tx - tx0;
-            int g = gfx_shade(gfx_block_planned(&world, tx, ty, plans[i] - 1), light[i]);
+            /* abandoned buildings a shade darker */
+            int level = world_derelict(&world, tx, ty) && light[i] < 2 ? 2 : light[i];
+            int g = gfx_shade(gfx_block_planned(&world, tx, ty, plans[i] - 1), level);
             u32 wall = GFX_ID(g) >= GFX_ROCK && GFX_ID(g) < GFX_DARK ? gfx_wall_shade(&world, tx, ty) : 0;
             /* the smooth darkness is in the slot's picture: only the
              * light's shade on top, not the steps of rock_gfx as well */

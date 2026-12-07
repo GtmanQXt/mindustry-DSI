@@ -20,6 +20,12 @@
  * .msav), w x h tiles at the top left of the world (the rest is rock):
  * data holds w * h tiles (FloorId | (rock style + 1) << 4), then w * h
  * OreIds, run-length coded as (run length - 1, value) byte pairs */
+/* a building the map starts with: an abandoned one (Team.derelict) or,
+ * rarely, one of ours; x, y its origin (top left) */
+typedef struct {
+    uint8_t x, y, block, rot, derelict;
+} MapBuilding;
+
 typedef struct {
     const uint8_t *data;
     uint16_t w, h;
@@ -32,6 +38,8 @@ typedef struct {
     int first_wave;                 /* ticks to the first wave (startWaveTimeMultiplier) */
     int capture_wave;               /* SectorPreset.captureWave (rules.winWave) */
     uint16_t loadout[ITEM_COUNT];   /* rules.loadout: the core's items at the start */
+    const MapBuilding *buildings;
+    int building_count;
 } SectorMap;
 extern const SectorMap sector_maps[SECTOR_COUNT];
 
