@@ -1191,6 +1191,8 @@ void gfx_plan_map(World *w, int x0, int y0, int tw, int th, uint16_t *out) {
     memset(out, 0, (size_t)(tw * th) * sizeof(*out));
     for (int i = 0; i < w->plan_count; i++) {
         const BuildPlan *p = &w->plans[i];
+        /* most of a long queue is off the screen */
+        if (p->x + MAX_BLOCK_SIZE <= x0 || p->y + MAX_BLOCK_SIZE <= y0 || p->x >= x0 + tw || p->y >= y0 + th) continue;
         const Tile *t = world_tile(w, p->x, p->y);
         int size = (p->flags & PLAN_BREAKING) ? (t ? block_defs[t->block].size : 1) : block_defs[p->block].size;
         for (int dy = 0; dy < size; dy++)

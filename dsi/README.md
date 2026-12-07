@@ -650,6 +650,12 @@ iluminada (elegido) según su paleta.
 - **Autoguardado en segundo plano**: se copia el mundo y se comprime y escribe 128 KB por frame, así
   que el juego no se para en cada oleada; la suma de control va por palabras. Guardar a mano, cargar o
   salir terminan antes el autoguardado pendiente, y el archivo viejo no se toca hasta el final.
+- **Código caliente en la ITCM**: el bucle de edificios, el paso de objetos, las torretas y la búsqueda
+  del campo de rutas van en la ITCM de la DS (32 KB sin esperas) en vez de la RAM principal, donde un
+  bucle de 14 KB no cabía en la caché de instrucciones de 8 KB (`MDSI_HOT` en `world.h`). Las torretas
+  sin munición o cargadas y sin objetivo salen al momento; el campo de rutas guarda el núcleo como
+  intransitable al calcular costes (sin leer las casillas en la búsqueda) y copia el resultado por
+  partes; los planes fuera de la pantalla no se recorren al dibujar.
 - **Si el juego se traba** (10 segundos sin un frame en partida) o se cuelga, la pantalla dice qué
   estaba haciendo (dibujo, combate, energía, autoguardado...) y la versión: con una foto se puede
   saber dónde arreglarlo. Lo mismo si se queda sin memoria o se cierra solo (en vez de volver al menú

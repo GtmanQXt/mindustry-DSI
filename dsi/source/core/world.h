@@ -16,6 +16,16 @@
 #include "content.h"
 #include "logic.h"
 
+/* The simulation's hot code (the building loop, item moves, the turrets,
+ * the enemies' path search) runs from the DS's ITCM: 32 KB of instruction
+ * memory with no wait states. From main RAM it went through an 8 KB cache
+ * that a 14 KB loop over every kind of building kept throwing away. */
+#ifdef ARM9
+#define MDSI_HOT __attribute__((section(".itcm"), long_call))
+#else
+#define MDSI_HOT
+#endif
+
 /* the original sector maps' size: 200 to 256 tiles a side (tile
  * coordinates need int16_t; indices, int32_t) */
 #define WORLD_W 256

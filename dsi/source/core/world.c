@@ -1625,7 +1625,7 @@ int world_driver_info(const World *w, int x, int y, int *lx, int *ly, int *items
 
 static int accel_accept(World *w, int x, int y, ItemId item, int commit);
 
-static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit, int from_sorter) {
+static MDSI_HOT int accept_item(World *w, int x, int y, int dir, ItemId item, int commit, int from_sorter) {
     Tile *t = world_tile(w, x, y);
     if (!t || (t->flags & TILE_DERELICT)) return 0;
     switch (t->block) {
@@ -1847,7 +1847,7 @@ static int give(World *w, int x, int y, int dir, ItemId item) {
 
 /* Building.dump(): hand one item to the tiles around a size x size block,
  * round-robin (*rr keeps the position between calls). */
-static int dump_around(World *w, int x, int y, int size, uint8_t *rr, ItemId item) {
+static MDSI_HOT int dump_around(World *w, int x, int y, int size, uint8_t *rr, ItemId item) {
     int sides = 4 * size;
     for (int i = 0; i < sides; i++) {
         int k = (*rr + i) % sides;
@@ -3839,7 +3839,110 @@ int world_factory_next_plan(World *w, int x, int y) {
     return f->plans[o->aux].unit;
 }
 
-void world_update(World *w) {
+/* one building's tick (Building.updateTile) */
+static MDSI_HOT void building_update(World *w, Tile *t, int x, int y) {
+    switch (t->block) {
+        case BLOCK_CONVEYOR:
+        case BLOCK_ARMORED_CONVEYOR:
+        case BLOCK_TITANIUM_CONVEYOR: conveyor_update(w, t, x, y); break;
+        case BLOCK_DISTRIBUTOR: if (t->part == 0) distributor_update(w, t, x, y); break;
+        case BLOCK_PLASTANIUM_CONVEYOR: stack_update(w, t, x, y); break;
+        case BLOCK_MASS_DRIVER: if (t->part == 0) driver_update(w, t, x, y); break;
+        case BLOCK_OVERDRIVE_DOME: if (t->part == 0) dome_update(w, t, x, y); break;
+        case BLOCK_IMPACT_REACTOR: if (t->part == 0) impact_update(w, t, x, y); break;
+        case BLOCK_REPAIR_POINT:
+        case BLOCK_REPAIR_TURRET: if (t->part == 0) repair_block_update(w, t, x, y); break;
+        case BLOCK_DIODE: if (diode_count < MAX_DIODES) diode_at[diode_count++] = y * WORLD_W + x; break;
+        case BLOCK_UNLOADER: unloader_update(w, t, x, y); break;
+        case BLOCK_SHOCK_MINE: shock_mine_update(w, t, x, y); break;
+        case BLOCK_INCINERATOR: power_use(w, x, y, block_power_use(t->block)); break;
+        case BLOCK_SOLAR_PANEL:
+        case BLOCK_LARGE_SOLAR_PANEL:
+            if (t->part == 0) power_made[graph_of(w, x, y)] += (uint32_t)power_production(t->block);
+            break;
+        case BLOCK_THERMAL_GENERATOR:
+            if (t->part == 0) power_made[graph_of(w, x, y)] += (uint32_t)world_thermal_power(w, x, y);
+            break;
+        case BLOCK_BATTERY:
+        case BLOCK_BATTERY_LARGE: if (t->part == 0) battery_update(w, t, x, y); break;
+        case BLOCK_RTG_GENERATOR: if (t->part == 0) rtg_update(w, t, x, y); break;
+        case BLOCK_MENDER:
+        case BLOCK_MEND_PROJECTOR: if (t->part == 0) mender_update(w, t, x, y); break;
+        case BLOCK_OVERDRIVE_PROJECTOR: if (t->part == 0) overdrive_update(w, t, x, y); break;
+        case BLOCK_FORCE_PROJECTOR: if (t->part == 0) force_update(w, t, x, y); break;
+        case BLOCK_ROUTER:   router_update(w, t, x, y); break;
+        case BLOCK_JUNCTION: junction_update(w, t, x, y); break;
+        case BLOCK_DRILL:
+        case BLOCK_PNEUMATIC_DRILL:
+        case BLOCK_LASER_DRILL:
+        case BLOCK_BLAST_DRILL: if (t->part == 0) drill_update(w, t, x, y); break;
+        case BLOCK_PYRATITE_MIXER:
+        case BLOCK_PLASTANIUM_COMPRESSOR:
+        case BLOCK_PHASE_WEAVER:
+        case BLOCK_KILN:
+        case BLOCK_PULVERIZER:
+        case BLOCK_SURGE_SMELTER:
+        case BLOCK_BLAST_MIXER:
+        case BLOCK_SILICON_CRUCIBLE:
+        case BLOCK_CULTIVATOR:
+        case BLOCK_OIL_EXTRACTOR:
+        case BLOCK_SPORE_PRESS:
+        case BLOCK_MELTER:
+        case BLOCK_CRYOFLUID_MIXER:
+        case BLOCK_COAL_CENTRIFUGE:
+        case BLOCK_MULTI_PRESS: if (t->part == 0) crafter_update(w, t, x, y); break;
+        case BLOCK_CONDUIT:
+        case BLOCK_PULSE_CONDUIT:
+        case BLOCK_PLATED_CONDUIT: conduit_update(w, t, x, y); break;
+        case BLOCK_LIQUID_ROUTER:
+        case BLOCK_LIQUID_CONTAINER:
+        case BLOCK_LIQUID_TANK: if (t->part == 0) liquid_router_update(w, t, x, y); break;
+        case BLOCK_BRIDGE_CONDUIT:
+        case BLOCK_PHASE_CONDUIT: liquid_bridge_update(w, t, x, y); break;
+        case BLOCK_MECHANICAL_PUMP:
+        case BLOCK_ROTARY_PUMP:
+        case BLOCK_IMPULSE_PUMP:
+        case BLOCK_WATER_EXTRACTOR: if (t->part == 0) pump_update(w, t, x, y); break;
+        case BLOCK_SEPARATOR:
+        case BLOCK_DISASSEMBLER: if (t->part == 0) separator_update(w, t, x, y); break;
+        case BLOCK_STEAM_GENERATOR:
+        case BLOCK_DIFFERENTIAL_GENERATOR: if (t->part == 0) liquid_generator_update(w, t, x, y); break;
+        case BLOCK_THORIUM_REACTOR: if (t->part == 0) reactor_update(w, t, x, y); break;
+        case BLOCK_GRAPHITE_PRESS: if (t->part == 0) press_update(w, t, x, y); break;
+        case BLOCK_BRIDGE:
+        case BLOCK_PHASE_CONVEYOR: bridge_update(w, t, x, y); break;
+        case BLOCK_COMBUSTION_GENERATOR: generator_update(w, t, x, y); break;
+        case BLOCK_SILICON_SMELTER: if (t->part == 0) smelter_update(w, t, x, y); break;
+        case BLOCK_GROUND_FACTORY:
+        case BLOCK_AIR_FACTORY: case BLOCK_NAVAL_FACTORY: if (t->part == 0) factory_update(w, t, x, y); break;
+        case BLOCK_ADDITIVE_RECONSTRUCTOR:
+        case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
+        case BLOCK_EXPONENTIAL_RECONSTRUCTOR:
+        case BLOCK_TETRATIVE_RECONSTRUCTOR: if (t->part == 0) reconstructor_update(w, t, x, y); break;
+        case BLOCK_PAYLOAD_CONVEYOR:
+        case BLOCK_PAYLOAD_ROUTER: if (t->part == 0) payload_update(w, t, x, y); break;
+        case BLOCK_ADVANCED_LAUNCH_PAD: if (t->part == 0) launch_pad_update(w, t, x, y); break;
+        case BLOCK_LANDING_PAD: if (t->part == 0) landing_pad_update(w, t, x, y); break;
+        case BLOCK_INTERPLANETARY_ACCELERATOR: if (t->part == 0) accel_update(w, t, x, y); break;
+        case BLOCK_MICRO_PROCESSOR:
+        case BLOCK_LOGIC_PROCESSOR: if (t->part == 0) logic_proc_update(w, x, y, logic_ipt(t->block)); break;
+        case BLOCK_HYPER_PROCESSOR:
+            if (t->part == 0) {
+                /* consumeLiquid(cryofluid, 0.08): 2.56 / LIQ_UNIT 32 a tick */
+                int use = w->tick % 25 < 14 ? 3 : 2;
+                if (tank_has(t, LIQUID_CRYOFLUID) < use) break;
+                tank_take(t, use);
+                logic_proc_update(w, x, y, logic_ipt(t->block));
+            }
+            break;
+        case BLOCK_ILLUMINATOR: power_use(w, x, y, ILLUMINATOR_POWER); break;
+        default:
+            if (t->part == 0 && turret_def(t->block)) turret_update(w, t, x, y);
+            break;
+    }
+}
+
+MDSI_HOT void world_update(World *w) {
     if (w->game_over) return;
     mdsi_phase = "mundo: lista";
     world_sync_unlocks(w);   /* items given by other ways (refunds, the ship) */
@@ -3861,109 +3964,8 @@ void world_update(World *w) {
     battery_count = 0;
     diode_count = 0;
     for (int k = 0; k < bcount; k++) {
-        int i = blist[k], x = i % WORLD_W, y = i / WORLD_W;
-        {
-            Tile *t = &w->tiles[i];
-            switch (t->block) {
-                case BLOCK_CONVEYOR:
-                case BLOCK_ARMORED_CONVEYOR:
-                case BLOCK_TITANIUM_CONVEYOR: conveyor_update(w, t, x, y); break;
-                case BLOCK_DISTRIBUTOR: if (t->part == 0) distributor_update(w, t, x, y); break;
-                case BLOCK_PLASTANIUM_CONVEYOR: stack_update(w, t, x, y); break;
-                case BLOCK_MASS_DRIVER: if (t->part == 0) driver_update(w, t, x, y); break;
-                case BLOCK_OVERDRIVE_DOME: if (t->part == 0) dome_update(w, t, x, y); break;
-                case BLOCK_IMPACT_REACTOR: if (t->part == 0) impact_update(w, t, x, y); break;
-                case BLOCK_REPAIR_POINT:
-                case BLOCK_REPAIR_TURRET: if (t->part == 0) repair_block_update(w, t, x, y); break;
-                case BLOCK_DIODE: if (diode_count < MAX_DIODES) diode_at[diode_count++] = y * WORLD_W + x; break;
-                case BLOCK_UNLOADER: unloader_update(w, t, x, y); break;
-                case BLOCK_SHOCK_MINE: shock_mine_update(w, t, x, y); break;
-                case BLOCK_INCINERATOR: power_use(w, x, y, block_power_use(t->block)); break;
-                case BLOCK_SOLAR_PANEL:
-                case BLOCK_LARGE_SOLAR_PANEL:
-                    if (t->part == 0) power_made[graph_of(w, x, y)] += (uint32_t)power_production(t->block);
-                    break;
-                case BLOCK_THERMAL_GENERATOR:
-                    if (t->part == 0) power_made[graph_of(w, x, y)] += (uint32_t)world_thermal_power(w, x, y);
-                    break;
-                case BLOCK_BATTERY:
-                case BLOCK_BATTERY_LARGE: if (t->part == 0) battery_update(w, t, x, y); break;
-                case BLOCK_RTG_GENERATOR: if (t->part == 0) rtg_update(w, t, x, y); break;
-                case BLOCK_MENDER:
-                case BLOCK_MEND_PROJECTOR: if (t->part == 0) mender_update(w, t, x, y); break;
-                case BLOCK_OVERDRIVE_PROJECTOR: if (t->part == 0) overdrive_update(w, t, x, y); break;
-                case BLOCK_FORCE_PROJECTOR: if (t->part == 0) force_update(w, t, x, y); break;
-                case BLOCK_ROUTER:   router_update(w, t, x, y); break;
-                case BLOCK_JUNCTION: junction_update(w, t, x, y); break;
-                case BLOCK_DRILL:
-                case BLOCK_PNEUMATIC_DRILL:
-                case BLOCK_LASER_DRILL:
-                case BLOCK_BLAST_DRILL: if (t->part == 0) drill_update(w, t, x, y); break;
-                case BLOCK_PYRATITE_MIXER:
-                case BLOCK_PLASTANIUM_COMPRESSOR:
-                case BLOCK_PHASE_WEAVER:
-                case BLOCK_KILN:
-                case BLOCK_PULVERIZER:
-                case BLOCK_SURGE_SMELTER:
-                case BLOCK_BLAST_MIXER:
-                case BLOCK_SILICON_CRUCIBLE:
-                case BLOCK_CULTIVATOR:
-                case BLOCK_OIL_EXTRACTOR:
-                case BLOCK_SPORE_PRESS:
-                case BLOCK_MELTER:
-                case BLOCK_CRYOFLUID_MIXER:
-                case BLOCK_COAL_CENTRIFUGE:
-                case BLOCK_MULTI_PRESS: if (t->part == 0) crafter_update(w, t, x, y); break;
-                case BLOCK_CONDUIT:
-                case BLOCK_PULSE_CONDUIT:
-                case BLOCK_PLATED_CONDUIT: conduit_update(w, t, x, y); break;
-                case BLOCK_LIQUID_ROUTER:
-                case BLOCK_LIQUID_CONTAINER:
-                case BLOCK_LIQUID_TANK: if (t->part == 0) liquid_router_update(w, t, x, y); break;
-                case BLOCK_BRIDGE_CONDUIT:
-                case BLOCK_PHASE_CONDUIT: liquid_bridge_update(w, t, x, y); break;
-                case BLOCK_MECHANICAL_PUMP:
-                case BLOCK_ROTARY_PUMP:
-                case BLOCK_IMPULSE_PUMP:
-                case BLOCK_WATER_EXTRACTOR: if (t->part == 0) pump_update(w, t, x, y); break;
-                case BLOCK_SEPARATOR:
-                case BLOCK_DISASSEMBLER: if (t->part == 0) separator_update(w, t, x, y); break;
-                case BLOCK_STEAM_GENERATOR:
-                case BLOCK_DIFFERENTIAL_GENERATOR: if (t->part == 0) liquid_generator_update(w, t, x, y); break;
-                case BLOCK_THORIUM_REACTOR: if (t->part == 0) reactor_update(w, t, x, y); break;
-                case BLOCK_GRAPHITE_PRESS: if (t->part == 0) press_update(w, t, x, y); break;
-                case BLOCK_BRIDGE:
-                case BLOCK_PHASE_CONVEYOR: bridge_update(w, t, x, y); break;
-                case BLOCK_COMBUSTION_GENERATOR: generator_update(w, t, x, y); break;
-                case BLOCK_SILICON_SMELTER: if (t->part == 0) smelter_update(w, t, x, y); break;
-                case BLOCK_GROUND_FACTORY:
-                case BLOCK_AIR_FACTORY: case BLOCK_NAVAL_FACTORY: if (t->part == 0) factory_update(w, t, x, y); break;
-                case BLOCK_ADDITIVE_RECONSTRUCTOR:
-                case BLOCK_MULTIPLICATIVE_RECONSTRUCTOR:
-                case BLOCK_EXPONENTIAL_RECONSTRUCTOR:
-                case BLOCK_TETRATIVE_RECONSTRUCTOR: if (t->part == 0) reconstructor_update(w, t, x, y); break;
-                case BLOCK_PAYLOAD_CONVEYOR:
-                case BLOCK_PAYLOAD_ROUTER: if (t->part == 0) payload_update(w, t, x, y); break;
-                case BLOCK_ADVANCED_LAUNCH_PAD: if (t->part == 0) launch_pad_update(w, t, x, y); break;
-                case BLOCK_LANDING_PAD: if (t->part == 0) landing_pad_update(w, t, x, y); break;
-                case BLOCK_INTERPLANETARY_ACCELERATOR: if (t->part == 0) accel_update(w, t, x, y); break;
-                case BLOCK_MICRO_PROCESSOR:
-                case BLOCK_LOGIC_PROCESSOR: if (t->part == 0) logic_proc_update(w, x, y, logic_ipt(t->block)); break;
-                case BLOCK_HYPER_PROCESSOR:
-                    if (t->part == 0) {
-                        /* consumeLiquid(cryofluid, 0.08): 2.56 / LIQ_UNIT 32 a tick */
-                        int use = w->tick % 25 < 14 ? 3 : 2;
-                        if (tank_has(t, LIQUID_CRYOFLUID) < use) break;
-                        tank_take(t, use);
-                        logic_proc_update(w, x, y, logic_ipt(t->block));
-                    }
-                    break;
-                case BLOCK_ILLUMINATOR: power_use(w, x, y, ILLUMINATOR_POWER); break;
-                default:
-                    if (t->part == 0 && turret_def(t->block)) turret_update(w, t, x, y);
-                    break;
-            }
-        }
+        int i = blist[k];
+        building_update(w, &w->tiles[i], i % WORLD_W, i / WORLD_W);
     }
     mdsi_phase = "mundo: red";
     power_settle(w);

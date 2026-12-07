@@ -77,7 +77,7 @@ static int angle_diff(int a, int b) {
 
 /* Pathfinder.costGround for the enemy: our buildings can be walked
  * "through" by destroying them */
-static int tile_cost(World *w, int x, int y) {
+static MDSI_HOT int tile_cost(World *w, int x, int y) {
     /* inline and without bounds checks of each neighbour: it is run for
      * every tile of the map each time the field is made again */
     if ((unsigned)x >= WORLD_W || (unsigned)y >= WORLD_H) return -1;
@@ -85,13 +85,18 @@ static int tile_cost(World *w, int x, int y) {
     if (t->block == BLOCK_ROCK || floor_defs[t->floor].deep) return -1;
     int cost = 1;
     if (floor_defs[t->floor].liquid) cost += 2;   /* Pathfinder: wet floors cost more */
-    if (t->block != BLOCK_AIR && world_solid(w, x, y)) {
+    if (t->block != BLOCK_AIR &&
+        (block_is_door(t->block) ? world_solid(w, x, y) : block_defs[t->block].solid)) {
         /* Pathfinder.costGround: a solid derelict building is in the way
          * (no one shoots it down) */
         if (t->flags & TILE_DERELICT) return -1;
-        int ox, oy;
-        world_origin(w, x, y, &ox, &oy);
-        cost += 1 + w->tiles[oy * WORLD_W + ox].health / 20;
+        const Tile *o = t;
+        if (t->part) {
+            int ox, oy;
+            world_origin(w, x, y, &ox, &oy);
+            o = &w->tiles[oy * WORLD_W + ox];
+        }
+        cost += 1 + o->health / 20;
     }
     /* nearSolid: the map's edge or a rock next to it */
     if (x == 0 || y == 0 || x == WORLD_W - 1 || y == WORLD_H - 1 || t[1].block == BLOCK_ROCK ||
@@ -182,7 +187,7 @@ static void q_push(int n, uint32_t d) {
  * every half second while something was being built, so the game stalled.
  * Pathfinder does the same on its own thread; units follow the old field
  * until the new one is ready. */
-enum { FLOW_IDLE, FLOW_COSTS, FLOW_SEARCH };
+enum { FLOW_IDLE, FLOW_COSTS, FLOW_SEARCH, FLOW_COPY };
 static struct {
     int phase;
     uint16_t *out;
@@ -215,7 +220,7 @@ static inline int is_core(int block) {
     return block == BLOCK_CORE || block == BLOCK_CORE_FOUNDATION || block == BLOCK_CORE_NUCLEUS;
 }
 
-static int job_run(World *w, int budget) {
+static MDSI_HOT int job_run(World *w, int budget) {
     if (job.phase == FLOW_COSTS) {
         int to_spawn = job.to_spawn, spawn = w->spawn_y * WORLD_W + w->spawn_x;
         int end = job.i + budget < NTILES ? job.i + budget : NTILES;
@@ -227,6 +232,9 @@ static int job_run(World *w, int budget) {
             if (++x == WORLD_W) { x = 0; y++; }
             cost[i] = (int8_t)(c >= BUCKETS ? BUCKETS - 1 : c);
             if (to_spawn ? i == spawn : is_core(w->tiles[i].block)) {
+                /* a start; to the core, never walked into again (no need
+                 * to look at the tiles in the search) */
+                if (!to_spawn) cost[i] = -1;
                 dist[i] = 0;
                 q_push(i, 0);
                 queued[i] = 1;
@@ -240,7 +248,6 @@ static int job_run(World *w, int budget) {
         if (end < NTILES) return 0;
         job.phase = FLOW_SEARCH;
     }
-    int to_spawn = job.to_spawn;
     while (job.pending > 0) {
         int b = (int)(job.d % BUCKETS);
         if (bucket_head[b] < 0) { job.d++; continue; }
@@ -256,7 +263,7 @@ static int job_run(World *w, int budget) {
             int nx = x + dir_dx[k], ny = y + dir_dy[k];
             if (nx < 0 || ny < 0 || nx >= WORLD_W || ny >= WORLD_H) continue;
             int m = ny * WORLD_W + nx;
-            if (cost[m] < 0 || (!to_spawn && is_core(w->tiles[m].block))) continue;
+            if (cost[m] < 0) continue;
             uint32_t nd = job.d + (uint32_t)cost[m];
             if (nd < dist[m]) {
                 if (queued[m]) q_remove(m);
@@ -267,8 +274,14 @@ static int job_run(World *w, int budget) {
             }
         }
     }
-    for (int i = 0; i < NTILES; i++)
+    /* the result, also a part at a time (all of it at once was a spike) */
+    if (job.phase == FLOW_SEARCH) { job.phase = FLOW_COPY; job.i = 0; }
+    int chunk = budget <= 0 ? 8 : budget >= NTILES / 8 ? NTILES : 8 * budget;
+    int end = job.i + chunk < NTILES ? job.i + chunk : NTILES;
+    for (int i = job.i; i < end; i++)
         job.out[i] = dist[i] >= FLOW_IMPASSABLE ? FLOW_IMPASSABLE : (uint16_t)dist[i];
+    job.i = end;
+    if (end < NTILES) return 0;
     job.phase = FLOW_IDLE;
     return 1;
 }
@@ -2106,8 +2119,9 @@ static int per_shot(const TurretDef *def) { return def->ammo_per_shot ? def->amm
 /* the ammo a turret shoots now: the first kind it has enough of, by
  * preference (index in def->ammo, or -1) */
 static int peek_ammo(const TurretDef *def, const Tile *t) {
+    int n = per_shot(def);
     for (int i = 0; i < TURRET_AMMO_KINDS; i++)
-        if (def->ammo[i].item && ammo_count(t, def->ammo[i].slot) >= per_shot(def)) return i;
+        if (def->ammo[i].item && ammo_count(t, def->ammo[i].slot) >= n) return i;
     return -1;
 }
 
@@ -2410,7 +2424,7 @@ static void point_update(World *w, Tile *t, const TurretDef *def, int x, int y, 
  * range, searched again every 20 ticks: the closest enemy it can shoot at,
  * or with unitSort strongest the one with the most health (UnitSorts:
  * -maxHealth + dst2 / 6400) */
-static Unit *turret_target(World *w, Tile *t, const TurretDef *def, int32_t cx, int32_t cy, int32_t range) {
+static MDSI_HOT Unit *turret_target(World *w, Tile *t, const TurretDef *def, int32_t cx, int32_t cy, int32_t range) {
     Unit *target = t->aux && t->aux <= MAX_UNITS ? &w->units[t->aux - 1] : 0;
     if (target && (!target->alive || target->team == TEAM_SHARDED || !can_target(def, target) ||
                    dist2(cx, cy, target->x, target->y) > range * range)) {
@@ -2494,15 +2508,9 @@ static void continuous_update(World *w, Tile *t, const TurretDef *def, int x, in
     world_emit(EV_SHOOT, cx, cy, UNIT_TYPE_COUNT, t->block);
 }
 
-void turret_update(World *w, Tile *t, int x, int y) {
+MDSI_HOT void turret_update(World *w, Tile *t, int x, int y) {
     const TurretDef *def = turret_def(t->block);
-    int32_t half = block_defs[t->block].size * HALF_TILE;
-    int32_t cx = x * SUB_PER_TILE + half, cy = y * SUB_PER_TILE + half;
-    if (def->kind == TURRET_TRACTOR) { tractor_update(w, t, def, x, y, cx, cy); return; }
-    if (def->kind == TURRET_POINT) { point_update(w, t, def, x, y, cx, cy); return; }
-    if (def->kind == TURRET_CONTINUOUS) { continuous_update(w, t, def, x, y, cx, cy); return; }
-
-    int power = def->power != 0;
+    /* the ammo first: an empty turret does nothing (no need for the rest) */
     int ai = -1;
     TurretAmmo liquid_ammo = { 0, 0, 0 };
     const TurretAmmo *ammo = 0;
@@ -2516,6 +2524,13 @@ void turret_update(World *w, Tile *t, int x, int y) {
         if (ai < 0) { t->slot_time[3] = 0; return; }
         ammo = &def->ammo[ai];
     }
+    int32_t half = block_defs[t->block].size * HALF_TILE;
+    int32_t cx = x * SUB_PER_TILE + half, cy = y * SUB_PER_TILE + half;
+    if (def->kind == TURRET_TRACTOR) { tractor_update(w, t, def, x, y, cx, cy); return; }
+    if (def->kind == TURRET_POINT) { point_update(w, t, def, x, y, cx, cy); return; }
+    if (def->kind == TURRET_CONTINUOUS) { continuous_update(w, t, def, x, y, cx, cy); return; }
+
+    int power = def->power != 0;
     int lead_speed = 0;
     int32_t range = def->range;
     if (ammo && (def->kind == TURRET_ITEM || def->kind == TURRET_LIQUID)) {
@@ -2529,10 +2544,10 @@ void turret_update(World *w, Tile *t, int x, int y) {
      * their power allows, and they only use it while busy) */
     int full = def->reload * 100;
     int eff = 100;
-    if (power) {
-        if (!target && t->timer >= full && !t->slot_time[3]) return;
-        eff = world_power_use(w, x, y, def->power);
-    }
+    /* loaded and nothing to shoot: nothing changes (most of a big base's
+     * turrets, most of the time) */
+    if (!target && t->timer >= full && !t->slot_time[3]) return;
+    if (power) eff = world_power_use(w, x, y, def->power);
     int step = ammo_reload(def, ammo) * eff / 100 * world_boost(w, x, y) / 100;
     if (def->coolant && t->timer < full && t->liquid && liquid_defs[t->liquid].coolant) {
         /* Turret.updateCooling(): coolant per tick speeds the reload up by
