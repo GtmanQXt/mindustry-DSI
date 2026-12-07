@@ -2703,25 +2703,28 @@ static void planet_vblank(void) {
 
 /* turns the planet toward the chosen sector (L/R turn it by hand, X/Y
  * zoom) and draws it when it moved, and every few frames for the sun, the
- * clouds and the pulses */
-static void planet_update(u32 held, u32 down) {
-    planet_time++;
+ * clouds and the pulses. `frames`: the vblanks since the last call, so the
+ * planet turns at the same speed when a frame takes longer to draw. */
+static void planet_update(u32 held, u32 down, int frames) {
+    uint32_t before = planet_time;
+    planet_time += (uint32_t)frames;
     if (held & (KEY_L | KEY_R)) {
         int d = (held & KEY_L ? -48 : 48) * planet_zoom_radius[PLANET_ZOOM_DEFAULT] / planet_zoom_radius[planet_zoom];
-        planet_turn = (planet_turn + d) & (PLANET_TURN - 1);
+        planet_turn = (planet_turn + d * frames) & (PLANET_TURN - 1);
         planet_turn_to = planet_turn;
         planet_dirty = 1;
     }
     if ((down & KEY_X) && planet_zoom < PLANET_ZOOMS - 1) { planet_zoom++; planet_dirty = 1; }
     if ((down & KEY_Y) && planet_zoom > 0) { planet_zoom--; planet_dirty = 1; }
-    int dt = ((planet_turn_to - planet_turn + PLANET_TURN / 2) & (PLANET_TURN - 1)) - PLANET_TURN / 2;
-    int dl = planet_tilt_to - planet_tilt;
-    if (dt || dl) {
+    for (int f = 0; f < frames; f++) {
+        int dt = ((planet_turn_to - planet_turn + PLANET_TURN / 2) & (PLANET_TURN - 1)) - PLANET_TURN / 2;
+        int dl = planet_tilt_to - planet_tilt;
+        if (!dt && !dl) break;
         planet_turn = (planet_turn + (dt / 6 ? dt / 6 : dt)) & (PLANET_TURN - 1);
         planet_tilt += dl / 6 ? dl / 6 : dl;
         planet_dirty = 1;
     }
-    if (planet_time % 4 == 0) planet_dirty = 1;
+    if (planet_time / 4 != before / 4) planet_dirty = 1;
     if (!planet_dirty || planet_pending || !planet_fb) return;
     PlanetView v;
     planet_view(&v);
@@ -3409,12 +3412,19 @@ int main(int argc, char *argv[]) {
     update_camera();
     loading_end();
     timerElapsed(2);   /* the frames from here on */
-    u32 fps_ticks = 0, fps_frames = 0;
+    u32 fps_ticks = 0, fps_frames = 0, frame_acc = 0;
     fade_in = 16;   /* the title comes out of the dark */
 
     while (pmMainLoop()) {
         swiWaitForVBlank();
         heartbeat++;
+        /* the vblanks this loop took (1 unless a frame ran long) */
+        u32 dt = timerElapsed(2);
+        fps_ticks += dt;
+        frame_acc += dt * 60;
+        int frames = (int)(frame_acc / (BUS_CLOCK >> 10));
+        frame_acc -= (u32)frames * (BUS_CLOCK >> 10);
+        if (frames > 4) { frames = 4; frame_acc = 0; }   /* after a load: no catching up */
         fx_frame();
         apply_screens();
         /* VRAM/OAM writes right after vblank to avoid tearing */
@@ -3437,7 +3447,7 @@ int main(int argc, char *argv[]) {
         if (!tech_open) update_minimap();
 
         if (!handle_input()) break;
-        if (app_state == ST_SECTORS) planet_update(keysHeld(), keysDown());
+        if (app_state == ST_SECTORS) planet_update(keysHeld(), keysDown(), frames);
         if (app_state == ST_GAME && !paused && !sim_paused && !tech_open && !logic_view.open && !info_open) {
             /* the ship follows the cursor and mines the ore under it; with
              * the game on the touch screen it goes where the stylus sends it */
@@ -3481,7 +3491,6 @@ int main(int argc, char *argv[]) {
         }
 
         fps_frames++;
-        fps_ticks += timerElapsed(2);
         if (fps_ticks >= (BUS_CLOCK >> 10)) {
             fps = (int)fps_frames;
             fps_frames = 0;

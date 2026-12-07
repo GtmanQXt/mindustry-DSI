@@ -412,6 +412,10 @@ Lo que ya funciona:
       original. El planeta gira hasta poner en el centro el sector elegido, y L/R lo giran a mano.
     - `tools/convert_planet.py` lo genera a partir del código del original, con una paleta propia de
       256 colores. La DS lo dibuja por software, porque no hay sitio para mallas 3D ni sombreadores.
+      Para que vaya fluido, solo recorre las filas y columnas que ocupa la esfera (el fondo de
+      estrellas se copia tal cual). La geometría se calcula para media esfera y se refleja en la otra
+      mitad. Los bordes del sector elegido solo se buscan cerca de él. El giro va a la misma velocidad
+      aunque un frame tarde más en dibujarse.
 - **Opciones** (se guardan en `mindustry-dsi.cfg` en la tarjeta): volumen de los efectos y de la música, autoguardado,
   jugar con el juego en la pantalla táctil (activado de serie; también con un botón del HUD), mostrar los FPS y la
   velocidad del cursor. Se abren desde el inicio o la pausa.

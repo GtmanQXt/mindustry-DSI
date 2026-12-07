@@ -58,9 +58,11 @@ static int cached_tilt = -1, cached_zoom = -1, back_radius = -1;
 static const int cloud_height[2] = { 1130, 1160 };   /* 1 + radius, x1000 */
 #define CLOUD_N (CLOUD_SIDE * CLOUD_SIDE)
 static int cloud_r[2];
+static int16_t cloud_nx[2][CLOUD_SIDE / 2], cloud_ny[2][CLOUD_SIDE];   /* the shells' normals, x127 */
 
 /* per frame */
 static uint8_t hex_idx[PLANET_HEXES];
+static int sel_x0, sel_x1, sel_y0, sel_y1;   /* the chosen sector's box on the screen */
 /* the sector under each pixel (zoom > 0), or the clouds' shells (zoom 0):
  * never needed together, so they share the memory */
 typedef union {
@@ -249,39 +251,67 @@ static void back_table(int r) {
     back_radius = r;
 }
 
+/* each row's span of the sphere (for one zoom): x0 <= x < x1, empty if x0 = x1 */
+static uint16_t span_x0[H], span_x1[H];
+
+/* The geometry is symmetric about the middle column (x and W - 1 - x, or
+ * the clouds' x and CLOUD_SIDE - 1 - x, have opposite nx): the right half
+ * is worked out and the left half mirrored, longitude -lon. */
 static void tilt_table(int tilt, int zoom) {
     int r = planet_zoom_radius[zoom], s = sin8192(tilt), c = cos8192(tilt);
     if (back_radius != r) back_table(r);
-    for (int i = 0; i < W * H; i++) geo_lon[i] = OFF;
-    for (int y = CY - r - 1; y <= CY + r; y++) {
-        if (y < 0 || y >= H) continue;
-        for (int x = CX - r - 1; x <= CX + r; x++) {
-            if (x < 0 || x >= W) continue;
-            int dx = 2 * (x - CX) + 1, dy = 2 * (y - CY) + 1;
-            if (dx * dx + dy * dy >= 4 * r * r) continue;
-            int nx = dx * 4096 / (2 * r), ny = -dy * 4096 / (2 * r);
-            int nz = (int)isqrt((uint32_t)(4096 * 4096 - nx * nx - ny * ny));
-            int i = y * W + x;
-            locate(nx, ny, nz, s, c, &geo_lon[i], &geo_row[i]);
-            if (nz < 1200) geo_row[i] |= RIM;
+    if (zoom != cached_zoom && zoom > 0)
+        for (int i = 0; i < W * H; i++) sec_of[i] = NO_SECTOR;   /* off the sphere: never written again */
+    static int16_t nx_of[W / 2];
+    for (int x = CX; x < W; x++) nx_of[x - CX] = (int16_t)((2 * (x - CX) + 1) * 4096 / (2 * r));
+    for (int y = 0; y < H; y++) {
+        uint16_t *lon = geo_lon + y * W;
+        uint8_t *row = geo_row + y * W;
+        int dy = 2 * (y - CY) + 1, x1 = CX;
+        if (dy * dy < 4 * r * r) {
+            int ny = -dy * 4096 / (2 * r);
+            for (int x = CX; x < W; x++) {
+                int dx = 2 * (x - CX) + 1;
+                if (dx * dx + dy * dy >= 4 * r * r) break;
+                int nx = nx_of[x - CX];
+                int nz = (int)isqrt((uint32_t)(4096 * 4096 - nx * nx - ny * ny));
+                locate(nx, ny, nz, s, c, &lon[x], &row[x]);
+                if (nz < 1200) row[x] |= RIM;
+                lon[W - 1 - x] = (uint16_t)(-lon[x] & 8191);
+                row[W - 1 - x] = row[x];
+                x1 = x + 1;
+            }
         }
+        span_x0[y] = (uint16_t)(W - x1);
+        span_x1[y] = (uint16_t)x1;
+        for (int x = 0; x < W - x1; x++) lon[x] = lon[W - 1 - x] = OFF;
     }
     /* the clouds' shells, seen from the front */
     if (zoom == 0)
         for (int l = 0; l < 2; l++) {
-            int cr = r * cloud_height[l] / 1000;
+            int cr = r * cloud_height[l] / 1000, half = CLOUD_SIDE / 2;
             cloud_r[l] = cr;
-            for (int y = 0; y < CLOUD_SIDE; y++)
-                for (int x = 0; x < CLOUD_SIDE; x++) {
-                    int j = y * CLOUD_SIDE + x;
-                    int dx = 2 * (x - CLOUD_SIDE / 2) + 1, dy = 2 * (y - CLOUD_SIDE / 2) + 1;
-                    share.cloud.lon[l][j] = OFF;
-                    if (dx * dx + dy * dy >= 4 * cr * cr) continue;
-                    int nx = dx * 4096 / (2 * cr), ny = -dy * 4096 / (2 * cr);
+            for (int x = half; x < CLOUD_SIDE; x++)
+                cloud_nx[l][x - half] = (int16_t)((2 * (x - half) + 1) * 127 / (2 * cr));
+            for (int y = 0; y < CLOUD_SIDE; y++) {
+                int dy = 2 * (y - half) + 1, ny = -dy * 4096 / (2 * cr);
+                cloud_ny[l][y] = (int16_t)(-dy * 127 / (2 * cr));
+                for (int x = half; x < CLOUD_SIDE; x++) {
+                    int j = y * CLOUD_SIDE + x, m = y * CLOUD_SIDE + CLOUD_SIDE - 1 - x;
+                    int dx = 2 * (x - half) + 1;
+                    if (dx * dx + dy * dy >= 4 * cr * cr) {
+                        for (; x < CLOUD_SIDE; x++)
+                            share.cloud.lon[l][y * CLOUD_SIDE + x] = share.cloud.lon[l][y * CLOUD_SIDE + CLOUD_SIDE - 1 - x] = OFF;
+                        break;
+                    }
+                    int nx = dx * 4096 / (2 * cr);
                     int nz = (int)isqrt((uint32_t)(4096 * 4096 - nx * nx - ny * ny));
                     locate(nx, ny, nz, s, c, &share.cloud.lon[l][j], &share.cloud.row[l][j]);
-                    share.cloud.nz[l][j] = (uint8_t)(nz * 127 / 4096);
+                    share.cloud.nz[l][j] = share.cloud.nz[l][m] = (uint8_t)(nz * 127 / 4096);
+                    share.cloud.lon[l][m] = (uint16_t)(-share.cloud.lon[l][j] & 8191);
+                    share.cloud.row[l][m] = share.cloud.row[l][j];
                 }
+            }
         }
     cached_tilt = tilt;
     cached_zoom = zoom;
@@ -381,7 +411,7 @@ static void draw_overlays(uint8_t *fb, const PlanetView *v) {
     if (k_ring < 1) k_ring = 1;
     if (k_sel < 2) k_sel = 2;
     if (kb < 1) kb = 1;
-    int border = TINT_BORDER + (absin(v->time, 5) * (STEPS - 1) + 128) / 256;
+    int border_tint = TINT_BORDER + (absin(v->time, 5) * (STEPS - 1) + 128) / 256;
     int open_step = (absin(v->time, 10) * (STEPS - 1) + 128) / 256;
     /* what each sector looks like (renderSectors): 0 plain, 1 shadow, or a ring colour + 2 */
     static int look[PLANET_GRID_SECTORS];
@@ -394,43 +424,54 @@ static void draw_overlays(uint8_t *fb, const PlanetView *v) {
         else look[s] = planet_sector_flags[s] & 1 ? ring_enemy + 2 : 0;
     }
     /* the grid shows around the cursor (planetgrid.frag: alpha 1 - distance),
-     * here the chosen sector */
+     * here the chosen sector: step STEPS - 1 - k while k^2 <= d^2 STEPS^2 / far^2 */
     int mx = CX, my = CY, depth, far2 = r * 117 / 100;
     if (v->selected >= 0) project(v, v->selected, &mx, &my, &depth);
     far2 *= far2;
-    for (int y = 0; y < H; y++)
-        for (int x = 0; x < W; x++) {
+    int grid_k2[STEPS + 1];
+    for (int k = 0; k <= STEPS; k++) grid_k2[k] = k * k * far2;
+    /* drawBorders only near the chosen sector (its box, found as it was drawn) */
+    int bx0 = sel_x0 - kb, bx1 = sel_x1 + kb, by0 = sel_y0 - kb, by1 = sel_y1 + kb;
+    for (int y = 0; y < H; y++) {
+        int near_y = sel >= 0 && y >= by0 && y <= by1;
+        for (int x = span_x0[y]; x < span_x1[y]; x++) {
             int i = y * W + x, s = sec_of[i];
             if (s == NO_SECTOR) continue;
             int c = fb[i], l = look[s];
+            int border = l <= 1 && near_y && x >= bx0 && x <= bx1 &&
+                         ((x >= kb && sec_of[i - kb] == sel) || (x + kb < W && sec_of[i + kb] == sel) ||
+                          (y >= kb && sec_of[i - kb * W] == sel) || (y + kb < H && sec_of[i + kb * W] == sel));
             if (l == 1) {
                 c = tint_lut[TINT_SHADOW][c];
                 /* drawBorders: the chosen sector's walls, just outside it */
-                if (sel >= 0 &&
-                    ((x >= kb && sec_of[i - kb] == sel) || (x + kb < W && sec_of[i + kb] == sel) ||
-                     (y >= kb && sec_of[i - kb * W] == sel) || (y + kb < H && sec_of[i + kb * W] == sel)))
-                    c = tint_lut[border][c];
+                if (border) c = tint_lut[border_tint][c];
             } else if (l > 1) {
                 /* drawSelection: a ring just inside the sector's edge */
                 int k = s == sel ? k_sel : k_ring;
                 if ((x >= k && differs(i, -k, s)) || (x + k < W && differs(i, k, s)) ||
                     (y >= k && differs(i, -k * W, s)) || (y + k < H && differs(i, k * W, s)))
                     c = l - 2;
-            } else if (sel >= 0 &&
-                       ((x >= kb && sec_of[i - kb] == sel) || (x + kb < W && sec_of[i + kb] == sel) ||
-                        (y >= kb && sec_of[i - kb * W] == sel) || (y + kb < H && sec_of[i + kb * W] == sel))) {
-                c = tint_lut[border][c];
+            } else if (border) {
+                c = tint_lut[border_tint][c];
             }
             if ((x > 0 && differs(i, -1, s)) || (y > 0 && differs(i, -W, s))) {
                 int dx = x - mx, dy = y - my, d2 = dx * dx + dy * dy;
-                /* 1 - distance, in STEPS */
                 if (d2 < far2) {
-                    int step = STEPS - 1 - (int)isqrt((uint32_t)(d2 * STEPS * STEPS / far2));
-                    if (step >= 0) c = tint_lut[TINT_GRID + step][c];
+                    int e = d2 * STEPS * STEPS, k = 0;
+                    while (k < STEPS && grid_k2[k + 1] <= e) k++;
+                    if (k < STEPS) c = tint_lut[TINT_GRID + STEPS - 1 - k][c];
                 }
             }
             fb[i] = (uint8_t)c;
         }
+    }
+}
+
+/* a cloud's light level from n.L (x127 x4096), as (ambient + diffuse) / 1.25 */
+static int cloud_level(int d) {
+    d /= 127;
+    int level = (41 + (d + 4096) / 2 * 99 / 100) * (LEVELS - 1) / 4096;
+    return level > LEVELS - 1 ? LEVELS - 1 : level < 0 ? 0 : level;
 }
 
 static void draw_clouds(uint8_t *fb, const PlanetView *v) {
@@ -448,6 +489,7 @@ static void draw_clouds(uint8_t *fb, const PlanetView *v) {
         for (int y = lo; y <= hi; y++) {
             int sy = CY + y - CLOUD_SIDE / 2;
             if (sy < 0 || sy >= H) continue;
+            int ny = cloud_ny[l][y];
             for (int x = lo; x <= hi; x++) {
                 int sx = CX + x - CLOUD_SIDE / 2, j = y * CLOUD_SIDE + x;
                 int lon = share.cloud.lon[l][j];
@@ -455,11 +497,10 @@ static void draw_clouds(uint8_t *fb, const PlanetView *v) {
                 uint32_t t = planet_tex[share.cloud.row[l][j]][((lon + v->turn + rot) >> 4) & (PLANET_TEX_W - 1)];
                 if (!(t >> (22 + l) & 1)) continue;
                 /* the shell's normal: x and y from where it is, z kept */
-                int nx = (2 * (x - CLOUD_SIDE / 2) + 1) * 127 / (2 * cr), ny = -(2 * (y - CLOUD_SIDE / 2) + 1) * 127 / (2 * cr);
-                int d = (nx * L[0] + ny * L[1] + share.cloud.nz[l][j] * L[2]) / 127;
-                int level = (41 + (d + 4096) / 2 * 99 / 100) * (LEVELS - 1) / 4096;
+                int nx = x >= CLOUD_SIDE / 2 ? cloud_nx[l][x - CLOUD_SIDE / 2] : -cloud_nx[l][CLOUD_SIDE / 2 - 1 - x];
+                int d = nx * L[0] + ny * L[1] + share.cloud.nz[l][j] * L[2];   /* x127 x4096 */
                 int i = sy * W + sx;
-                fb[i] = cloud_lut[l][level > LEVELS - 1 ? LEVELS - 1 : level < 0 ? 0 : level][fb[i]];
+                fb[i] = cloud_lut[l][cloud_level(d)][fb[i]];
             }
         }
     }
@@ -470,18 +511,39 @@ void planet_render(uint8_t *fb, const PlanetView *v) {
     if (tilt != cached_tilt || v->zoom != cached_zoom) tilt_table(tilt, v->zoom);
     light_hexes(v);
     int ui = v->zoom > 0;
-    for (int i = 0; i < W * H; i++) {
-        int lon = geo_lon[i];
-        if (lon == OFF) {
-            fb[i] = back[i];
-            if (ui) sec_of[i] = NO_SECTOR;
+    /* the turn: an offset in the texture's columns (16 longitude units each) */
+    int turn = v->turn;
+    int sel = ui && v->selected >= 0 ? planet_sectors[v->selected].sector : -1;
+    sel_x0 = sel_y0 = W;
+    sel_x1 = sel_y1 = -1;
+    for (int y = 0; y < H; y++) {
+        int x0 = span_x0[y], x1 = span_x1[y], i0 = y * W;
+        if (x0 >= x1) {
+            memcpy(fb + i0, back + i0, W);
             continue;
         }
-        int row = geo_row[i];
-        uint32_t t = planet_tex[row & 127][((lon + v->turn) >> 4) & (PLANET_TEX_W - 1)];
-        if (ui) sec_of[i] = (uint16_t)((t >> 13) & 511);
-        int c = hex_idx[t & 8191];
-        fb[i] = row & RIM ? tint_lut[TINT_RIM][c] : (uint8_t)c;
+        memcpy(fb + i0, back + i0, x0);
+        memcpy(fb + i0 + x1, back + i0 + x1, W - x1);
+        const uint16_t *lon = geo_lon + i0;
+        const uint8_t *row = geo_row + i0;
+        uint8_t *out = fb + i0;
+        uint16_t *sec = ui ? sec_of + i0 : NULL;
+        for (int x = x0; x < x1; x++) {
+            int g = row[x];
+            uint32_t t = planet_tex[g & 127][((lon[x] + turn) >> 4) & (PLANET_TEX_W - 1)];
+            if (sec) {
+                int k = (t >> 13) & 511;
+                sec[x] = (uint16_t)k;
+                if (k == sel) {
+                    if (x < sel_x0) sel_x0 = x;
+                    if (x > sel_x1) sel_x1 = x;
+                    if (y < sel_y0) sel_y0 = y;
+                    sel_y1 = y;
+                }
+            }
+            int c = hex_idx[t & 8191];
+            out[x] = g & RIM ? tint_lut[TINT_RIM][c] : (uint8_t)c;
+        }
     }
     /* PlanetDialog: up close the sectors, from afar the clouds (uiAlpha) */
     if (v->zoom > 0) draw_overlays(fb, v);
