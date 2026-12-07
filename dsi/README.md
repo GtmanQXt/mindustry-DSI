@@ -425,11 +425,9 @@ Lo que ya funciona:
   si apuntan al aire o a tierra, refrigerante y cada munición con su daño, daño en área, multiplicador…
   Se desplaza arrastrando o con la cruceta; mientras está abierta el juego espera.
 - **Descripciones** (las `*.description` del original en español, sin tildes porque la fuente solo tiene
-  ASCII; `tools/convert_descriptions.py`): al tocar el recuadro del bloque elegido para
-  construir, su descripción sale 5 segundos en un recuadro arriba de la **pantalla de arriba**, con el
-  nombre en amarillo (ya no sale sola al elegir el bloque: tapaba el mapa). En la rama de tecnología se ve la del nodo elegido
-  (bloques, materiales y líquidos). Con el juego en la pantalla táctil, el recuadro sale sobre el HUD,
-  que es entonces el de arriba.
+  ASCII; `tools/convert_descriptions.py`): salen en la **información** del bloque (el botón «i» o tocar el
+  recuadro del bloque elegido), no solas al elegir un bloque ni un nodo de la rama de tecnología (tapaban
+  el mapa, y el original solo las muestra en su ventana de información).
 - **Juego en la pantalla táctil** (de serie; se cambia con el botón del HUD o la opción): el juego baja a la pantalla táctil y el HUD
   sube. El lápiz **solo mueve la nave**: va adonde se toca o se arrastra, y mina el mineral que haya ahí.
   La cruceta mueve el cursor de construcción y A/B ponen o quitan bloques, como siempre. Encima del

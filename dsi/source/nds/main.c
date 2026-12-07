@@ -69,8 +69,6 @@ static u16 *map_floor, *map_block, *map_ui;
 #define UI_DESC0       (UI_TILE0 + (GFX_HUD + HUD_ICONS - GFX_STRIP) * 4)
 #define UI_BLANK       ((u16)(UI_DESC0 + DESC_TILES))   /* clear: the world shows through */
 _Static_assert(UI_BLANK + 1 <= 1024, "the top screen's interface tiles do not fit");
-#define DESC_SHOW_FRAMES 300   /* a chosen block's description: 5 s */
-static uint32_t desc_until;    /* frame until which it shows */
 
 /* Bottom screen (sub engine): BG0 = text console (4bpp), BG1 = panel,
  * icons and minimap (8bpp, with the sprites' palette as an extended
@@ -784,20 +782,12 @@ static void draw_map(void) {
 
 
 /* The description over the top of the top screen (the original's
- * `*.description`): the tech tree's chosen node, or for a few seconds the
- * block chosen to build once its panel is touched (not when it is chosen:
- * it covered the map each time). With the game on the touch screen the
- * HUD is on top, so the box goes over the HUD (draw_sub_description). */
-static int desc_content(void) {
-    static int last_selected = -1;
-    if (selected != last_selected) {
-        last_selected = selected;
-        desc_until = 0;   /* another block: the box goes */
-    }
-    if (app_state != ST_GAME || paused || logic_view.open || info_open) return -1;
-    if (tech_open) return tech_sel >= 0 ? (int)tech_view.nodes[tech_sel].content : -1;
-    return frame < desc_until ? (int)build_menu[selected] : -1;
-}
+ * `*.description`): no longer shown by itself, neither on choosing a block
+ * nor a node of the tech tree (it covered the map, and the original shows
+ * it only in its information dialog): it is in the block's information
+ * (the "i" button, or touching the chosen block's panel). The box is kept
+ * for that use: -1 is "nothing". */
+static int desc_content(void) { return -1; }
 
 static int desc_shown = -1;   /* content in the box, -1 none; -2 draw it again */
 
@@ -3137,7 +3127,9 @@ static void handle_touch(u32 down, u32 held) {
         return;
     }
     if (row >= HUD_INFO_ROW && row < HUD_INFO_ROW + HUD_INFO_H && col >= HUD_PANEL_COL) {
-        desc_until = frame + DESC_SHOW_FRAMES;   /* the chosen block's description again */
+        /* the chosen block's information, with its description */
+        fx_ui_sound(FX_SOUND_BUTTON);
+        open_info(build_menu[selected]);
         return;
     }
     if (row >= HUD_SKIP_ROW && row < HUD_SKIP_ROW + 2 && col >= HUD_SKIP_COL && col < HUD_SKIP_COL + 2) {
