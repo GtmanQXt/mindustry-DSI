@@ -33,6 +33,7 @@
 #include "logicview.h"
 #include "infoview.h"
 #include "music.h"
+#include "loadview.h"
 
 #define SCREEN_W 256
 #define SCREEN_H 192
@@ -626,6 +627,8 @@ static int display_gfx(int tx, int ty, int g) {
 static u32 edge_key[EDGE_TILES], edge_stamp[EDGE_TILES];
 static u8 edge_hash[256];   /* key hash -> slot + 1, a hint */
 
+static int edge_slot_used;   /* the slot edge_tile gave last */
+
 static int edge_tile(u32 key) {
     int h = (int)((key * 2654435761u) >> 24), s = edge_hash[h] - 1;
     if (s < 0 || edge_key[s] != key) {
@@ -645,10 +648,25 @@ static int edge_tile(u32 key) {
         edge_hash[h] = (u8)(s + 1);
     }
     edge_stamp[s] = frame + 1;
+    edge_slot_used = s;
     return s < EDGE_LOW ? EDGE_LOW0 + s : 512 + GFX_FLOOR_SET * 4 + s - EDGE_LOW;
 }
 
+/* The floor layer only changes when the view moves to other tiles, the
+ * terrain or a building changes (the blocks' shadows on the floor) or the
+ * light does: otherwise draw_map keeps it and only stamps the edge tiles
+ * it uses, so they are not given to others. Making it again every frame
+ * (four edge keys per tile, each looked up) was much of the DS's frame. */
+static struct {
+    int valid, tx0, ty0;
+    u32 gen;
+    uint8_t light[VIEW_TH * VIEW_TW];
+    u16 edges[VIEW_TH * VIEW_TW * 4];   /* edge tiles in use */
+    int edge_count;
+} floor_kept;
+
 static void edges_forget(void) {
+    floor_kept.valid = 0;
     memset(edge_key, 0, sizeof(edge_key));
     memset(edge_stamp, 0, sizeof(edge_stamp));
     memset(edge_hash, 0, sizeof(edge_hash));
@@ -659,6 +677,8 @@ static void put_floor(int tx, int ty, int gfx) {
     for (int k = 0; k < 4; k++) {
         u32 key = gfx_floor_edge(&world, tx, ty, gfx, k);
         int idx = key ? edge_tile(key) : -1;
+        if (idx >= 0 && floor_kept.edge_count < VIEW_TH * VIEW_TW * 4)
+            floor_kept.edges[floor_kept.edge_count++] = (u16)edge_slot_used;
         map_floor[map_index(hx + (k & 1), hy + (k >> 1))] =
             idx >= 0 ? (u16)(idx | (gfx & 0xf000)) : gfx_main_entry(gfx, k);
     }
@@ -720,11 +740,32 @@ static void draw_map(void) {
     gfx_set_preview(show ? sel : 0, cur_x, cur_y, rotation,
                     show && world_can_plan(&world, sel, cur_x, cur_y) == BUILD_OK && world_unlocked(&world, sel));
     gfx_plan_map(&world, tx0, ty0, VIEW_TW, VIEW_TH, plans);
-    gfx_light_levels(&world, tx0, ty0, VIEW_TW, VIEW_TH, light);
+    /* the light changes slowly (the day) or with the units: 15 times a
+     * second is enough, and new tiles in view get theirs at once */
+    static int light_tx0 = -1, light_ty0 = -1;
+    if (tx0 != light_tx0 || ty0 != light_ty0 || frame % 4 == 0) {
+        gfx_light_levels(&world, tx0, ty0, VIEW_TW, VIEW_TH, light);
+        light_tx0 = tx0;
+        light_ty0 = ty0;
+    }
+    u32 gen = world_blocks_gen();
+    if (floor_kept.valid && floor_kept.tx0 == tx0 && floor_kept.ty0 == ty0 && floor_kept.gen == gen &&
+        !memcmp(floor_kept.light, light, sizeof(light))) {
+        for (int k = 0; k < floor_kept.edge_count; k++) edge_stamp[floor_kept.edges[k]] = frame + 1;
+    } else {
+        floor_kept.edge_count = 0;
+        for (int ty = ty0; ty < ty0 + VIEW_TH; ty++)
+            for (int tx = tx0; tx < tx0 + VIEW_TW; tx++)
+                put_floor(tx, ty, gfx_shade(gfx_floor_at(&world, tx, ty), light[(ty - ty0) * VIEW_TW + tx - tx0]));
+        floor_kept.valid = 1;
+        floor_kept.tx0 = tx0;
+        floor_kept.ty0 = ty0;
+        floor_kept.gen = gen;
+        memcpy(floor_kept.light, light, sizeof(light));
+    }
     for (int ty = ty0; ty < ty0 + VIEW_TH; ty++)
         for (int tx = tx0; tx < tx0 + VIEW_TW; tx++) {
             int i = (ty - ty0) * VIEW_TW + tx - tx0;
-            put_floor(tx, ty, gfx_shade(gfx_floor_at(&world, tx, ty), light[i]));
             int g = gfx_shade(gfx_block_planned(&world, tx, ty, plans[i] - 1), light[i]);
             u32 wall = GFX_ID(g) >= GFX_ROCK && GFX_ID(g) < GFX_DARK ? gfx_wall_shade(&world, tx, ty) : 0;
             /* the smooth darkness is in the slot's picture: only the
@@ -1181,10 +1222,12 @@ static void draw_sub_layer(int screen) {
     }
 }
 
-/* Refresh some rows of the minimap (all of it every 8 frames). A pixel is
+/* Refresh some rows of the minimap (all of it every 32 frames, half a
+ * second: it changes little, and doing it every 8 frames took much of the
+ * DS's time). A pixel is
  * MINI_SCALE x MINI_SCALE world tiles; VRAM takes halfwords, two pixels. */
 static void update_minimap(void) {
-    for (int n = 0; n < MINI_SIZE / 8; n++, minimap_row = (minimap_row + 1) % MINI_SIZE) {
+    for (int n = 0; n < MINI_SIZE / 32; n++, minimap_row = (minimap_row + 1) % MINI_SIZE) {
         int py = minimap_row;
         for (int px = 0; px < MINI_SIZE; px += 2) {
             u8 c0 = gfx_minimap_pixel(&world, px * MINI_SCALE, py * MINI_SCALE, MINI_SCALE);
@@ -3169,24 +3212,111 @@ static void update_camera(void) {
 
 /* ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ */
+/* Loading screen                                                      */
+/* ------------------------------------------------------------------ */
+
+/* The original's loading screen (loadview.c) while the game starts, before
+ * the title: drawn like the planet, in software over BG0 (its tiles and
+ * extended palette, which planet_leave puts back); the touch screen stays
+ * dark. The bar moves towards each step's share as the step starts, so the
+ * work of a step shows as one long frame in the frame-time panel, like the
+ * original's. */
+static u8 *load_fb, *load_tile_buf;
+static int load_progress;   /* on screen */
+#define LOAD_SPEED 48       /* the bar's speed: from 0 to the end in 21 frames */
+
+static int loading_begin(void) {
+    load_fb = malloc(LOAD_W * LOAD_H);
+    load_tile_buf = memalign(32, LOAD_W * LOAD_H);
+    if (!load_fb || !load_tile_buf || !load_init()) {
+        free(load_fb);
+        free(load_tile_buf);
+        load_fb = load_tile_buf = NULL;
+        return 0;
+    }
+    static u16 lpal[256];
+    load_palette(lpal);
+    /* the first picture in place before BG0 shows it */
+    load_render(load_fb, 0, "system", MDSI_VERSION);
+    planet_to_tiles(load_fb, load_tile_buf);
+    DC_FlushRange(load_tile_buf, LOAD_W * LOAD_H);
+    dmaCopy(load_tile_buf, bg_tiles + PLANET_TILE0 * 32, LOAD_W * LOAD_H);
+    set_ext_palette(PLANET_PAL, lpal);
+    for (int row = 0; row < 24; row++)
+        for (int col = 0; col < 32; col++)
+            map_block[map_index(col, row)] = (u16)(GFX_PAL(PLANET_PAL) | (PLANET_TILE0 + row * 32 + col));
+    bgSetScroll(bg_block, 0, 0);
+    bgUpdate();
+    bgHide(bg_floor);
+    bgHide(bg_decal);
+    bgHide(bg_ui);
+    load_progress = 0;
+    return 1;
+}
+
+/* one frame of the loading screen; `fade` 0..16 darkens it */
+static void loading_frame(const char *stage, int fade) {
+    load_frame_time(timerElapsed(2));
+    load_render(load_fb, load_progress, stage, MDSI_VERSION);
+    planet_to_tiles(load_fb, load_tile_buf);
+    DC_FlushRange(load_tile_buf, LOAD_W * LOAD_H);
+    swiWaitForVBlank();
+    dmaCopy(load_tile_buf, bg_tiles + PLANET_TILE0 * 32, LOAD_W * LOAD_H);
+    setBrightness(1, -fade);
+    music_update(MUSIC_NONE);
+}
+
+/* the bar up to `target` (of LOAD_PROGRESS_MAX) before `stage` is loaded */
+static void loading_to(int target, const char *stage) {
+    if (!load_fb) return;
+    do {
+        load_progress = load_progress + LOAD_SPEED < target ? load_progress + LOAD_SPEED : target;
+        loading_frame(stage, 0);
+    } while (load_progress < target);
+}
+
+static void loading_end(void) {
+    if (!load_fb) return;
+    loading_to(LOAD_PROGRESS_MAX, "system");
+    for (int i = 0; i < 20; i++) loading_frame("system", 0);   /* a moment full */
+    for (int f = 1; f <= 16; f++) loading_frame("system", f);
+    setBrightness(3, -16);
+    planet_leave();
+    load_free();
+    free(load_fb);
+    free(load_tile_buf);
+    load_fb = load_tile_buf = NULL;
+}
+
 int main(int argc, char *argv[]) {
     (void)argc; (void)argv;
 
+    setBrightness(3, -16);   /* dark until the loading screen is drawn */
     video_init();
     world_mem = calloc(1, sizeof(World));
     if (!world_mem) {
         /* a DS (4 MB) or a DSi game run in DS mode */
+        setBrightness(3, 0);
         iprintf("\x1b[10;2HMindustry DSi necesita la\x1b[11;2Hmemoria de una DSi (modo DSi).");
         for (;;) swiWaitForVBlank();
     }
+    /* frames per second (and the loading screen's frame times), counted
+     * with a hardware timer */
+    timerStart(2, ClockDivider_1024, 0, NULL);
+    if (loading_begin()) setBrightness(1, 0);
     select_category(CAT_DISTRIBUTION);   /* start with the conveyor */
+    loading_to(160, "system");
     storage_ok = fatInitDefault();
+    loading_to(380, "sound");
     music_init();   /* after maxmod (fx_init) and the SD card; without NitroFS, no music */
+    loading_to(520, "content");
     load_settings();
     apply_settings();
     if (!storage_ok || campaign_read(&campaign, CAMPAIGN_PATH) != SAVE_OK) campaign_init(&campaign);
     /* the last game, ready to continue from the title menu; without one, a
      * new map for the background */
+    loading_to(700, "map");
     SaveResult loaded = load_game();
     has_game = loaded == SAVE_OK;
     if (!has_game) {
@@ -3200,9 +3330,10 @@ int main(int argc, char *argv[]) {
     else if (loaded != SAVE_OK && loaded != SAVE_NO_FILE) message = save_result_text(loaded);
     else message = "";
     update_camera();
-    /* frames per second, counted with a hardware timer */
-    timerStart(2, ClockDivider_1024, 0, NULL);
+    loading_end();
+    timerElapsed(2);   /* the frames from here on */
     u32 fps_ticks = 0, fps_frames = 0;
+    int fade_in = 16;   /* the title comes out of the dark */
 
     while (pmMainLoop()) {
         swiWaitForVBlank();
@@ -3264,6 +3395,7 @@ int main(int argc, char *argv[]) {
         frame++;
         if (ui_dirty || frame % 15 == 0) draw_ui();
         music_update(app_state == ST_GAME ? MUSIC_GAME : MUSIC_MENU);
+        if (fade_in > 0) setBrightness(3, -(--fade_in));
 
         fps_frames++;
         fps_ticks += timerElapsed(2);

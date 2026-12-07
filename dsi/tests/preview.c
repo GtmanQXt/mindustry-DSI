@@ -17,6 +17,7 @@
 #include "combat.h"
 #include "sector.h"
 #include "planetview.h"
+#include "loadview.h"
 #include "hud.h"
 #include "logicview.h"
 #include "infoview.h"
@@ -2005,6 +2006,26 @@ static void construct_scene(void) {
     render(0, 0, "preview_construct.ppm");
 }
 
+/* The loading screen (loadview.c) part of the way, and at the end */
+static void preview_loading(void) {
+    static uint8_t fb[LOAD_W * LOAD_H];
+    static uint16_t lpal[256];
+    load_palette(lpal);
+    static const struct { int progress; const char *stage; } shots[] = { { 400, "map" }, { 1024, "system" } };
+    for (int shot = 0; shot < 2; shot++) {
+        for (int i = 0; i < 30; i++) load_frame_time(i == 25 ? 50 : 16);   /* one slow frame */
+        load_render(fb, shots[shot].progress, shots[shot].stage, "dev");
+        char name[40];
+        snprintf(name, sizeof(name), "preview_loading%d.ppm", shot);
+        FILE *f = fopen(name, "wb");
+        if (!f) return;
+        fprintf(f, "P6\n%d %d\n255\n", LOAD_W, LOAD_H);
+        for (int i = 0; i < LOAD_W * LOAD_H; i++) put_rgb(f, lpal[fb[i]]);
+        fclose(f);
+    }
+    load_free();
+}
+
 int main(int argc, char **argv) {
     world_generate(&w, 0x4d494e44u);
     gfx_palette(pal);
@@ -2193,6 +2214,7 @@ int main(int argc, char **argv) {
     tier4_scene();
     tier5_scene();
     campaign_scene();
+    preview_loading();
     printf("preview.ppm y preview_blocks.ppm escritos; nucleo: cobre %u, plomo %u, grafito %u\n",
            (unsigned)w.core_items[ITEM_COPPER], (unsigned)w.core_items[ITEM_LEAD],
            (unsigned)w.core_items[ITEM_GRAPHITE]);

@@ -341,6 +341,13 @@ Lo que ya funciona:
     archivo dañado o de otra versión se rechaza sin tocar la partida en curso. Las partidas del mundo
     de 64x64 (versiones del guardado anteriores a la 11) ya no se cargan; la investigación de la
     campaña, que va aparte, se conserva.
+- **Pantalla de carga** al encender, antes del menú, como la del original (`LoadRenderer`,
+  `source/nds/loadview.c`): fondo negro con el brillo naranja y la cuadrícula de rombos, los dos rombos
+  del centro, los cuatro paneles de las esquinas (los archivos cargados, unas barras del sistema, lo
+  que tardó cada frame y el planeta en alambre de `PlanetGrid`) y la banda del medio, cuyos chevrones
+  se encienden de fuera hacia dentro según avanza la carga, con la etapa encima (`[[ system ]]`,
+  `sound`, `content`, `map`) y la versión. Se dibuja como el original en una pantalla 4:3, a escala de
+  la DS y sin el bloom; al terminar se funde a negro y aparece el menú.
 - **Menú de inicio**, como el del original: el logo de Mindustry sobre el mapa, que la cámara recorre
   despacio, y los botones con los iconos del juego: continuar la última partida, partida libre (un mapa
   generado), campaña, opciones, acerca de y salir.
@@ -541,6 +548,8 @@ dsi/
     logicview.[ch]      editor táctil de procesadores y mensajes <- LogicDialog, MessageBlock
     planetview.[ch]     el planeta Serpulo de la pantalla de sectores <- PlanetDialog, PlanetRenderer
     planet_data.c       GENERADO: paleta, colores, relieve, luces, sectores, iconos y textura del planeta
+    loadview.[ch]       la pantalla de carga del inicio <- LoadRenderer
+    loadview_mesh.inc   GENERADO: el planeta en alambre de la pantalla de carga
     fx.[ch]             explosiones, chispas, destellos, escombros y sonidos a partir de los eventos del mundo
     music.[ch]          la música: la lee de la NitroFS, la decodifica (IMA ADPCM) y la pasa a maxmod
     hud.h               posiciones del HUD de la pantalla inferior (las comparte la vista previa)
@@ -555,6 +564,7 @@ dsi/
     convert_maps.py     reduce los mapas de sector (core/assets/maps/serpulo/*.msav) a sector_maps.c
     msav.py             lee el formato .msav del original (regiones, suelos, bloques, edificios)
     convert_planet.py   genera el planeta (PlanetGrid, Simplex de Arc, SerpuloPlanetGenerator)
+    make_load_mesh.py   genera el planeta en alambre de la pantalla de carga (PlanetGrid de tamaño 2)
   audio/                sonidos convertidos; mmutil los empaqueta en el soundbank al compilar
   nitrofiles/music/     la música convertida, en la NitroFS de la ROM
   tests/                pruebas y vista previa que se compilan en PC
@@ -590,6 +600,14 @@ DS hacen el resto sin tiles extra: el color marcador del taladro se convierte en
 iluminada (elegido) según su paleta.
 
 ## Diferencias con el original (por las limitaciones de la DSi)
+
+- **Rendimiento**: como el `Pathfinder` del original (que va en su propio hilo), el campo de rutas de
+  los enemigos se rehace por partes, un poco en cada tick, cuando se construye o se destruye algo; las
+  unidades siguen el anterior mientras tanto (antes se rehacía entero de golpe y el juego se paraba
+  unos frames cada vez que se construía en un mapa de 256x256). Las unidades sin objetivo lo buscan
+  cada 20 ticks como `AIController.retarget`, no en cada tick. El suelo de la vista solo se redibuja
+  cuando la cámara cambia de casilla, cambia un bloque o cambia la luz; la luz se calcula 15 veces
+  por segundo y el minimapa se refresca entero cada medio segundo.
 
 - **Iluminación**: como en el original, los sectores (menos Ground Zero, que no la tiene) siguen el
   día del planeta: 24 minutos, empezando por la mañana, y de noche quedan a un 20 % de luz. Dan luz el

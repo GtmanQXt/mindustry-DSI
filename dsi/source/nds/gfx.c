@@ -97,10 +97,19 @@ static const GenericBlock generic_blocks[] = {
 };
 #undef GEN
 
+/* looked up for every block on screen each frame: a table by block id
+ * (index + 1, 0 = none) instead of a search through the list */
 static const GenericBlock *generic_block(int block) {
-    for (unsigned i = 0; i < sizeof(generic_blocks) / sizeof(generic_blocks[0]); i++)
-        if (generic_blocks[i].block == block) return &generic_blocks[i];
-    return 0;
+    static uint8_t index[BLOCK_COUNT];
+    static int ready;
+    _Static_assert(sizeof(generic_blocks) / sizeof(generic_blocks[0]) < 255, "generic index in a byte");
+    if (!ready) {
+        for (unsigned i = sizeof(generic_blocks) / sizeof(generic_blocks[0]); i-- > 0;)
+            index[generic_blocks[i].block] = (uint8_t)(i + 1);
+        ready = 1;
+    }
+    if (block < 0 || block >= BLOCK_COUNT || !index[block]) return 0;
+    return &generic_blocks[index[block] - 1];
 }
 
 /* gfx (top-left part) that shows a block in the toolbar */
@@ -417,10 +426,10 @@ void gfx_ship_icon(int unit_type, uint8_t out[256]) {
 uint8_t gfx_minimap_pixel(World *w, int x, int y, int scale) {
     if (x >= world_map_w(w) || y >= world_map_h(w)) return gfx_minimap_color(w, -1, -1);
     /* the core, a little larger than it is so it shows at this scale */
-    const Tile *core = world_tile(w, w->core_x, w->core_y);
-    if (core && block_is_core(core->block) &&
-        x + scale > w->core_x - 3 && x <= w->core_x + 3 && y + scale > w->core_y - 3 && y <= w->core_y + 3)
-        return gfx_minimap_color(w, w->core_x, w->core_y);
+    if (x + scale > w->core_x - 3 && x <= w->core_x + 3 && y + scale > w->core_y - 3 && y <= w->core_y + 3) {
+        const Tile *core = world_tile(w, w->core_x, w->core_y);
+        if (core && block_is_core(core->block)) return gfx_minimap_color(w, w->core_x, w->core_y);
+    }
     for (int dy = 0; dy < scale; dy++)
         for (int dx = 0; dx < scale; dx++) {
             const Tile *t = world_tile(w, x + dx, y + dy);

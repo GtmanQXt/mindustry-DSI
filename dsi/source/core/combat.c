@@ -76,19 +76,22 @@ static int angle_diff(int a, int b) {
 /* Pathfinder.costGround for the enemy: our buildings can be walked
  * "through" by destroying them */
 static int tile_cost(World *w, int x, int y) {
-    Tile *t = world_tile(w, x, y);
-    if (!t || t->block == BLOCK_ROCK || floor_defs[t->floor].deep) return -1;
+    /* inline and without bounds checks of each neighbour: it is run for
+     * every tile of the map each time the field is made again */
+    if ((unsigned)x >= WORLD_W || (unsigned)y >= WORLD_H) return -1;
+    const Tile *t = &w->tiles[y * WORLD_W + x];
+    if (t->block == BLOCK_ROCK || floor_defs[t->floor].deep) return -1;
     int cost = 1;
     if (floor_defs[t->floor].liquid) cost += 2;   /* Pathfinder: wet floors cost more */
-    if (world_solid(w, x, y)) {
+    if (t->block != BLOCK_AIR && world_solid(w, x, y)) {
         int ox, oy;
         world_origin(w, x, y, &ox, &oy);
-        cost += 1 + world_tile(w, ox, oy)->health / 20;
+        cost += 1 + w->tiles[oy * WORLD_W + ox].health / 20;
     }
-    for (int d = 0; d < 4; d++) {
-        Tile *n = world_tile(w, x + dir_dx[d], y + dir_dy[d]);
-        if (!n || n->block == BLOCK_ROCK) { cost += 2; break; } /* nearSolid */
-    }
+    /* nearSolid: the map's edge or a rock next to it */
+    if (x == 0 || y == 0 || x == WORLD_W - 1 || y == WORLD_H - 1 || t[1].block == BLOCK_ROCK ||
+        t[-1].block == BLOCK_ROCK || t[WORLD_W].block == BLOCK_ROCK || t[-WORLD_W].block == BLOCK_ROCK)
+        cost += 2;
     return cost;
 }
 
@@ -166,71 +169,162 @@ static void q_push(int n, uint32_t d) {
     bucket_head[b] = n;
 }
 
-/* targets: the core (enemies) or the spawn (our units) */
-static void flow_field(World *w, uint16_t *out, int (*cost_fn)(World *, int, int), int to_spawn) {
+/* One field is made by a job: the costs and the start tiles (FLOW_COSTS),
+ * then the search (FLOW_SEARCH), then the result is copied out. A job runs
+ * to the end at once when a field is needed now (flow_field), or a slice
+ * at a time each tick when the map changed (flow_background): on the DS a
+ * whole field of a 256x256 map took a few frames, and it was made again
+ * every half second while something was being built, so the game stalled.
+ * Pathfinder does the same on its own thread; units follow the old field
+ * until the new one is ready. */
+enum { FLOW_IDLE, FLOW_COSTS, FLOW_SEARCH };
+static struct {
+    int phase;
+    uint16_t *out;
+    int (*cost_fn)(World *, int, int);
+    int to_spawn;
+    int i, pending;
+    uint32_t d;
+} job;
+static uint8_t *queued;   /* [NTILES]: waiting in a bucket */
+
+static void job_begin(uint16_t *out, int (*cost_fn)(World *, int, int), int to_spawn) {
     world_table((void **)&cost, NTILES);
     world_table((void **)&dist, NTILES * sizeof(*dist));
     world_table((void **)&q_next, NTILES * sizeof(*q_next));
     world_table((void **)&q_prev, NTILES * sizeof(*q_prev));
-    static uint8_t *queued;   /* [NTILES]: waiting in a bucket */
     world_table((void **)&queued, NTILES);
-    for (int i = 0; i < NTILES; i++) {
-        dist[i] = UINT32_MAX;
-        int c = cost_fn(w, i % WORLD_W, i / WORLD_W);
-        cost[i] = (int8_t)(c >= BUCKETS ? BUCKETS - 1 : c);
-    }
-    memset(queued, 0, NTILES);
     for (int b = 0; b < BUCKETS; b++) bucket_head[b] = Q_NONE;
-    int pending = 0;
-    for (int i = 0; i < NTILES; i++)
-        if (to_spawn ? i == w->spawn_y * WORLD_W + w->spawn_x : block_is_core(w->tiles[i].block)) {
-            dist[i] = 0;
-            q_push(i, 0);
-            queued[i] = 1;
-            pending++;
-        }
+    job.phase = FLOW_COSTS;
+    job.out = out;
+    job.cost_fn = cost_fn;
+    job.to_spawn = to_spawn;
+    job.i = job.pending = 0;
+    job.d = 0;
+}
 
-    for (uint32_t d = 0; pending > 0; d++) {
-        int b = (int)(d % BUCKETS);
-        while (bucket_head[b] >= 0) {
-            int n = bucket_head[b];
-            bucket_head[b] = q_next[n];
-            if (bucket_head[b] >= 0) q_prev[bucket_head[b]] = Q_NONE;
-            queued[n] = 0;
-            pending--;
-            int x = n % WORLD_W, y = n / WORLD_W;
-            for (int k = 0; k < 4; k++) {
-                int nx = x + dir_dx[k], ny = y + dir_dy[k];
-                if (nx < 0 || ny < 0 || nx >= WORLD_W || ny >= WORLD_H) continue;
-                int m = ny * WORLD_W + nx;
-                if (cost[m] < 0 || (!to_spawn && block_is_core(w->tiles[m].block))) continue;
-                uint32_t nd = d + (uint32_t)cost[m];
-                if (nd < dist[m]) {
-                    if (queued[m]) q_remove(m);
-                    else pending++;
-                    dist[m] = nd;
-                    q_push(m, nd);
-                    queued[m] = 1;
-                }
+/* Work on the job: `budget` tiles costed, or half as many tiles taken from
+ * the queue. 1 when the field is done. */
+/* block_is_core, inline: asked for every tile of the map */
+static inline int is_core(int block) {
+    return block == BLOCK_CORE || block == BLOCK_CORE_FOUNDATION || block == BLOCK_CORE_NUCLEUS;
+}
+
+static int job_run(World *w, int budget) {
+    if (job.phase == FLOW_COSTS) {
+        int to_spawn = job.to_spawn, spawn = w->spawn_y * WORLD_W + w->spawn_x;
+        int end = job.i + budget < NTILES ? job.i + budget : NTILES;
+        int mw = world_map_w(w), mh = world_map_h(w);
+        budget -= end - job.i;
+        for (int i = job.i, x = i % WORLD_W, y = i / WORLD_W; i < end; i++) {
+            /* off the map: nothing to walk */
+            int c = x < mw && y < mh ? job.cost_fn(w, x, y) : -1;
+            if (++x == WORLD_W) { x = 0; y++; }
+            cost[i] = (int8_t)(c >= BUCKETS ? BUCKETS - 1 : c);
+            if (to_spawn ? i == spawn : is_core(w->tiles[i].block)) {
+                dist[i] = 0;
+                q_push(i, 0);
+                queued[i] = 1;
+                job.pending++;
+            } else {
+                dist[i] = UINT32_MAX;
+                queued[i] = 0;
+            }
+        }
+        job.i = end;
+        if (end < NTILES) return 0;
+        job.phase = FLOW_SEARCH;
+    }
+    int to_spawn = job.to_spawn;
+    while (job.pending > 0) {
+        int b = (int)(job.d % BUCKETS);
+        if (bucket_head[b] < 0) { job.d++; continue; }
+        if (budget <= 0) return 0;
+        budget -= 2;
+        int n = bucket_head[b];
+        bucket_head[b] = q_next[n];
+        if (bucket_head[b] >= 0) q_prev[bucket_head[b]] = Q_NONE;
+        queued[n] = 0;
+        job.pending--;
+        int x = n % WORLD_W, y = n / WORLD_W;
+        for (int k = 0; k < 4; k++) {
+            int nx = x + dir_dx[k], ny = y + dir_dy[k];
+            if (nx < 0 || ny < 0 || nx >= WORLD_W || ny >= WORLD_H) continue;
+            int m = ny * WORLD_W + nx;
+            if (cost[m] < 0 || (!to_spawn && is_core(w->tiles[m].block))) continue;
+            uint32_t nd = job.d + (uint32_t)cost[m];
+            if (nd < dist[m]) {
+                if (queued[m]) q_remove(m);
+                else job.pending++;
+                dist[m] = nd;
+                q_push(m, nd);
+                queued[m] = 1;
             }
         }
     }
     for (int i = 0; i < NTILES; i++)
-        out[i] = dist[i] >= FLOW_IMPASSABLE ? FLOW_IMPASSABLE : (uint16_t)dist[i];
+        job.out[i] = dist[i] >= FLOW_IMPASSABLE ? FLOW_IMPASSABLE : (uint16_t)dist[i];
+    job.phase = FLOW_IDLE;
+    return 1;
 }
 
 static uint8_t fields_wanted;   /* fields some unit used since they were made */
 
+/* the fields being made again in slices: bit 0 w->flow, bit 1 + f fields[f] */
+static uint8_t flow_todo;
+
+static void field_job(World *w, int f) {
+    if (f < 0) { job_begin(w->flow, tile_cost, 0); return; }
+    int naval = f == FIELD_NAVAL || f == FIELD_ALLY_NAVAL;
+    job_begin(fields[f], naval ? tile_cost_naval : f == FIELD_ALLY ? tile_cost_ally : tile_cost_legs,
+              f == FIELD_ALLY || f == FIELD_ALLY_LEGS || f == FIELD_ALLY_NAVAL);
+}
+
+/* targets: the core (enemies) or the spawn (our units); made now. A field
+ * being made in slices is started again afterwards (the job's tables are
+ * shared). */
+static void flow_field(World *w, int f) {
+    if (flow_todo) {
+        flow_todo = 0;
+        w->flow_dirty = 1;
+    }
+    field_job(w, f);
+    job_run(w, 1 << 30);
+}
+
 static void flow_update(World *w) {
-    flow_field(w, w->flow, tile_cost, 0);
+    flow_field(w, -1);
     /* the others only while some unit walks them (most games have no legs
      * and few units of ours on the ground) */
-    if (fields_wanted & (1 << FIELD_LEGS)) flow_field(w, fields[FIELD_LEGS], tile_cost_legs, 0);
-    if (fields_wanted & (1 << FIELD_ALLY)) flow_field(w, fields[FIELD_ALLY], tile_cost_ally, 1);
-    if (fields_wanted & (1 << FIELD_ALLY_LEGS)) flow_field(w, fields[FIELD_ALLY_LEGS], tile_cost_legs, 1);
-    if (fields_wanted & (1 << FIELD_NAVAL)) flow_field(w, fields[FIELD_NAVAL], tile_cost_naval, 0);
-    if (fields_wanted & (1 << FIELD_ALLY_NAVAL)) flow_field(w, fields[FIELD_ALLY_NAVAL], tile_cost_naval, 1);
+    for (int f = 0; f < FIELDS; f++)
+        if (fields_wanted & (1 << f)) flow_field(w, f);
     w->flow_dirty = 0;
+}
+
+/* tiles costed per tick while the fields are made again (a tile taken from
+ * the queue counts two): about 50 ticks for a field of a 256x256 map */
+#define FLOW_BUDGET 2500
+
+static void flow_background(World *w) {
+    if (!flow_todo) {
+        if (!w->flow_dirty) return;
+        /* a field never made (all 0, even at the spawn): units would have
+         * nowhere to go meanwhile, so made now */
+        int spawn = w->spawn_y * WORLD_W + w->spawn_x;
+        if (!w->flow[spawn] && !block_is_core(w->tiles[spawn].block)) {
+            flow_update(w);
+            return;
+        }
+        w->flow_dirty = 0;   /* changes from now on: made again afterwards */
+        flow_todo = (uint8_t)(1 | fields_wanted << 1);
+        field_job(w, -1);
+    }
+    if (!job_run(w, FLOW_BUDGET)) return;
+    flow_todo &= (uint8_t)(flow_todo - 1);   /* this one is done */
+    if (!flow_todo) return;
+    int bit = 0;
+    while (!(flow_todo & (1 << bit))) bit++;
+    field_job(w, bit - 1);
 }
 
 /* the field a unit walks: made the first time it is asked for */
@@ -241,8 +335,7 @@ static uint16_t *unit_field(World *w, const Unit *u) {
     if (!(fields_wanted & (1 << f))) {
         fields_wanted |= (uint8_t)(1 << f);
         world_table((void **)&fields[f], NTILES * sizeof(*fields[f]));
-        flow_field(w, fields[f], naval ? tile_cost_naval : f == FIELD_ALLY ? tile_cost_ally : tile_cost_legs,
-                   f == FIELD_ALLY || f == FIELD_ALLY_LEGS || f == FIELD_ALLY_NAVAL);
+        flow_field(w, f);
     }
     return fields[f];
 }
@@ -445,6 +538,22 @@ static int find_target(World *w, Unit *u, int32_t range, int under_bullets, int 
             if (d < best) { best = d; u->target_x = (int16_t)x; u->target_y = (int16_t)y; }
         }
     return u->target_x >= 0;
+}
+
+/* AIController.retarget(): a target search every RETARGET_TIME ticks, and
+ * at once when the target is gone. A unit that found nothing waits for the
+ * timer too (the original's 40 ticks with no target): the search scans
+ * every tile in range, and with dozens of enemies walking to the core it
+ * took most of the DS's frame when it ran every tick. */
+static int retarget_due(World *w, Unit *u, int32_t *tcx, int32_t *tcy) {
+    int had = u->target_unit >= 0 || u->target_x >= 0;
+    int has = target_pos(w, u, tcx, tcy, 0);
+    if (u->retarget > 0 && (has || !had)) {
+        u->retarget--;
+        return 0;
+    }
+    u->retarget = RETARGET_TIME;
+    return 1;
 }
 
 static void target_core(World *w, Unit *u) {
@@ -1237,12 +1346,9 @@ static void ground_update(World *w, Unit *u) {
     int32_t tcx, tcy;
     u->vx = u->vy = 0;
 
-    if (!target_pos(w, u, &tcx, &tcy, 0) || u->retarget == 0) {
-        u->retarget = RETARGET_TIME;
+    if (retarget_due(w, u, &tcx, &tcy)) {
         if (crux && core_d2 < core_r * core_r) target_core(w, u);
         else find_target(w, u, range, 1, def->targets);
-    } else {
-        u->retarget--;
     }
 
     /* move along the path field unless close enough to the core (ours:
@@ -1288,11 +1394,8 @@ static void crawler_update(World *w, Unit *u) {
     int32_t tcx, tcy;
     int tsize = 0;
     u->vx = u->vy = 0;
-    if (!target_pos(w, u, &tcx, &tcy, 0) || u->retarget == 0) {
-        u->retarget = RETARGET_TIME;
+    if (retarget_due(w, u, &tcx, &tcy)) {
         if (!find_target(w, u, def->range, 1, def->targets) && crux) target_core(w, u);
-    } else {
-        u->retarget--;
     }
     int moving_angle = -1;
     if (target_pos(w, u, &tcx, &tcy, &tsize)) {
@@ -1344,8 +1447,7 @@ static void flying_update(World *w, Unit *u) {
     /* FlyingAI.findMainTarget: the core when it is in range, then the
      * flagged buildings (UnitType.targetFlags), then the closest thing in
      * range, else the core anywhere. Ours look for enemy units. */
-    if (!target_pos(w, u, &tcx, &tcy, 0) || u->retarget == 0) {
-        u->retarget = RETARGET_TIME;
+    if (retarget_due(w, u, &tcx, &tcy)) {
         if (crux) {
             int32_t r = def->range + world_core_size(w) * HALF_TILE;
             if (dist2(u->x, u->y, core_cx(w), core_cy(w)) <= r * r) target_core(w, u);
@@ -1354,8 +1456,6 @@ static void flying_update(World *w, Unit *u) {
         } else {
             find_target(w, u, def->range * 2, 0, def->targets);
         }
-    } else {
-        u->retarget--;
     }
     if (!target_pos(w, u, &tcx, &tcy, &tsize)) {
         /* ours wait near the enemy's drop zone */
@@ -1480,11 +1580,8 @@ static void player_update(World *w) {
 
     /* auto-target the closest enemy, like the mobile controls */
     int32_t tcx, tcy;
-    if (!target_pos(w, u, &tcx, &tcy, 0) || u->retarget == 0) {
-        u->retarget = RETARGET_TIME;
+    if (retarget_due(w, u, &tcx, &tcy)) {
         find_target(w, u, def->range, 0, def->targets);
-    } else {
-        u->retarget--;
     }
     int has_target = target_pos(w, u, &tcx, &tcy, 0) &&
                      dist2(u->x, u->y, tcx, tcy) <= def->range * def->range;
@@ -1527,11 +1624,8 @@ static void support_shoot(World *w, Unit *u) {
     const UnitDef *def = &unit_defs[u->type];
     if (!def->weapon_count) return;
     int32_t tcx, tcy;
-    if (!target_pos(w, u, &tcx, &tcy, 0) || u->retarget == 0) {
-        u->retarget = RETARGET_TIME;
+    if (retarget_due(w, u, &tcx, &tcy)) {
         find_target(w, u, def->range, 0, def->targets);
-    } else {
-        u->retarget--;
     }
     int has = target_pos(w, u, &tcx, &tcy, 0) && dist2(u->x, u->y, tcx, tcy) <= def->range * def->range;
     if (has) {
@@ -2552,10 +2646,16 @@ void combat_update(World *w) {
     /* another world, or a loaded one: the extra path fields are stale */
     static const World *last_world;
     static uint32_t next_tick;
-    if (w != last_world || w->tick != next_tick) fields_wanted = 0;
+    if (w != last_world || w->tick != next_tick) {
+        fields_wanted = 0;
+        if (flow_todo) {   /* a field of the other world: start again */
+            flow_todo = 0;
+            w->flow_dirty = 1;
+        }
+    }
     last_world = w;
     next_tick = w->tick + 1;
-    if (w->flow_dirty && (w->tick % 30) == 0) flow_update(w);
+    flow_background(w);
 
     if (!w->sector.captured && --w->wave_timer <= 0) spawn_wave(w);
     check_capture(w);
