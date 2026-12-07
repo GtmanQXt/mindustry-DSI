@@ -319,7 +319,9 @@ Lo que ya funciona:
   - **Música** del original (`core/assets/music`): la del menú en el inicio, las opciones y la campaña, y
     en la partida, de vez en cuando, una de las nueve del juego al azar con silencios de medio minuto a un
     minuto entre ellas, como `SoundControl`. Va en la NitroFS de la ROM, en IMA ADPCM mono de 16 kHz
-    (`tools/convert_music.py`, unos 11 MB), y `source/nds/music.c` la decodifica mientras suena. Su volumen
+    (`tools/convert_music.py`, unos 11 MB), y `source/nds/music.c` la decodifica mientras suena. Se decodifica
+    desde la interrupción del temporizador de maxmod, con 4 segundos de la pista leídos por adelantado en
+    memoria, así que no se traba aunque un frame tarde (el autoguardado, un momento de mucha acción). Su volumen
     es una opción aparte («Volumen musica»). Si el cargador no deja leer la NitroFS, el juego sigue sin música.
   - La **Duo** usa los valores del original: alcance 160, recarga 20, dos cañones alternos, 2 disparos
     por cobre (daño 9) o 4 por grafito (daño 18, más alcance). Gira la cabeza hacia el objetivo.

@@ -2330,6 +2330,7 @@ static void store_campaign(void) {
 static SaveResult save_game(void) {
     store_campaign();
     if (!storage_ok) return SAVE_IO_ERROR;
+    music_fill();   /* the music goes on while the card is written */
     SaveResult r = save_write(&world, save_path(world.sector.id));
     if (r == SAVE_OK) saved_wave = world.wave;
     return r;

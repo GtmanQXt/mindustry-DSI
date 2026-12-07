@@ -24,6 +24,9 @@ void music_update(int mode);
 /* the music's level under the volume (0..256), for fades of the screen
  * (and silence while the game is busy: see main.c's load_begin) */
 void music_duck(int g);
+/* reads ahead what the stream will need (before something that keeps
+ * the main loop busy for a while: the autosave) */
+void music_fill(void);
 /* stop what plays at once */
 void music_cut(void);
 
