@@ -1921,7 +1921,12 @@ static Unit *new_unit(World *w) {
     return 0;
 }
 
+/* bumped whenever a unit comes to life, so the turrets' list of foes is
+ * made again even within the same tick */
+static uint32_t units_born;
+
 static void init_unit(World *w, Unit *u, int type, int team, int32_t x, int32_t y, int angle) {
+    units_born++;
     memset(u, 0, sizeof(*u));
     u->alive = 1;
     u->team = (uint8_t)team;
@@ -2415,7 +2420,23 @@ static Unit *turret_target(World *w, Tile *t, const TurretDef *def, int32_t cx, 
     if (++t->slot_time[0] >= RETARGET_TIME || !target) {
         t->slot_time[0] = 0;
         int32_t best = INT32_MAX;
-        for (int i = 0; i < MAX_UNITS; i++) {
+        /* the enemies, listed once a tick: with hundreds of turrets
+         * waiting, each one went through every unit slot every tick */
+        static uint8_t foes[MAX_UNITS];
+        static int foe_count;
+        static uint32_t foes_tick = UINT32_MAX;
+        static const World *foes_world;
+        static uint32_t foes_born;
+        if (foes_tick != w->tick || foes_world != w || foes_born != units_born) {
+            foe_count = 0;
+            for (int i = 0; i < MAX_UNITS; i++)
+                if (w->units[i].alive && w->units[i].team != TEAM_SHARDED) foes[foe_count++] = (uint8_t)i;
+            foes_tick = w->tick;
+            foes_world = w;
+            foes_born = units_born;
+        }
+        for (int k = 0; k < foe_count; k++) {
+            int i = foes[k];
             Unit *u = &w->units[i];
             if (!u->alive || u->team == TEAM_SHARDED || !can_target(def, u)) continue;
             int32_t d = dist2(cx, cy, u->x, u->y);

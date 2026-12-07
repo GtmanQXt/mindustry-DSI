@@ -1016,8 +1016,7 @@ int gfx_floor_at(World *w, int x, int y) {
 }
 
 static int powered(const World *w, int ox, int oy) {
-    int g = w->power_graph[oy * WORLD_W + ox];
-    return g && w->power_sat[g] > 0;
+    return world_powered_at(w, oy * WORLD_W + ox);
 }
 
 /* which picture of a generic block: open doors, working machines, the

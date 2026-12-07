@@ -328,6 +328,18 @@ static inline int is_power_block(int block) {
     return power_table[block & (BLOCK_SLOTS - 1)];
 }
 
+/* The power graphs live here, not in World (whose old 8-bit fields stay
+ * only so the saves keep their layout): a massive base has far more than
+ * 255 graphs, every lone machine being one, and past that the machines
+ * were left without power. Made again from the buildings after a load. */
+static uint16_t *pgraph;                       /* graph of each origin tile */
+static uint8_t psat[MAX_POWER_GRAPHS + 1];     /* satisfaction 0..100 */
+static int pgraphs, power_stale = 1;           /* graphs in use: 1..pgraphs */
+static inline int pgraph_at(int i) { return pgraph ? pgraph[i] : 0; }
+
+int world_power_graph_at(const World *w, int index) { (void)w; return pgraph_at(index); }
+int world_powered_at(const World *w, int index) { (void)w; int g = pgraph_at(index); return g && psat[g] > 0; }
+
 /* blocks with their items in World.storages (Tile.timer = slot) */
 int uses_storage(int block) { return storage_capacity(block) || block == BLOCK_MASS_DRIVER; }
 
@@ -1303,7 +1315,7 @@ const char *build_result_text(BuildResult r) {
         case BUILD_NO_RESOURCES:  return "Faltan recursos";
         case BUILD_NO_ORE:        return "No hay mineral";
         case BUILD_PROTECTED:     return "No se puede quitar";
-        case BUILD_LIMIT:         return "Demasiados puentes";
+        case BUILD_LIMIT:         return "Limite alcanzado";
         case BUILD_NO_LIQUID:     return "Suelo no valido";
         case BUILD_DEEP:          return "Agua profunda";
     }
@@ -1647,7 +1659,7 @@ static int accept_item(World *w, int x, int y, int dir, ItemId item, int commit,
             return accel_accept(w, x, y, item, commit);
         case BLOCK_INCINERATOR:
             /* Incinerator: burns everything while it has power */
-            return graph_of(w, x, y) && w->power_sat[graph_of(w, x, y)] > 0;
+            return graph_of(w, x, y) && psat[graph_of(w, x, y)] > 0;
         case BLOCK_RTG_GENERATOR: {
             /* ConsumeItemRadioactive: thorium and phase fabric */
             if (item != ITEM_THORIUM && item != ITEM_PHASE_FABRIC) return 0;
@@ -2143,7 +2155,7 @@ static int power_use(World *w, int x, int y, int amount);
 /* OverdriveProjector: extra speed of each tile in % (0 = none), worked
  * out every BOOST_SCAN ticks; force projectors are listed at the same time */
 #define BOOST_SCAN 30
-#define MAX_SHIELDS 16
+#define MAX_SHIELDS 64   /* force projectors (beyond: no shield) */
 static uint8_t *boost_map;        /* [WORLD_W * WORLD_H], made by scan_projectors */
 static int32_t shields[MAX_SHIELDS];
 static int shield_count;
@@ -2332,7 +2344,7 @@ static void stack_update(World *w, Tile *t, int x, int y) {
 
 static int driver_sat(World *w, int x, int y) {
     int g = graph_of(w, x, y);
-    return g ? w->power_sat[g] : 0;
+    return g ? psat[g] : 0;
 }
 
 /* angle from the driver at (x,y) to the one at (tx,ty), 65536 a turn */
@@ -2606,9 +2618,12 @@ static void power_rebuild(World *w) {
         /* laser links: rings of growing distance, closest first */
         int links = 0;
         for (int r = 1; r <= nd->range + 3 && links < nd->links; r++)
-            for (int dy = -r; dy <= r + nsize - 1 && links < nd->links; dy++)
-                for (int dx = -r; dx <= r + nsize - 1 && links < nd->links; dx++) {
-                    if (dx > -r && dx < r + nsize - 1 && dy > -r && dy < r + nsize - 1) continue;   /* ring only */
+            for (int dy = -r; dy <= r + nsize - 1 && links < nd->links; dy++) {
+                /* ring only: the rows in between have just their two ends
+                 * (going through the whole square, a rebuild in a big base
+                 * cost several frames on the DS) */
+                int edge = dy == -r || dy == r + nsize - 1, step = edge ? 1 : 2 * r + nsize - 1;
+                for (int dx = -r; dx <= r + nsize - 1 && links < nd->links; dx += step) {
                     Tile *o = world_tile(w, x + dx, y + dy);
                     if (!o || o->part != 0 || !power_tile(w, x + dx, y + dy)) continue;
                     int size = block_defs[o->block].size;
@@ -2616,27 +2631,31 @@ static void power_rebuild(World *w) {
                     uf_union(i, (y + dy) * WORLD_W + x + dx);
                     links++;
                 }
+            }
     }
     /* number the graphs, in the map's order */
-    static uint8_t *root_id;
-    world_table((void **)&root_id, WORLD_W * WORLD_H);
+    static uint16_t *root_id;
+    world_table((void **)&root_id, WORLD_W * WORLD_H * sizeof(*root_id));
     int next = 1;
-    memset(w->power_graph, 0, sizeof(w->power_graph));
+    world_table((void **)&pgraph, WORLD_W * WORLD_H * sizeof(*pgraph));
+    memset(pgraph, 0, WORLD_W * WORLD_H * sizeof(*pgraph));
     for (int k = 0; k < bcount; k++) root_id[blist[k]] = 0;
     for (int k = 0; k < bcount; k++) {
         int i = blist[k];
         if (!is_power_block(w->tiles[i].block)) continue;
         int r = uf_find(i);
-        if (!root_id[r] && next <= MAX_POWER_GRAPHS) root_id[r] = (uint8_t)next++;
-        w->power_graph[i] = root_id[r];
+        if (!root_id[r] && next <= MAX_POWER_GRAPHS) root_id[r] = (uint16_t)next++;
+        pgraph[i] = root_id[r];
     }
+    pgraphs = next - 1;
     w->power_dirty = 0;
+    power_stale = 0;
 }
 
 /* this tick's production and demand of each graph (hundredths per tick) */
 static uint32_t power_made[MAX_POWER_GRAPHS + 1], power_needed[MAX_POWER_GRAPHS + 1];
 
-static int graph_of(World *w, int x, int y) { return w->power_graph[y * WORLD_W + x]; }
+static int graph_of(World *w, int x, int y) { (void)w; return pgraph_at(y * WORLD_W + x); }
 
 /* ConsumeGenerator burning a flammable item: 1 item per 120 ticks gives
  * powerProduction * flammability while it burns. */
@@ -2668,7 +2687,7 @@ static void smelter_update(World *w, Tile *t, int x, int y) {
     int g = graph_of(w, x, y);
     if (smelter_can_craft(t)) {
         power_needed[g] += SMELTER_POWER;
-        t->timer = (uint16_t)(t->timer + (g ? w->power_sat[g] : 0));
+        t->timer = (uint16_t)(t->timer + (g ? psat[g] : 0));
         if (t->timer >= SMELTER_CRAFT_TIME * 100) {
             t->timer = 0;
             t->progress -= SMELTER_COAL_USE;
@@ -2684,8 +2703,8 @@ static void smelter_update(World *w, Tile *t, int x, int y) {
 int world_crafter_working(const World *w, int x, int y) {
     const Tile *t = world_tile_c(w, x, y);
     if (!t || !crafter_def(t->block) || t->part != 0 || !crafter_can_craft(w, x, y)) return 0;
-    int g = w->power_graph[y * WORLD_W + x];
-    return g && w->power_sat[g] > 0;
+    int g = pgraph_at(y * WORLD_W + x);
+    return g && psat[g] > 0;
 }
 
 /* A consumer asks for power this tick: it gets the satisfaction (0..100)
@@ -2693,7 +2712,7 @@ int world_crafter_working(const World *w, int x, int y) {
 static int power_use(World *w, int x, int y, int amount) {
     int g = graph_of(w, x, y);
     power_needed[g] += (uint32_t)amount;
-    return g ? w->power_sat[g] : 0;
+    return g ? psat[g] : 0;
 }
 
 int world_power_use(World *w, int x, int y, int amount) { return power_use(w, x, y, amount); }
@@ -2701,13 +2720,13 @@ int world_power_use(World *w, int x, int y, int amount) { return power_use(w, x,
 int world_smelter_working(const World *w, int x, int y) {
     const Tile *t = world_tile_c(w, x, y);
     if (!t || t->block != BLOCK_SILICON_SMELTER || !smelter_can_craft(t)) return 0;
-    int g = w->power_graph[y * WORLD_W + x];
-    return g && w->power_sat[g] > 0;
+    int g = pgraph_at(y * WORLD_W + x);
+    return g && psat[g] > 0;
 }
 
 /* Batteries of this tick (origin indices), and per graph what they hold
  * and can hold (hundredths) */
-#define MAX_BATTERIES 128
+#define MAX_BATTERIES 1024
 static int32_t battery_at[MAX_BATTERIES];
 static int battery_count;
 static uint64_t battery_stored[MAX_POWER_GRAPHS + 1], battery_cap[MAX_POWER_GRAPHS + 1];
@@ -2723,7 +2742,7 @@ static void battery_update(World *w, Tile *t, int x, int y) {
 }
 
 /* PowerDiode: the diodes of this tick (tile indices) */
-#define MAX_DIODES 32
+#define MAX_DIODES 256
 static int32_t diode_at[MAX_DIODES];
 static int diode_count;
 
@@ -2731,7 +2750,7 @@ static int graph_at(World *w, int x, int y) {
     if (!world_tile(w, x, y)) return 0;
     int ox, oy;
     world_origin(w, x, y, &ox, &oy);
-    return w->power_graph[oy * WORLD_W + ox];
+    return pgraph_at(oy * WORLD_W + ox);
 }
 
 /* PowerDiode.updateTile(): if the batteries behind are fuller (in
@@ -2757,25 +2776,25 @@ static void diodes_settle(World *w) {
  * surplus charges the batteries, a shortage drains them (all of a graph's
  * batteries share the charge in proportion to their capacity) */
 static void power_settle(World *w) {
-    for (int g = 1; g <= MAX_POWER_GRAPHS; g++) {
+    for (int g = 1; g <= pgraphs; g++) {
         uint32_t need = power_needed[g], made = power_made[g];
         uint64_t stored = battery_stored[g];
         if (made >= need) {
-            w->power_sat[g] = 100;
+            psat[g] = 100;
             stored += made - need;
             if (stored > battery_cap[g]) stored = battery_cap[g];
         } else {
             uint64_t taken = need - made < stored ? need - made : stored;
             stored -= taken;
-            w->power_sat[g] = (uint8_t)((made + taken) * 100 / need);
+            psat[g] = (uint8_t)((made + taken) * 100 / need);
         }
         battery_stored[g] = stored;
     }
-    w->power_sat[0] = 0;
+    psat[0] = 0;
     diodes_settle(w);
     for (int i = 0; i < battery_count; i++) {
         Tile *t = &w->tiles[battery_at[i]];
-        int g = w->power_graph[battery_at[i]];
+        int g = pgraph_at(battery_at[i]);
         if (!battery_cap[g]) continue;
         uint64_t hundredths = battery_stored[g] * (uint64_t)battery_capacity(t->block) * 100 / battery_cap[g];
         t->timer = (uint16_t)(hundredths / 100);
@@ -2968,7 +2987,7 @@ static struct { int16_t x, y, size; } blist_area[BLIST_AREAS];
 static int blist_areas;
 
 static uint32_t blocks_gen, terrain_gen;
-void world_blocks_changed(void) { blist_dirty = 1; blocks_gen++; terrain_gen++; }
+void world_blocks_changed(void) { blist_dirty = 1; power_stale = 1; blocks_gen++; terrain_gen++; }
 uint32_t world_blocks_gen(void) { return blocks_gen; }
 uint32_t world_terrain_gen(void) { return terrain_gen; }
 
@@ -3162,7 +3181,7 @@ int world_power_status(World *w, int x, int y, int *produced, int *needed) {
     if (!g) return -1;
     if (produced) *produced = (int)power_made[g];
     if (needed) *needed = (int)power_needed[g];
-    return w->power_sat[g];
+    return psat[g];
 }
 
 int world_press_working(const World *w, int x, int y) {
@@ -3630,8 +3649,8 @@ static void accel_update(World *w, Tile *t, int x, int y) {
 int world_illuminator_lit(const World *w, int x, int y) {
     const Tile *t = world_tile_c(w, x, y);
     if (!t || t->block != BLOCK_ILLUMINATOR || t->aux) return 0;
-    int g = w->power_graph[y * WORLD_W + x];
-    return g && w->power_sat[g] > 0;
+    int g = pgraph_at(y * WORLD_W + x);
+    return g && psat[g] > 0;
 }
 
 int world_launch_next_dest(World *w) {
@@ -3746,13 +3765,15 @@ void world_update(World *w) {
     world_sync_unlocks(w);   /* items given by other ways (refunds, the ship) */
     int fresh = blist_refresh(w);
     mdsi_phase = "mundo: energia";
-    if (w->power_dirty) power_rebuild(w);   /* after the list: it goes through it */
+    if (w->power_dirty || power_stale) power_rebuild(w);   /* after the list: it goes through it */
     mdsi_phase = "mundo: edificios";
     if (w->tick % BOOST_SCAN == 0 || fresh) scan_projectors(w);
-    memset(power_made, 0, sizeof(power_made));
-    memset(power_needed, 0, sizeof(power_needed));
-    memset(battery_stored, 0, sizeof(battery_stored));
-    memset(battery_cap, 0, sizeof(battery_cap));
+    /* only the graphs in use: 4096 of each would be ~100 KB a tick */
+    size_t used = (size_t)pgraphs + 1;
+    memset(power_made, 0, used * sizeof(*power_made));
+    memset(power_needed, 0, used * sizeof(*power_needed));
+    memset(battery_stored, 0, used * sizeof(*battery_stored));
+    memset(battery_cap, 0, used * sizeof(*battery_cap));
     battery_count = 0;
     diode_count = 0;
     for (int k = 0; k < bcount; k++) {

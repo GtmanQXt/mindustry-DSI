@@ -120,7 +120,8 @@ typedef struct {
 
 /* Power graphs (PowerGraph): buildings joined by touching each other or by
  * power node lasers. 0 = not part of any graph. */
-#define MAX_POWER_GRAPHS 255
+#define MAX_POWER_GRAPHS 4095   /* the graphs are kept in world.c */
+#define OLD_POWER_GRAPHS 255    /* World's unused fields, for the saves' layout */
 
 /* Storage blocks (StorageBlock: container, vault) keep their items here;
  * the block's origin tile has the slot number in Tile.timer. */
@@ -199,8 +200,8 @@ typedef struct {
 
     /* bridges and power */
     BridgeBuffer bridges[MAX_BRIDGES];
-    uint8_t power_graph[WORLD_W * WORLD_H];   /* graph of each building's origin tile */
-    uint8_t power_sat[MAX_POWER_GRAPHS + 1];  /* satisfaction 0..100 of each graph */
+    uint8_t power_graph[WORLD_W * WORLD_H];   /* unused: the graphs are in world.c */
+    uint8_t power_sat[OLD_POWER_GRAPHS + 1];  /* unused */
     uint8_t power_dirty;                      /* graphs must be rebuilt */
     uint8_t unlocked[BLOCK_SLOTS];            /* researched in the tech tree */
     /* items already paid towards each block's research (the original's
@@ -247,6 +248,10 @@ void world_generate(World *w, uint32_t seed);
  * on the map or taking one away by hand. */
 const int32_t *world_buildings(World *w, int *count);
 void world_blocks_changed(void);
+/* the power graph of a building's origin tile (0: none), and whether it
+ * has power */
+int world_power_graph_at(const World *w, int index);
+int world_powered_at(const World *w, int index);
 /* the same, when only the square of `size` tiles at (x, y) changed */
 void world_blocks_changed_at(int x, int y, int size);
 /* counts world_blocks_changed() calls: the terrain may differ when it moves */

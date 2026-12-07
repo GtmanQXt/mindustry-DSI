@@ -2746,6 +2746,31 @@ static void test_tier5(void) {
 
 /* the list of buildings, mended where blocks are placed and taken down,
  * is always the one a scan of the whole map gives */
+/* a massive base: past 255 graphs the machines used to get no power */
+static void test_power_many_graphs(void) {
+    printf("energia: mas de 255 redes\n");
+    flat_world();
+    int placed = 0;
+    for (int y = 4; y < 4 + 3 * 20; y += 3)
+        for (int x = 4; x < 4 + 3 * 20; x += 3) {
+            w.core_items[ITEM_COPPER] = 2000;
+            w.core_items[ITEM_LEAD] = 2000;
+            placed += world_place(&w, BLOCK_SILICON_SMELTER, x, y, 0) == BUILD_OK;
+        }
+    CHECK(placed > 300);
+    w.core_items[ITEM_COPPER] = 2000;
+    w.core_items[ITEM_LEAD] = 2000;
+    CHECK(world_place(&w, BLOCK_SILICON_SMELTER, 30, 230, 0) == BUILD_OK);
+    CHECK(world_place(&w, BLOCK_COMBUSTION_GENERATOR, 32, 230, 0) == BUILD_OK);
+    Tile *sm = world_tile(&w, 30, 230), *gen = world_tile(&w, 32, 230);
+    sm->progress = 10; sm->aux = 10;
+    CHECK(accept_coal_ok(gen));
+    run(2);
+    CHECK(world_power_graph_at(&w, 230 * WORLD_W + 30) > 255);
+    CHECK(world_smelter_working(&w, 30, 230));
+    CHECK(!world_smelter_working(&w, 4, 4));
+}
+
 static void test_building_list(void) {
     printf("lista de edificios al construir y derribar\n");
     static Campaign c;
@@ -2956,6 +2981,7 @@ int main(void) {
     printf("sizeof(World) = %u bytes\n", (unsigned)sizeof(World));
     test_generate();
     test_derelict();
+    test_power_many_graphs();
     test_building_list();
     test_build_rules();
     test_construction();

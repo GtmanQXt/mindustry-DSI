@@ -635,6 +635,13 @@ iluminada (elegido) según su paleta.
   terreno. Los campos de rutas de unidades con patas, navales o propias también se hacen por partes la
   primera vez: mientras tanto los enemigos siguen el campo de tierra y las propias esperan. El
   autoguardado de cada oleada comprime de palabra en palabra y escribe en bloques de 8 KB.
+- **Bases enormes**: las torretas que esperan enemigos miran una lista de los enemigos hecha una vez
+  por tick (antes cada torreta recorría todas las unidades en cada tick). Las redes de energía ya no
+  se acaban en 255: caben 4095, porque en una base grande cada máquina suelta es una red, y pasado ese
+  número las máquinas se quedaban sin energía (y las prensas de grafito, paradas). Valen hasta 1024
+  baterías, 64 proyectores de fuerza y 256 diodos. Al rehacer las redes, los nodos solo miran el
+  borde de cada anillo de su alcance (antes todo el cuadrado). Si se llega a un límite de la DS
+  (64 puentes, 32 contenedores/cámaras o 250 planes), el juego dice «Limite alcanzado» y no construye.
 - **Si el juego se traba** (10 segundos sin un frame en partida) o se cuelga, la pantalla dice qué
   estaba haciendo (dibujo, combate, energía, autoguardado...) y la versión: con una foto se puede
   saber dónde arreglarlo. Lo mismo si se queda sin memoria o se cierra solo (en vez de volver al menú
