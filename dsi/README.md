@@ -347,7 +347,10 @@ Lo que ya funciona:
   que tardó cada frame y el planeta en alambre de `PlanetGrid`) y la banda del medio, cuyos chevrones
   se encienden de fuera hacia dentro según avanza la carga, con la etapa encima (`[[ system ]]`,
   `sound`, `content`, `map`) y la versión. Se dibuja como el original en una pantalla 4:3, a escala de
-  la DS y sin el bloom; al terminar se funde a negro y aparece el menú.
+  la DS y sin el bloom; al terminar se funde a negro y aparece el menú. Al entrar en una partida
+  (continuar, nueva, un sector o reiniciarlo) la pantalla se funde a negro, la música se calla, el mapa
+  se crea o se carga a oscuras y la vista nueva (con el minimapa entero) se dibuja antes de aparecer, en
+  vez de verse a medio montar.
 - **Menú de inicio**, como el del original: el logo de Mindustry sobre el mapa, que la cámara recorre
   despacio, y los botones con los iconos del juego: continuar la última partida, partida libre (un mapa
   generado), campaña, opciones, acerca de y salir.

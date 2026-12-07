@@ -51,6 +51,9 @@ static int next_loop;
 static int mode_shown = -1;
 static int gap;                       /* frames of silence before the next game track */
 static int last_game = -1;
+static int duck = 256;                /* music_duck, /256 */
+static int suspended;                 /* the stream closed (music_suspend) */
+static mm_stream stream;
 
 static void stop(void) {
     if (file) fclose(file);
@@ -97,7 +100,7 @@ static int next_code(void) {
 static mm_word on_stream(mm_word length, mm_addr dest, mm_stream_formats format) {
     (void)format;
     s16 *out = dest;
-    int scale = gain * volume / 100;   /* /256 */
+    int scale = gain * duck / 256 * volume / 100;   /* /256 */
     for (mm_word i = 0; i < length; i++) {
         int s = 0;
         if (file && left) {
@@ -128,20 +131,37 @@ int music_init(void) {
     FILE *f = fopen("nitro:/music/menu.ima", "rb");
     if (!f) return 0;
     fclose(f);
-    mm_stream s;
-    memset(&s, 0, sizeof(s));
-    s.sampling_rate = RATE;
-    s.buffer_length = STREAM_LEN;
-    s.callback = on_stream;
-    s.format = MM_STREAM_16BIT_MONO;
-    s.timer = MM_TIMER0;
-    s.manual = true;
-    mmStreamOpen(&s);
+    memset(&stream, 0, sizeof(stream));
+    stream.sampling_rate = RATE;
+    stream.buffer_length = STREAM_LEN;
+    stream.callback = on_stream;
+    stream.format = MM_STREAM_16BIT_MONO;
+    stream.timer = MM_TIMER0;
+    stream.manual = true;
+    mmStreamOpen(&stream);
     ready = 1;
     return 1;
 }
 
 void music_set_volume(int percent) { volume = percent; }
+
+void music_duck(int g) { duck = g < 0 ? 0 : g > 256 ? 256 : g; }
+
+/* The stream is filled by hand (music_update): while the game is busy for
+ * a while (a map being made or loaded) maxmod would play its buffer over
+ * and over, so it is closed meanwhile. */
+void music_suspend(void) {
+    if (!ready || suspended) return;
+    mmStreamClose();
+    suspended = 1;
+}
+
+void music_resume(void) {
+    if (!ready || !suspended) return;
+    mmStreamOpen(&stream);
+    suspended = 0;
+    duck = 256;
+}
 
 /* fade out what plays, then `name` (NULL: silence) */
 static void change_to(const char *name, int looped) {
@@ -155,7 +175,7 @@ static void change_to(const char *name, int looped) {
 }
 
 void music_update(int mode) {
-    if (!ready) return;
+    if (!ready || suspended) return;
     if (mode != mode_shown) {
         mode_shown = mode;
         if (mode == MUSIC_MENU) {

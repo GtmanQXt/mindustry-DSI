@@ -2263,6 +2263,34 @@ static void center_cursor(void) {
     center_camera();
 }
 
+/* Going into a game: making or loading a map takes a moment, and the
+ * first frames of a new view fill the tiles and slots of the whole screen
+ * (and the minimap shows the old map for a while): it looked broken. So
+ * the screens fade to black first (the music too, then its stream stops),
+ * the work is done in the dark, the new view is drawn for a few frames
+ * still dark, and then it fades in. */
+#define LOAD_FADE 8
+static int dark_frames;   /* frames still dark while the new view is drawn */
+static int fade_in;       /* frames of fading in left (16 = black) */
+
+static void load_begin(void) {
+    int music = app_state == ST_GAME ? MUSIC_GAME : MUSIC_MENU;
+    for (int f = 1; f <= LOAD_FADE; f++) {
+        swiWaitForVBlank();
+        setBrightness(3, -16 * f / LOAD_FADE);
+        music_duck(256 - 256 * f / LOAD_FADE);
+        music_update(music);
+    }
+    music_suspend();
+}
+
+static void load_done(void) {
+    /* the whole minimap at once (it is refreshed a few rows a frame) */
+    for (int i = 0; i < 32; i++) update_minimap();
+    dark_frames = 3;
+    fade_in = 16;
+}
+
 static void new_game(void) {
     seed = seed * 1664525u + 1013904223u;   /* a different map each time */
     world_generate(&world, seed);
@@ -2807,6 +2835,7 @@ static void play_sector(int s) {
         message = why;
         return;
     }
+    load_begin();
     if (!(has_game && world.sector.id == s + 1 && !world.game_over)) {
         /* the game in memory is kept on the card before it is replaced */
         if (has_game && !world.game_over && storage_ok) save_game();
@@ -2825,6 +2854,7 @@ static void play_sector(int s) {
     }
     sim_paused = 0;
     enter_game();
+    load_done();
 }
 
 static void sectors_input(u32 down, u32 rep) {
@@ -2901,12 +2931,19 @@ static int title_input(u32 down, u32 rep) {
     ui_dirty = 1;
     switch (choose) {
         case TITLE_CONTINUE:
-            if (has_game) enter_game();
-            else message = "No hay partida: empieza una nueva";
+            if (has_game) {
+                load_begin();
+                enter_game();
+                load_done();
+            } else {
+                message = "No hay partida: empieza una nueva";
+            }
             break;
         case TITLE_NEW:
+            load_begin();
             new_game();
             enter_game();
+            load_done();
             break;
         case TITLE_CAMPAIGN:
             open_sectors();
@@ -3145,6 +3182,7 @@ static int handle_input(void) {
         if ((down & KEY_A) && world.sector.id) {
             /* the research made in the lost game is kept (it is global) */
             int s = world.sector.id - 1;
+            load_begin();
             store_campaign();
             sector_start(&world, &campaign, (SectorId)s);
             fx_clear();
@@ -3153,8 +3191,11 @@ static int handle_input(void) {
             center_cursor();
             message = "Sector reiniciado";
             ui_dirty = 1;
+            load_done();
         } else if (down & KEY_A) {
+            load_begin();
             new_game();
+            load_done();
         }
         return 1;
     }
@@ -3333,7 +3374,7 @@ int main(int argc, char *argv[]) {
     loading_end();
     timerElapsed(2);   /* the frames from here on */
     u32 fps_ticks = 0, fps_frames = 0;
-    int fade_in = 16;   /* the title comes out of the dark */
+    fade_in = 16;   /* the title comes out of the dark */
 
     while (pmMainLoop()) {
         swiWaitForVBlank();
@@ -3395,7 +3436,11 @@ int main(int argc, char *argv[]) {
         frame++;
         if (ui_dirty || frame % 15 == 0) draw_ui();
         music_update(app_state == ST_GAME ? MUSIC_GAME : MUSIC_MENU);
-        if (fade_in > 0) setBrightness(3, -(--fade_in));
+        if (dark_frames > 0) {
+            if (--dark_frames == 0) music_resume();
+        } else if (fade_in > 0) {
+            setBrightness(3, -(--fade_in));
+        }
 
         fps_frames++;
         fps_ticks += timerElapsed(2);
