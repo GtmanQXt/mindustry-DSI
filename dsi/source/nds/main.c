@@ -2272,6 +2272,7 @@ static void center_cursor(void) {
  * buffer of maxmod's stream: it is filled by hand each frame, so while the
  * game is busy maxmod plays the buffer over and over (closing the stream
  * and opening it again instead left the DSi with a black screen). */
+static volatile u32 heartbeat;   /* frames counted, for the watchdog (main) */
 #define LOAD_FADE 8
 #define LOAD_HUSH 20   /* frames: more than STREAM_LEN (0.3 s) of silence */
 static int dark_frames;   /* frames still dark while the new view is drawn */
@@ -2281,6 +2282,7 @@ static void load_begin(void) {
     int music = app_state == ST_GAME ? MUSIC_GAME : MUSIC_MENU;
     for (int f = 1; f <= LOAD_FADE + LOAD_HUSH; f++) {
         swiWaitForVBlank();
+        heartbeat++;
         int k = f < LOAD_FADE ? f : LOAD_FADE;
         setBrightness(3, -16 * k / LOAD_FADE);
         music_duck(256 - 256 * k / LOAD_FADE);
@@ -3311,6 +3313,7 @@ static void loading_frame(const char *stage, int fade) {
     planet_to_tiles(load_fb, load_tile_buf);
     DC_FlushRange(load_tile_buf, LOAD_W * LOAD_H);
     swiWaitForVBlank();
+    heartbeat++;
     dmaCopy(load_tile_buf, bg_tiles + PLANET_TILE0 * 32, LOAD_W * LOAD_H);
     setBrightness(1, -fade);
     music_update(MUSIC_NONE);
@@ -3338,10 +3341,34 @@ static void loading_end(void) {
     load_fb = load_tile_buf = NULL;
 }
 
+/* A safety net for the screens kept dark (the start, going into a game):
+ * if the game stops counting frames for about two seconds the screens are
+ * lit again, so whatever is on them can be seen; and a crash shows its
+ * report lit, not in the dark. */
+static void watchdog(void) {
+    static u32 last;
+    static int still;
+    if (heartbeat != last) { last = heartbeat; still = 0; return; }
+    if (++still >= 2) {
+        REG_MASTER_BRIGHT = 0;
+        REG_MASTER_BRIGHT_SUB = 0;
+    }
+}
+
+static void crash_handler(ExcptContext *ctx, unsigned flags) {
+    REG_MASTER_BRIGHT = 0;
+    REG_MASTER_BRIGHT_SUB = 0;
+    consoleDemoInit();
+    guruMeditationDump(ctx, flags);
+    for (;;) {}
+}
+
 int main(int argc, char *argv[]) {
     (void)argc; (void)argv;
 
+    setExceptionHandler(crash_handler);
     setBrightness(3, -16);   /* dark until the loading screen is drawn */
+    timerStart(3, ClockDivider_1024, TIMER_FREQ_1024(1), watchdog);
     video_init();
     world_mem = calloc(1, sizeof(World));
     if (!world_mem) {
@@ -3386,6 +3413,7 @@ int main(int argc, char *argv[]) {
 
     while (pmMainLoop()) {
         swiWaitForVBlank();
+        heartbeat++;
         apply_screens();
         /* VRAM/OAM writes right after vblank to avoid tearing */
         /* the planet while choosing a sector, otherwise the world */
